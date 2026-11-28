@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Musimo · Your music, at home.</title>
+    <meta
+      name="description"
+      content="A music app for the collection you own. It runs on your own computer and plays in any browser, on your desktop or your phone. Free and open source."
+    />
+    <link rel="canonical" href="https://musimo.app/" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#111716" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Musimo" />
+    <meta property="og:url" content="https://musimo.app/" />
+    <meta property="og:title" content="Musimo · Your music, at home." />
+    <meta
+      property="og:description"
+      content="A music app for the collection you own. It runs on your own computer and plays in any browser."
+    />
+    <meta property="og:image" content="https://musimo.app/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="The musimo logo and the line Your music, at home, beside the Now Playing screen."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Musimo · Your music, at home." />
+    <meta
+      name="twitter:description"
+      content="A music app for the collection you own. It runs on your own computer and plays in any browser."
+    />
+    <meta name="twitter:image" content="https://musimo.app/og.png" />
+    <meta
+      name="twitter:image:alt"
+      content="The musimo logo and the line Your music, at home, beside the Now Playing screen."
+    />
+
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      href="/fonts/geist-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="/tokens.css" />
+    <link rel="stylesheet" href="/site.css" />
+    <!-- Not deferred on purpose: it sets the forced theme and the .js class before first paint. -->
+    <script src="/site.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="page">
+      <header class="nav" id="nav">
+        <nav class="nav-inner" aria-label="Main">
+          <a class="brand" href="#hero" aria-label="Musimo home">
+            <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+              <rect width="32" height="32" rx="8" fill="var(--color-accent)" />
+              <path
+                d="M8.3 22V14.6a3.85 3.85 0 0 1 7.7 0V22M16 14.6a3.85 3.85 0 0 1 7.7 0V22"
+                fill="none"
+                stroke="var(--color-accent-ink)"
+                stroke-width="3.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <svg class="wordmark" viewBox="-0.5 -6 74 18.5" height="22" aria-hidden="true">
+              <g
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M1.3 10.7V4.5a3.2 3.2 0 0 1 6.4 0v6.2M7.7 4.5a3.2 3.2 0 0 1 6.4 0v6.2" />
+                <path d="M19.1 1.3v6.2a3.2 3.2 0 0 0 6.4 0M25.5 1.3v9.4" />
+                <path
+                  d="M36.1 2.6c-.7-1-1.6-1.3-2.7-1.3-1.6 0-2.6.9-2.6 2.2 0 3.1 5.3 1.7 5.3 5 0 1.4-1.2 2.2-2.7 2.2-1.3 0-2.3-.5-2.8-1.4"
+                />
+                <path d="M40.8 1.3v9.4" />
+                <path d="M45.8 10.7V4.5a3.2 3.2 0 0 1 6.4 0v6.2M52.2 4.5a3.2 3.2 0 0 1 6.4 0v6.2" />
+                <circle cx="67.6" cy="6" r="4.7" />
+              </g>
+              <circle cx="40.8" cy="-3.4" r="1.6" fill="currentColor" />
+            </svg>
+          </a>
+          <div class="nav-links">
+            <a class="nav-link" href="#features">Features</a>
+            <a class="nav-link" href="#get-started">Get started</a>
+            <a class="nav-link" href="https://github.com/LeahyCC/musimo/blob/main/docs/README.md"
+              >Docs</a
+            >
+            <a class="nav-link nav-gh" href="https://github.com/LeahyCC/musimo">
+              <svg
+                class="i i-16 accent"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                aria-hidden="true"
+              >
+                <path
+                  d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"
+                />
+              </svg>
+              GitHub
+            </a>
+          </div>
+          <a class="nav-cta" href="#get-started">Get started</a>
+        </nav>
+      </header>
+
+      <main id="main">
+        <section class="hero" id="hero">
+          <div class="hero-copy">
+            <h1>Your music, at home<span class="hot">.</span></h1>
+            <p class="lead">
+              A music app for the collection you own. It runs on your own computer and plays in any
+              browser, on your desktop or your phone.
+            </p>
+            <div class="hero-ctas">
+              <a class="btn btn-primary" href="#get-started">
+                Get started
+                <svg class="i i-18" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M12 5v14" />
+                  <path d="m19 12-7 7-7-7" />
+                </svg>
+              </a>
+              <a class="btn btn-secondary" href="https://github.com/LeahyCC/musimo">
+                See it on GitHub
+                <svg class="i i-18" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M7 7h10v10" />
+                  <path d="M7 17 17 7" />
+                </svg>
+              </a>
+            </div>
+            <p class="hero-note">Free and open source · No account · No analytics</p>
+          </div>
+          <div class="hero-shot">
+            <div class="hero-glow" aria-hidden="true"></div>
+            <figure class="frame">
+              <div class="chrome" aria-hidden="true">
+                <span class="chrome-dot"></span><span class="chrome-dot"></span
+                ><span class="chrome-dot"></span>
+                <span class="chrome-url">127.0.0.1:8765</span>
+                <span class="chrome-pad"></span>
+              </div>
+              <img
+                src="/assets/now-playing.webp"
+                alt="Now Playing in the Classic layout. Glass Garden by Mira Vale on the stage, washed in the cover's pink, with the title, a seek bar and the transport under it. Up next lists the rest of the queue beside it."
+                width="1920"
+                height="1290"
+                fetchpriority="high"
+              />
+            </figure>
+          </div>
+        </section>
+
+        <section class="section" id="why">
+          <div class="wrap stack">
+            <div class="head">
+              <span class="label">Why Musimo</span>
+              <h2 class="h2">Streaming apps rent you music.</h2>
+              <p class="lead">
+                Your own files deserve better than a folder of filenames. Musimo turns them into a
+                library you'll want to open.
+              </p>
+            </div>
+            <div class="cards">
+              <div class="card">
+                <span class="card-icon">
+                  <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+                    <path
+                      d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                    />
+                  </svg>
+                </span>
+                <h3>It's yours.</h3>
+                <p class="small">
+                  It runs on your hardware, with no Musimo account and no analytics. Your library
+                  and your listening stay at home.
+                </p>
+              </div>
+              <div class="card">
+                <span class="card-icon">
+                  <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                    <circle cx="9" cy="9" r="2" />
+                    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                  </svg>
+                </span>
+                <h3>It's beautiful.</h3>
+                <p class="small">
+                  Covers fill the screen, the page takes on the album's colours, and a MilkDrop
+                  visualizer dances to the song.
+                </p>
+              </div>
+              <div class="card">
+                <span class="card-icon">
+                  <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <rect width="8" height="18" x="3" y="3" rx="1" />
+                    <path d="M7 3v18" />
+                    <path
+                      d="M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z"
+                    />
+                  </svg>
+                </span>
+                <h3>It knows your shelves.</h3>
+                <p class="small">
+                  Search the catalog and every result tells you whether you already own it.
+                </p>
+              </div>
+              <div class="card">
+                <span class="card-icon">
+                  <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+                    <path d="M12 18h.01" />
+                  </svg>
+                </span>
+                <h3>It's made for your phone too.</h3>
+                <p class="small">
+                  It isn't the desktop squeezed down. Each layout has its own phone design.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div id="features">
+          <section class="section wash-violet" id="play">
+            <div class="wrap play">
+              <div class="head play-copy">
+                <span class="label">Playback</span>
+                <h2 class="h2">Plays your whole collection, beautifully</h2>
+                <p class="body">
+                  Gapless playback, optional crossfade, lyrics that follow along, a sleep timer,
+                  playlists and likes. Now Playing goes full screen or pops out into its own window.
+                </p>
+                <div class="wave-block">
+                  <div class="wave" aria-hidden="true">
+                    <span class="w-b" style="height: 18%"></span>
+                    <span class="w-m" style="height: 59%"></span>
+                    <span class="w-b" style="height: 72%"></span>
+                    <span class="w-b" style="height: 59%"></span>
+                    <span class="w-m" style="height: 47%"></span>
+                    <span class="w-b" style="height: 58%"></span>
+                    <span class="w-h" style="height: 78%"></span>
+                    <span class="w-m" style="height: 80%"></span>
+                    <span class="w-b" style="height: 51%"></span>
+                    <span class="w-h" style="height: 26%"></span>
+                    <span class="w-h" style="height: 47%"></span>
+                    <span class="w-h" style="height: 38%"></span>
+                    <span class="w-h" style="height: 21%"></span>
+                    <span class="w-b" style="height: 22%"></span>
+                    <span class="w-b" style="height: 41%"></span>
+                    <span class="w-h" style="height: 51%"></span>
+                    <span class="w-h" style="height: 31%"></span>
+                    <span class="w-m" style="height: 47%"></span>
+                    <span class="w-m" style="height: 78%"></span>
+                    <span class="w-b" style="height: 79%"></span>
+                    <span class="w-b" style="height: 61%"></span>
+                    <span class="w-b" style="height: 54%"></span>
+                    <span class="w-b" style="height: 68%"></span>
+                    <span class="w-h" style="height: 84%"></span>
+                    <span class="w-b" style="height: 74%"></span>
+                    <span class="w-m" style="height: 34%"></span>
+                    <span class="w-b w-dim" style="height: 43%"></span>
+                    <span class="w-h w-dim" style="height: 58%"></span>
+                    <span class="w-b w-dim" style="height: 48%"></span>
+                    <span class="w-b w-dim" style="height: 38%"></span>
+                    <span class="w-h w-dim" style="height: 51%"></span>
+                    <span class="w-h w-dim" style="height: 75%"></span>
+                    <span class="w-m w-dim" style="height: 80%"></span>
+                    <span class="w-b w-dim" style="height: 53%"></span>
+                    <span class="w-h w-dim" style="height: 23%"></span>
+                    <span class="w-m w-dim" style="height: 45%"></span>
+                    <span class="w-h w-dim" style="height: 38%"></span>
+                    <span class="w-h w-dim" style="height: 22%"></span>
+                    <span class="w-m w-dim" style="height: 24%"></span>
+                    <span class="w-b w-dim" style="height: 45%"></span>
+                    <span class="w-b w-dim" style="height: 57%"></span>
+                    <span class="w-b w-dim" style="height: 39%"></span>
+                    <span class="w-m w-dim" style="height: 39%"></span>
+                    <span class="w-m w-dim" style="height: 72%"></span>
+                    <span class="w-b w-dim" style="height: 76%"></span>
+                    <span class="w-b w-dim" style="height: 61%"></span>
+                    <span class="w-m w-dim" style="height: 57%"></span>
+                    <span class="w-b w-dim" style="height: 74%"></span>
+                    <span class="w-b w-dim" style="height: 93%"></span>
+                    <span class="w-b w-dim" style="height: 86%"></span>
+                    <span class="w-h w-dim" style="height: 49%"></span>
+                    <span class="w-m w-dim" style="height: 28%"></span>
+                    <span class="w-m w-dim" style="height: 44%"></span>
+                    <span class="w-m w-dim" style="height: 35%"></span>
+                    <span class="w-h w-dim" style="height: 28%"></span>
+                    <span class="w-m w-dim" style="height: 43%"></span>
+                    <span class="w-m w-dim" style="height: 69%"></span>
+                    <span class="w-b w-dim" style="height: 78%"></span>
+                    <span class="w-b w-dim" style="height: 53%"></span>
+                    <span class="w-h w-dim" style="height: 22%"></span>
+                    <span class="w-m w-dim" style="height: 45%"></span>
+                    <span class="w-b w-dim" style="height: 39%"></span>
+                    <span class="w-b w-dim" style="height: 24%"></span>
+                    <span class="w-m w-dim" style="height: 28%"></span>
+                  </div>
+                  <span class="wave-note">And the seek bar draws the song's waveform.</span>
+                </div>
+              </div>
+              <figure class="shot play-shot">
+                <div class="frame">
+                  <video
+                    class="viz-video"
+                    autoplay
+                    muted
+                    loop
+                    playsinline
+                    preload="auto"
+                    width="960"
+                    height="644"
+                    poster="/assets/visualizer-poster.webp"
+                    aria-label="Now Playing with the MilkDrop visualizer on the stage. The picture moves while First Light plays. Up next shows Second Tide."
+                  >
+                    <source src="/assets/visualizer.mp4" type="video/mp4" />
+                    <source src="/assets/visualizer.webm" type="video/webm" />
+                  </video>
+                  <img
+                    class="viz-still"
+                    src="/assets/visualizer-poster.webp"
+                    alt="Now Playing with the MilkDrop visualizer on the stage while First Light plays. Up next shows Second Tide."
+                    width="960"
+                    height="645"
+                    loading="lazy"
+                  />
+                </div>
+                <figcaption class="caption kbd-caption">
+                  <kbd>V</kbd>Press V and the artwork becomes a visualizer.
+                </figcaption>
+              </figure>
+            </div>
+          </section>
+
+          <section class="phones" id="phone">
+            <div class="wrap phones-head">
+              <span class="label">On your phone</span>
+              <h2 class="h2">Fits in your hand</h2>
+              <p class="lead">
+                Two layouts, each with its own phone design. Classic docks the player on the tab
+                bar, tinted by the cover. The Listening room floats it. Add Musimo to your home
+                screen and it opens like an app.
+              </p>
+            </div>
+            <figure class="phones-wide">
+              <img
+                src="/assets/phones.webp"
+                alt="Four phone screens. Classic's Home, the Listening room's Library grid, the Listening room's full screen Now Playing, and Settings with a phone-shaped picture of each layout."
+                width="3480"
+                height="1800"
+                loading="lazy"
+              />
+              <figcaption>
+                <span class="phone-cap"><b>Classic</b> · Home</span>
+                <span class="phone-cap"><b>Listening room</b> · Library</span>
+                <span class="phone-cap"><b>Listening room</b> · Now Playing</span>
+                <span class="phone-cap"><b>Settings</b> · Pick a layout</span>
+              </figcaption>
+            </figure>
+            <ul class="phones-strip" aria-label="Four phone screens" tabindex="0">
+              <li>
+                <figure>
+                  <img
+                    src="/assets/phones/classic-home.webp"
+                    alt="Classic's Home with its search bar, the track to continue and this week's listening, over a player docked on the tab bar."
+                    width="780"
+                    height="1688"
+                    loading="lazy"
+                  />
+                  <figcaption class="phone-cap"><b>Classic</b> · Home</figcaption>
+                </figure>
+              </li>
+              <li>
+                <figure>
+                  <img
+                    src="/assets/phones/room-library.webp"
+                    alt="The Listening room's Library grid of album covers under a floating player and a floating pill of tabs."
+                    width="780"
+                    height="1688"
+                    loading="lazy"
+                  />
+                  <figcaption class="phone-cap"><b>Listening room</b> · Library</figcaption>
+                </figure>
+              </li>
+              <li>
+                <figure>
+                  <img
+                    src="/assets/phones/room-now-playing.webp"
+                    alt="The Listening room's full screen Now Playing with a Playing from line and a chevron to close it."
+                    width="780"
+                    height="1688"
+                    loading="lazy"
+                  />
+                  <figcaption class="phone-cap"><b>Listening room</b> · Now Playing</figcaption>
+                </figure>
+              </li>
+              <li>
+                <figure>
+                  <img
+                    src="/assets/phones/classic-layout.webp"
+                    alt="Settings, Yours, with a phone-shaped picture of each layout."
+                    width="780"
+                    height="1688"
+                    loading="lazy"
+                  />
+                  <figcaption class="phone-cap"><b>Settings</b> · Pick a layout</figcaption>
+                </figure>
+              </li>
+            </ul>
+          </section>
+
+          <section class="section wash-pink" id="layouts">
+            <div class="wrap stack">
+              <div class="head-row">
+                <div class="head">
+                  <span class="label">Layouts</span>
+                  <h2 class="h2">Pick the room you listen in</h2>
+                  <p class="body">
+                    Classic gives you a sidebar with your library and playlists. The Listening room
+                    keeps the player and Up next docked beside whatever you're browsing. Switch any
+                    time in Settings.
+                  </p>
+                </div>
+                <div class="switch" role="radiogroup" aria-label="Layout" data-layout-switch>
+                  <button type="button" role="radio" aria-checked="true" data-layout="classic">
+                    Classic
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked="false"
+                    tabindex="-1"
+                    data-layout="room"
+                  >
+                    Listening room
+                  </button>
+                </div>
+              </div>
+              <figure class="shot">
+                <div class="frame">
+                  <img
+                    data-layout-img
+                    src="/assets/now-playing.webp"
+                    alt="Now Playing in the Classic layout, with the library sidebar on the left and Up next on the right."
+                    width="1920"
+                    height="1290"
+                    loading="lazy"
+                  />
+                </div>
+                <figcaption class="caption" aria-live="polite" data-layout-caption>
+                  <b>Classic</b>. A sidebar with your library and playlists, and the stage for
+                  whatever is playing.
+                </figcaption>
+              </figure>
+            </div>
+          </section>
+
+          <section class="section wash-teal" id="search">
+            <div class="wrap stack">
+              <div class="head-row">
+                <div class="head">
+                  <span class="label">Search</span>
+                  <h2 class="h2">Find it, and know if you have it</h2>
+                  <p class="body">
+                    Search tracks, albums, artists and podcasts. Every result is checked against
+                    your library, so you see what you own, what you own in another edition, and
+                    what's missing. Hear a preview before you decide.
+                  </p>
+                </div>
+                <div class="badges" aria-hidden="true">
+                  <span class="badge-big badge-owned">
+                    <svg class="i i-26" viewBox="0 0 24 24" width="26" height="26">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                    In library
+                  </span>
+                  <span class="badge-big badge-missing">
+                    <svg class="i i-26" viewBox="0 0 24 24" width="26" height="26">
+                      <path d="M10.1 2.182a10 10 0 0 1 3.8 0" />
+                      <path d="M13.9 21.818a10 10 0 0 1-3.8 0" />
+                      <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+                      <path d="M2.182 13.9a10 10 0 0 1 0-3.8" />
+                      <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+                      <path d="M21.818 10.1a10 10 0 0 1 0 3.8" />
+                      <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+                      <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" />
+                    </svg>
+                    Not in library
+                  </span>
+                </div>
+              </div>
+              <div class="pair">
+                <figure class="shot">
+                  <div class="frame frame-lg">
+                    <img
+                      src="/assets/search.webp"
+                      alt="Search results for Mira. The top result is the artist Mira Vale with 12 songs in the library, beside her tracks, each marked In library or Not in library."
+                      width="1920"
+                      height="1290"
+                      loading="lazy"
+                    />
+                  </div>
+                  <figcaption class="caption">
+                    <b>Search</b>, checked against your library.
+                  </figcaption>
+                </figure>
+                <figure class="shot">
+                  <div class="frame frame-lg">
+                    <img
+                      src="/assets/library.webp"
+                      alt="The Library's albums in Classic: a grid of covers with their artist and year, and the sidebar's library sections and playlists."
+                      width="1920"
+                      height="1290"
+                      loading="lazy"
+                    />
+                  </div>
+                  <figcaption class="caption">
+                    <b>Library</b>, by artist, album, track and playlist.
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+          </section>
+
+          <section class="section wash-amber" id="downloads">
+            <div class="wrap stack">
+              <div class="head">
+                <span class="label">Downloads</span>
+                <h2 class="h2">Fill the gaps you're allowed to fill</h2>
+                <p class="body">
+                  For music you have the right to keep, Musimo can download the missing songs into
+                  your library, tag them and put them in the right folder. If one fails, it says why
+                  in plain words and links to the fix.
+                </p>
+                <p class="body strong">
+                  <b>Download only what you have the right to keep.</b> Owning a copy or paying for
+                  a subscription doesn't on its own give you that right.
+                  <a href="https://github.com/LeahyCC/musimo/blob/main/TERMS.md"
+                    >Terms and responsible use</a
+                  >
+                </p>
+              </div>
+              <ol class="steps" aria-label="Every song goes through five steps">
+                <li>
+                  <span class="pill step"><span class="step-n">1</span>Match</span>
+                  <svg class="i i-16" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </li>
+                <li>
+                  <span class="pill step"><span class="step-n">2</span>Download</span>
+                  <svg class="i i-16" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </li>
+                <li>
+                  <span class="pill step"><span class="step-n">3</span>Convert</span>
+                  <svg class="i i-16" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </li>
+                <li>
+                  <span class="pill step"><span class="step-n">4</span>Tag</span>
+                  <svg class="i i-16" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </li>
+                <li>
+                  <span class="pill step"><span class="step-n">5</span>Move</span>
+                </li>
+              </ol>
+              <div class="pair">
+                <figure class="shot">
+                  <div class="frame frame-lg">
+                    <img
+                      src="/assets/downloads.webp"
+                      alt="Downloads in the Listening room. An album batch in progress: two songs done, one downloading, one converting, one tagging and two queued, each with its step in the Match, Download, Convert, Tag, Move pipeline."
+                      width="1920"
+                      height="1290"
+                      loading="lazy"
+                    />
+                  </div>
+                  <figcaption class="caption"><b>Downloads</b>, every step in view.</figcaption>
+                </figure>
+                <figure class="shot">
+                  <div class="frame frame-lg">
+                    <img
+                      src="/assets/diagnostics.webp"
+                      alt="Diagnostics. A banner says Ready to download, 4 of 5 checks pass. Library root, download destination, library scan and the player are ready. Last download has not been tested."
+                      width="1920"
+                      height="1290"
+                      loading="lazy"
+                    />
+                  </div>
+                  <figcaption class="caption">
+                    <b>Diagnostics</b>, so you know it's ready.
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+          </section>
+
+          <section class="section wash-green" id="octive">
+            <div class="octive">
+              <div class="head octive-copy">
+                <span class="label">Octive</span>
+                <h2 class="h2">Ask for a mix</h2>
+                <p class="body">
+                  Octive, a small pet that sits on the player, builds a queue from your own library.
+                  It uses a model you run yourself with <a href="https://ollama.com">Ollama</a>, so
+                  your requests stay on your own machines. You see the list before anything plays.
+                </p>
+                <ul class="asks" aria-label="Things you can ask">
+                  <li class="pill ask">
+                    <svg
+                      class="i i-16 accent"
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
+                      />
+                      <path d="M20 2v4" />
+                      <path d="M22 4h-4" />
+                      <circle cx="4" cy="20" r="2" />
+                    </svg>
+                    an hour of 90s rock
+                  </li>
+                  <li class="pill ask">
+                    <svg
+                      class="i i-16 accent"
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
+                      />
+                      <path d="M20 2v4" />
+                      <path d="M22 4h-4" />
+                      <circle cx="4" cy="20" r="2" />
+                    </svg>
+                    songs I haven't played lately
+                  </li>
+                  <li class="pill ask">
+                    <svg
+                      class="i i-16 accent"
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
+                      />
+                      <path d="M20 2v4" />
+                      <path d="M22 4h-4" />
+                      <circle cx="4" cy="20" r="2" />
+                    </svg>
+                    more like this
+                  </li>
+                </ul>
+              </div>
+              <div class="octive-phone">
+                <div class="pet" aria-hidden="true">
+                  <span class="ear-l"></span><span class="ear-r"></span><span class="face"></span
+                  ><span class="eye eye-l"></span><span class="eye eye-r"></span
+                  ><span class="mouth"></span><span class="note">♪</span>
+                </div>
+                <div class="phone-frame">
+                  <img
+                    src="/assets/octive-phone-room-after.webp"
+                    alt="Octive on a phone in the Listening room. A list of suggested songs with Pin buttons, Another set and Add a song, then Play now, Play next, Add to queue, Replace upcoming and Save as playlist."
+                    width="390"
+                    height="844"
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section class="section" id="more">
+          <div class="wrap stack">
+            <div class="head head-narrow">
+              <span class="label">And more</span>
+              <h2 class="h2">The small things</h2>
+            </div>
+            <div class="more">
+              <div class="more-item">
+                <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+                <div>
+                  <h3>Save from a link</h3>
+                  <p class="small">
+                    Paste a link from YouTube, Bandcamp, SoundCloud, the Internet Archive and others
+                    to save it.
+                  </p>
+                </div>
+              </div>
+              <div class="more-item">
+                <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M12 17v4" />
+                  <path d="M18 11a6 6 0 00-3-5.197" />
+                  <path d="M2 11a10 10 0 015-8.662" />
+                  <path d="M22 11a10 10 0 00-5-8.662" />
+                  <path d="M6 11a6 6 0 013-5.197" />
+                  <path d="M9 21h6" />
+                  <rect x="10" y="9" width="4" height="8" rx="2" />
+                </svg>
+                <div>
+                  <h3>Podcasts</h3>
+                  <p class="small">Find podcasts and save episodes.</p>
+                </div>
+              </div>
+              <div class="more-item">
+                <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="m8 11 4 4 4-4" />
+                  <path
+                    d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"
+                  />
+                </svg>
+                <div>
+                  <h3>Navidrome import</h3>
+                  <p class="small">Bring over your playlists, likes and play counts.</p>
+                </div>
+              </div>
+              <div class="more-item">
+                <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path
+                    d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"
+                  />
+                  <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+                  <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+                  <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+                  <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+                </svg>
+                <div>
+                  <h3>Twelve themes</h3>
+                  <p class="small">Pick one below, or make your own.</p>
+                </div>
+              </div>
+              <div class="more-item">
+                <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4" />
+                  <rect width="10" height="7" x="12" y="13" rx="2" />
+                </svg>
+                <div>
+                  <h3>Pop-out player</h3>
+                  <p class="small">Now Playing pops out into its own window.</p>
+                </div>
+              </div>
+              <div class="more-item">
+                <svg class="i i-22" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <rect width="18" height="18" x="3" y="3" rx="2" />
+                  <path d="M8 12h8" />
+                  <path d="M12 8v8" />
+                </svg>
+                <div>
+                  <h3>Add to home screen</h3>
+                  <p class="small">On your phone it opens like an app.</p>
+                </div>
+              </div>
+            </div>
+            <div class="themes-row">
+              <ul class="themes" aria-label="The twelve themes">
+                <li title="Musimo dark" style="--bg: #111716; --ac: #c3e4a2; --ln: #2a3630">
+                  <span class="sr-only">Musimo dark</span>
+                </li>
+                <li title="Musimo light" style="--bg: #f4f6f3; --ac: #375b25; --ln: #c8d7c1">
+                  <span class="sr-only">Musimo light</span>
+                </li>
+                <li title="Slate dark" style="--bg: #121417; --ac: #8bb8e4; --ln: #29333d">
+                  <span class="sr-only">Slate dark</span>
+                </li>
+                <li title="Slate light" style="--bg: #f3f5f7; --ac: #275486; --ln: #c0ccd8">
+                  <span class="sr-only">Slate light</span>
+                </li>
+                <li title="Sunset dark" style="--bg: #181411; --ac: #eca465; --ln: #3e3028">
+                  <span class="sr-only">Sunset dark</span>
+                </li>
+                <li title="Sunset light" style="--bg: #f7f4f2; --ac: #8f4710; --ln: #dbc9bd">
+                  <span class="sr-only">Sunset light</span>
+                </li>
+                <li title="Violet dark" style="--bg: #141118; --ac: #b79aea; --ln: #30283e">
+                  <span class="sr-only">Violet dark</span>
+                </li>
+                <li title="Violet light" style="--bg: #f4f3f7; --ac: #5f3891; --ln: #c9beda">
+                  <span class="sr-only">Violet light</span>
+                </li>
+                <li title="Graphite dark" style="--bg: #141515; --ac: #90cbdf; --ln: #2e3538">
+                  <span class="sr-only">Graphite dark</span>
+                </li>
+                <li title="Graphite light" style="--bg: #f4f5f5; --ac: #125a74; --ln: #c6ced2">
+                  <span class="sr-only">Graphite light</span>
+                </li>
+                <li title="Windows 95 dark" style="--bg: #000000; --ac: #ffff00; --ln: #808080">
+                  <span class="sr-only">Windows 95 dark</span>
+                </li>
+                <li title="Windows 95 light" style="--bg: #c0c0c0; --ac: #000080; --ln: #808080">
+                  <span class="sr-only">Windows 95 light</span>
+                </li>
+              </ul>
+              <p class="small">
+                Musimo, Slate, Sunset, Violet, Graphite and Windows 95, each dark and light. Or make
+                your own.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="get-started">
+          <div class="start">
+            <div class="head start-copy">
+              <span class="label">Get started</span>
+              <h2 class="h2">One command</h2>
+              <p class="body">
+                You need <a href="https://docs.docker.com/get-docker/">Docker</a>. Then:
+              </p>
+            </div>
+            <div class="start-main">
+              <div class="term">
+                <div class="term-bar">
+                  <span class="term-title">Terminal</span>
+                  <button type="button" class="copy" data-copy-target="install-cmd">
+                    <span class="when-idle">
+                      <svg
+                        class="i i-16"
+                        viewBox="0 0 24 24"
+                        width="16"
+                        height="16"
+                        aria-hidden="true"
+                      >
+                        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                      </svg>
+                      Copy<span class="sr-only"> the command</span>
+                    </span>
+                    <span class="when-done">
+                      <svg
+                        class="i i-16"
+                        viewBox="0 0 24 24"
+                        width="16"
+                        height="16"
+                        aria-hidden="true"
+                      >
+                        <path d="M20 6 9 17l-5-5" />
+                      </svg>
+                      Copied
+                    </span>
+                  </button>
+                  <span class="sr-only" aria-live="polite" data-copy-status></span>
+                </div>
+                <!-- The command text is the <code> content minus the .prompt spans; site.js copies exactly that. -->
+                <pre><code id="install-cmd"><span class="prompt" aria-hidden="true">$ </span>docker run -d --name musimo --restart unless-stopped \
+<span class="prompt" aria-hidden="true">  </span>  -p 127.0.0.1:8765:8765 \
+<span class="prompt" aria-hidden="true">  </span>  -v musimo-data:/data \
+<span class="prompt" aria-hidden="true">  </span>  -v /path/to/your/music:/music \
+<span class="prompt" aria-hidden="true">  </span>  ghcr.io/leahycc/musimo:latest</code></pre>
+              </div>
+              <p class="body">
+                Put your own music folder in place of <code class="path">/path/to/your/music</code>,
+                then open
+                <a class="mono-link" href="http://127.0.0.1:8765">http://127.0.0.1:8765</a>.
+              </p>
+              <div class="start-links">
+                <a
+                  class="start-link"
+                  href="https://github.com/LeahyCC/musimo/blob/main/docs/install.md"
+                >
+                  <svg class="i i-18" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M12 5v16" />
+                    <path
+                      d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
+                    />
+                  </svg>
+                  <span>Install guide</span>
+                  <svg class="i i-16" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
+                  </svg>
+                </a>
+                <a
+                  class="start-link"
+                  href="https://github.com/LeahyCC/musimo/blob/main/docs/install.md#music-folders-and-permissions"
+                >
+                  <svg class="i i-18" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path
+                      d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
+                    />
+                  </svg>
+                  <span>Point it at your music</span>
+                  <svg class="i i-16" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
+                  </svg>
+                </a>
+                <a
+                  class="start-link"
+                  href="https://github.com/LeahyCC/musimo/blob/main/docs/setup-handoff.md"
+                >
+                  <svg class="i i-18" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path
+                      d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                    />
+                    <path d="M7 11h10" />
+                    <path d="M7 15h6" />
+                    <path d="M7 7h8" />
+                  </svg>
+                  <span>Let an assistant set it up with you</span>
+                  <svg class="i i-16" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
+                  </svg>
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="good-to-know">
+          <div class="wrap stack">
+            <h2 class="gtk-title">Good to know</h2>
+            <div class="gtk">
+              <div class="gtk-item">
+                <svg class="i i-20" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                    d="M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3"
+                  />
+                  <path d="M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4" />
+                  <path d="M5 21h14" />
+                </svg>
+                <h3>It's early.</h3>
+                <p class="small">
+                  Version 0.5.0 is an early release. It's tested, but expect rough edges. The
+                  <a
+                    href="https://github.com/LeahyCC/musimo/blob/main/CHANGELOG.md#known-limitations"
+                    >changelog</a
+                  >
+                  lists what's known.
+                </p>
+              </div>
+              <div class="gtk-item">
+                <svg class="i i-20" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+                  <path
+                    d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                  />
+                </svg>
+                <h3>Keep it on your own network.</h3>
+                <p class="small">
+                  There's no built-in login. To reach it from outside, put it behind a
+                  <a href="https://github.com/LeahyCC/musimo/blob/main/docs/reverse-proxy.md"
+                    >proxy with a login</a
+                  >
+                  or a private network such as Tailscale.
+                </p>
+              </div>
+              <div class="gtk-item">
+                <svg class="i i-20" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path d="M12 3v18" />
+                  <path d="m19 8 3 8a5 5 0 0 1-6 0zV7" />
+                  <path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1" />
+                  <path d="m5 8 3 8a5 5 0 0 1-6 0zV7" />
+                  <path d="M7 21h10" />
+                </svg>
+                <h3>Download only what you have the right to keep.</h3>
+                <p class="small">
+                  Owning a copy or paying for a subscription doesn't on its own give you that right.
+                  See
+                  <a href="https://github.com/LeahyCC/musimo/blob/main/TERMS.md"
+                    >Terms and responsible use</a
+                  >.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="wrap">
+          <div class="footer-top">
+            <div class="footer-brand">
+              <div class="brand">
+                <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true">
+                  <rect width="32" height="32" rx="8" fill="var(--color-accent)" />
+                  <path
+                    d="M8.3 22V14.6a3.85 3.85 0 0 1 7.7 0V22M16 14.6a3.85 3.85 0 0 1 7.7 0V22"
+                    fill="none"
+                    stroke="var(--color-accent-ink)"
+                    stroke-width="3.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <svg
+                  class="wordmark"
+                  viewBox="-0.5 -6 74 18.5"
+                  height="19"
+                  role="img"
+                  aria-label="musimo"
+                >
+                  <g
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M1.3 10.7V4.5a3.2 3.2 0 0 1 6.4 0v6.2M7.7 4.5a3.2 3.2 0 0 1 6.4 0v6.2"
+                    />
+                    <path d="M19.1 1.3v6.2a3.2 3.2 0 0 0 6.4 0M25.5 1.3v9.4" />
+                    <path
+                      d="M36.1 2.6c-.7-1-1.6-1.3-2.7-1.3-1.6 0-2.6.9-2.6 2.2 0 3.1 5.3 1.7 5.3 5 0 1.4-1.2 2.2-2.7 2.2-1.3 0-2.3-.5-2.8-1.4"
+                    />
+                    <path d="M40.8 1.3v9.4" />
+                    <path
+                      d="M45.8 10.7V4.5a3.2 3.2 0 0 1 6.4 0v6.2M52.2 4.5a3.2 3.2 0 0 1 6.4 0v6.2"
+                    />
+                    <circle cx="67.6" cy="6" r="4.7" />
+                  </g>
+                  <circle cx="40.8" cy="-3.4" r="1.6" fill="currentColor" />
+                </svg>
+              </div>
+              <span class="footer-version">v0.5.0 · MIT licence</span>
+            </div>
+            <ul class="footer-links" aria-label="Footer">
+              <li><a href="https://github.com/LeahyCC/musimo">GitHub</a></li>
+              <li><a href="https://github.com/LeahyCC/musimo/blob/main/docs/README.md">Docs</a></li>
+              <li>
+                <a href="https://github.com/LeahyCC/musimo/blob/main/CHANGELOG.md">Changelog</a>
+              </li>
+              <li><a href="https://github.com/LeahyCC/musimo/blob/main/PRIVACY.md">Privacy</a></li>
+              <li><a href="https://github.com/LeahyCC/musimo/blob/main/TERMS.md">Terms</a></li>
+              <li>
+                <a href="https://github.com/LeahyCC/musimo/blob/main/SECURITY.md">Security</a>
+              </li>
+            </ul>
+          </div>
+          <div class="footer-notes">
+            <p>Every artist, album and cover in these pictures is invented.</p>
+            <p>Musimo isn't connected to or endorsed by any of the services it works with.</p>
+            <p>This site uses no cookies and no analytics.</p>
+            <p class="support">
+              <svg class="i i-15" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <path
+                  d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"
+                />
+              </svg>
+              Support the people who make the music:
+              <a href="https://www.musicares.org/">donate to MusiCares</a>
+            </p>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>
