@@ -22,3 +22,5 @@ evals/*/reports
 todo
 # Claude Design prototypes, kept as exported.
 docs/design
+# The site's design tokens, copied unchanged from the design handoff.
+site/tokens.css

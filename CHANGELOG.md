@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-11-28)
+
+### Ready-made image
+
+- Each release is published as `ghcr.io/leahycc/musimo`, for Intel/AMD and ARM, so installing is one `docker run` with no clone and no build. `compose.yaml` names the same image, and `--build` still builds it from source.
 
 ### Music bot chat and Ollama
 

@@ -12,3 +12,5 @@ coverage.xml
 htmlcov
 frontend/playwright-report
 frontend/test-results
+# The musimo.app marketing site, deployed separately.
+site

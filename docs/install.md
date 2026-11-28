@@ -14,13 +14,28 @@ The main image includes Python, FFmpeg, Deno, Chromaprint tools and Python depen
 
 ## Quick start
 
+The shortest way is the ready-made image, with no clone and no build:
+
+```sh
+docker run -d --name musimo --restart unless-stopped \
+  --init --security-opt no-new-privileges:true \
+  -p 127.0.0.1:8765:8765 \
+  -v musimo-data:/data \
+  -v /path/to/your/music:/music \
+  ghcr.io/leahycc/musimo:latest
+```
+
+Open [Musimo](http://127.0.0.1:8765). The image is built for Intel/AMD and ARM (Apple chips included). To update, back up first (see [Backups and updates](#backups-and-updates)), since a new version can upgrade the database and an older one cannot open it again. Then run `docker pull ghcr.io/leahycc/musimo:latest`, remove the container and run the same command again. The `musimo-data` volume keeps your settings.
+
+The rest of this page uses Docker Compose from a clone, which adds the optional YouTube helper and audio worker and lets you build the image yourself:
+
 ```sh
 git clone https://github.com/LeahyCC/musimo.git
 cd musimo
 docker compose up -d --build --wait
 ```
 
-Open [Musimo](http://127.0.0.1:8765). The initial build can take several minutes.
+The build can take several minutes. Leave out `--build` to pull the released image instead.
 
 If Musimo is useful, [star it on GitHub](https://github.com/LeahyCC/musimo).
 
@@ -140,7 +155,7 @@ docker compose up -d --build --wait
 
 Use the same Compose overrides and optional profiles as installation. Back up before schema changes. `git pull --ff-only` refuses divergence instead of silently merging local edits. A newer database schema may require a matching backup to roll back.
 
-This application opens database version 8. Version 5 stores the pause between groups of downloads. Version 6 is the library player: playlists, favourites, play counts and the saved queue live in Musimo, and the settings for a separate player are removed. Version 7 records each file's codec, and whether a FLAC file also carries ID3 tags. Version 8 numbers queue saves, so an older save cannot overwrite a newer one. An older build refuses a newer database, so rolling back after an upgrade needs the backup taken before it.
+This application opens database version 15. Version 5 stores the pause between groups of downloads. Version 6 is the library player: playlists, favourites, play counts and the saved queue live in Musimo, and the settings for a separate player are removed. Version 7 records each file's codec, and whether a FLAC file also carries ID3 tags. Version 8 numbers queue saves, so an older save cannot overwrite a newer one. Version 9 stores measured tempo and energy per song. Versions 10 and 11 keep music bot proposals and their receipts. Version 12 keeps the songs the music bot has shown. Version 13 stores the details of Deezer songs kept in a playlist or the queue. Version 14 links a Deezer song to a file already in the library. Version 15 adds listener names. An older build refuses a newer database, so rolling back after an upgrade needs the backup taken before it.
 
 Rebuilds retain named volumes. **Do not add `--volumes` or `-v` to `docker compose down` during an update.** Removing the data volume loses application state. To stop without removal, use `docker compose stop`. Music folders remain your files, not disposable application state.
 
