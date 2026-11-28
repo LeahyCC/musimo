@@ -10,6 +10,9 @@
 - The interpreter eval (`scripts/interpreter_eval.py`) runs again without `MUSIMO_MUSIC_BOT_CONTEXT_CAP=8192`: it pins the context cap to the frozen 8192 gate in its own temporary settings and records the cap in the report. A wrong `num_ctx` still stops the run, and the message now names the size sent and the size expected.
 - The chat prompt now says how to answer "without X" or "not by X" for an artist (exclude that artist), a bare title that could be several songs (name it and the server asks which), "more like this" with nothing playing and "make it longer" with no length (ask a question), and an hour of short songs (leave target_seconds at 0). Local models used to call all of these unsupported.
 - The interpreter eval report keeps each reply's summary, refusal reason and error code beside its action, and the Markdown report shows them for failing cases (cut to 300 characters), so a failure can be read instead of guessed. On the held-out split the Markdown shows only the error code.
+- With no sound analysis on, the schema sent to the model no longer has `filters.sound`. The prompt says nothing about sound then, and gemma filled the field anyway, so a plain search came back refused. A request about how music sounds still gets an unsupported reply.
+- The schema sent to the model marks every filter as required, so the model writes `exclude_artists`, `max_seconds` and the rest out even when they are empty. Validation is unchanged and still accepts a reply that leaves them out.
+- When a model reply fails validation, the server log keeps the reason at debug level. The interpreter eval saves the reason and the raw reply (cut to 1000 characters) on dev runs. Held-out runs keep only the error code.
 - Test Ollama connection suggests `http://host.docker.internal:11434` on Docker Desktop when the address is 127.0.0.1 and Musimo runs in Docker, where 127.0.0.1 is the container itself.
 
 ### Playback

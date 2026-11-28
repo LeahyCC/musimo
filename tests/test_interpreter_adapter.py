@@ -20,8 +20,10 @@ from backend.library.interpreter import (
     RemoveEdit,
     Reply,
     TotalLengthModel,
+    model_schema,
     parse_model_output,
     to_intent,
+    validation_error,
 )
 
 
@@ -446,6 +448,70 @@ def _interpretation_from_expect(
         question=expect.get("note", "") if expect.get("action") == "clarify" else "",
         reason=expect.get("note", "") if expect.get("action") == "unsupported" else "",
     )
+
+
+class ModelSchemaTests(unittest.TestCase):
+    """The schema sent to the model, which is stricter than the one validation uses."""
+
+    @staticmethod
+    def filter_keys(schema: dict[str, object]) -> tuple[dict[str, object], list[object]]:
+        """FilterSet's properties and required list from a schema sent to the model."""
+        defs = schema["$defs"]
+        assert isinstance(defs, dict)
+        filter_set = defs["FilterSet"]
+        assert isinstance(filter_set, dict)
+        properties, required = filter_set["properties"], filter_set["required"]
+        assert isinstance(properties, dict) and isinstance(required, list)
+        return properties, required
+
+    def test_sound_is_left_out_when_off(self) -> None:
+        properties, required = self.filter_keys(model_schema(sound=False))
+        self.assertNotIn("sound", properties)
+        self.assertNotIn("sound", required)
+
+    def test_sound_is_offered_when_on(self) -> None:
+        properties, required = self.filter_keys(model_schema(sound=True))
+        self.assertIn("sound", properties)
+        self.assertIn("sound", required)
+
+    def test_every_filter_key_is_required(self) -> None:
+        for sound in (False, True):
+            with self.subTest(sound=sound):
+                properties, required = self.filter_keys(model_schema(sound))
+                self.assertEqual(required, list(properties))
+                self.assertIn("exclude_artists", required)
+                self.assertIn("max_seconds", required)
+
+    def test_validation_keeps_its_own_schema(self) -> None:
+        model_schema(sound=False)
+        defs = Interpretation.model_json_schema()["$defs"]
+        self.assertIn("sound", defs["FilterSet"]["properties"])
+        self.assertNotIn("required", defs["FilterSet"])
+
+    def test_validation_still_accepts_omitted_keys_and_sound(self) -> None:
+        result = parse_model_output('{"action": "search", "filters": {"genres": ["Rock"]}}')
+        assert isinstance(result, Interpretation)
+        self.assertEqual(result.filters.exclude_artists, [])
+        self.assertIsNone(result.filters.max_seconds)
+        result = parse_model_output('{"action": "search", "filters": {"sound": "mellow piano"}}')
+        assert isinstance(result, Interpretation)
+        self.assertEqual(result.filters.sound, "mellow piano")
+
+    def test_a_failed_reply_logs_its_validation_error_at_debug(self) -> None:
+        with self.assertLogs("uvicorn.error", level="DEBUG") as logs:
+            result = parse_model_output('{"action": "dance"}')
+        self.assertIsInstance(result, Reply)
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, "DEBUG")
+        self.assertIn("action", logs.output[0])
+
+    def test_validation_error_text(self) -> None:
+        self.assertIsNone(validation_error('{"action": "pause"}'))
+        error = validation_error('{"action": "dance"}')
+        assert error is not None
+        self.assertIn("action", error)
+        self.assertIn("json_invalid", str(validation_error("not json")))
+        self.assertEqual(validation_error("  "), "No JSON object found")
 
 
 if __name__ == "__main__":

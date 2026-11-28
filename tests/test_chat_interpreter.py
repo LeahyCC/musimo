@@ -327,7 +327,7 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
     async def test_malformed_output_is_repaired_once(self) -> None:
         called: list[str] = []
 
-        async def repair_once(text: str) -> str:
+        async def repair_once(text: str, schema: dict[str, object]) -> str:
             called.append(text)
             return json.dumps(
                 {
@@ -478,6 +478,39 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["action"], "unsupported")
         self.assertIn("vocals", str(result["summary"]).casefold())
         self.assertEqual(result["ids"], [])
+
+    def sent_filter_keys(self) -> tuple[dict[str, object], list[object]]:
+        """FilterSet's properties and required list from the last schema sent to the model."""
+        schema = self.chat_bodies[-1]["format"]
+        assert isinstance(schema, dict)
+        filter_set = schema["$defs"]["FilterSet"]
+        properties, required = filter_set["properties"], filter_set["required"]
+        assert isinstance(properties, dict) and isinstance(required, list)
+        return properties, required
+
+    async def test_the_sent_schema_has_no_sound_when_no_recipe_is_on(self) -> None:
+        await self.chat()
+        properties, required = self.sent_filter_keys()
+        self.assertNotIn("sound", properties)
+        self.assertIn("exclude_artists", required)
+        self.assertIn("max_seconds", required)
+        self.assertNotIn("filters.sound", str(self.chat_bodies[-1]["messages"]))
+
+    async def test_the_sent_schema_offers_sound_with_a_text_recipe(self) -> None:
+        text_recipe = Recipe("embed-engine", "embedding", dim=3, text_aligned=True)
+        with registered(text_recipe, lambda phrase: [1.0, 0.0, 0.0]):
+            self.store.update({"audio_embedding_recipe": text_recipe.id})
+            await self.chat()
+        properties, required = self.sent_filter_keys()
+        self.assertIn("sound", properties)
+        self.assertIn("sound", required)
+
+    async def test_the_repair_call_gets_the_same_schema(self) -> None:
+        self.output = "not json"
+        await self.chat()
+        first, repair = self.chat_bodies[-2], self.chat_bodies[-1]
+        system = repair["messages"][0]["content"]  # type: ignore[index]
+        self.assertTrue(str(system).endswith(json.dumps(first["format"])))
 
     async def test_pause_is_reported_and_not_played(self) -> None:
         self.interpretation(action="pause")

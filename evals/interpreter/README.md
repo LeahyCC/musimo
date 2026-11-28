@@ -76,7 +76,7 @@ These are fixed now, before any run.
 
 ## How to run it
 
-`scripts/interpreter_eval.py` is the harness. It builds the 25 invented songs in a temporary folder and SQLite database, never the live one, then sends each case through `MusicBot.chat`, the same path the server uses. It scores the intent the engine received, not the reply text, and records the outgoing `/api/chat` controls, timings, VRAM and failing case ids. It prints no prompts.
+`scripts/interpreter_eval.py` is the harness. It builds the 25 invented songs in a temporary folder and SQLite database, never the live one, then sends each case through `MusicBot.chat`, the same path the server uses. It scores the intent the engine received, not the reply text, and records the outgoing `/api/chat` controls, timings, VRAM and failing case ids. It prints no prompts. On the dev split, a run whose reply failed schema validation also keeps the validation error and the raw reply (cut to 1000 characters) in the JSON report. A held-out run never saves either.
 
 ```sh
 # Development split, against the local Ollama Musimo already calls.
