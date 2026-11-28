@@ -43,23 +43,14 @@ This separates files present in the repository from GitHub settings, legal revie
 After merging the release PR and verifying the final checks on main:
 
 ```sh
-# Create annotated tag
-git tag -a v0.4.0 -m "Release 0.4.0 - First tagged release"
-git push origin v0.4.0
+git tag -a v0.5.0 -m "Release 0.5.0"
+git push origin v0.5.0
 
-# Create GitHub release with notes (extract 0.4.0 section only)
-# Extract from "## 0.4.0" to "## 0.3.0" into a temporary file first
-gh release create v0.4.0 \
-  --title "Release 0.4.0" \
-  --notes-file release-notes-0.4.0.md \
-  --verify-tag
-
-# Build and tag the production image
-docker build -t musimo:0.4.0 .
-docker tag musimo:0.4.0 musimo:latest
+# Notes are that version's section of CHANGELOG.md, saved to a file first
+gh release create v0.5.0 --title "Musimo 0.5.0" --notes-file release-notes-0.5.0.md --verify-tag
 ```
 
-Record the image digest with `docker inspect musimo:0.4.0 --format '{{.Id}}'`.
+Pushing the tag runs [the release workflow](../.github/workflows/release.yml). It builds the image for amd64 and arm64 and pushes `ghcr.io/leahycc/musimo:<version>` and `:latest`. Record the digest it prints. The package must be set to public once, on its GitHub package settings page.
 
 On a clean machine, verify:
 

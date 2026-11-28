@@ -96,18 +96,22 @@ Paste a link from YouTube, Bandcamp, SoundCloud, the Internet Archive and others
 You need [Docker](https://docs.docker.com/get-docker/). Then:
 
 ```sh
-git clone https://github.com/LeahyCC/musimo.git
-cd musimo
-docker compose up -d --build --wait
+docker run -d --name musimo --restart unless-stopped \
+  -p 127.0.0.1:8765:8765 \
+  -v musimo-data:/data \
+  -v /path/to/your/music:/music \
+  ghcr.io/leahycc/musimo:latest
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The first build takes a few minutes.
+Put your own music folder in place of `/path/to/your/music`, then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+
+For the optional helpers, or to build it yourself, [use Docker Compose](docs/install.md#quick-start).
 
 Next, [point it at your music](docs/install.md#music-folders-and-permissions). Or let an assistant do the whole setup with you: give it the [setup handoff prompt](docs/setup-handoff.md).
 
 ## Good to know
 
-- **It's early.** Version 0.4.0 is the first release. It's tested, but expect rough edges. The [changelog](CHANGELOG.md#known-limitations) lists what's known.
+- **It's early.** Version 0.5.0 is the second release. It's tested, but expect rough edges. The [changelog](CHANGELOG.md#known-limitations) lists what's known.
 - **Keep it on your own network.** There's no built-in login. To reach it from outside, put it behind a [proxy with a login](docs/reverse-proxy.md) or a private network such as Tailscale.
 - **Download only what you have the right to keep.** Owning a copy or paying for a subscription doesn't on its own give you that right. See [Terms and responsible use](TERMS.md).
 

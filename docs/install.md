@@ -14,13 +14,27 @@ The main image includes Python, FFmpeg, Deno, Chromaprint tools and Python depen
 
 ## Quick start
 
+The shortest way is the ready-made image, with no clone and no build:
+
+```sh
+docker run -d --name musimo --restart unless-stopped \
+  -p 127.0.0.1:8765:8765 \
+  -v musimo-data:/data \
+  -v /path/to/your/music:/music \
+  ghcr.io/leahycc/musimo:latest
+```
+
+Open [Musimo](http://127.0.0.1:8765). The image is built for Intel/AMD and ARM (Apple chips included). Update it with `docker pull ghcr.io/leahycc/musimo:latest`, then remove the container and run the same command again. The `musimo-data` volume keeps your settings.
+
+The rest of this page uses Docker Compose from a clone, which adds the optional YouTube helper and audio worker and lets you build the image yourself:
+
 ```sh
 git clone https://github.com/LeahyCC/musimo.git
 cd musimo
 docker compose up -d --build --wait
 ```
 
-Open [Musimo](http://127.0.0.1:8765). The initial build can take several minutes.
+The build can take several minutes. Leave out `--build` to pull the released image instead.
 
 If Musimo is useful, [star it on GitHub](https://github.com/LeahyCC/musimo).
 
