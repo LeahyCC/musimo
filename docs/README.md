@@ -25,6 +25,7 @@ Start at the top and stop when you have what you need.
 - [Developing Musimo](development.md): local setup, checks, architecture and the API.
 - [Architecture and screen plan](architecture.md) and [Testing and CI](testing.md).
 - [Release checklist](releasing.md), [UI verification](ui-verification.md) and [measurements](measurements.md).
+- [The musimo.app website](../site/README.md): the static marketing site and how to preview it.
 - [Contributing](../CONTRIBUTING.md), [Security](../SECURITY.md) and [Governance](../GOVERNANCE.md).
 
 ## Plans, reviews and evidence
