@@ -102,7 +102,7 @@ describe('systemIsReady', () => {
   })
 
   it('is not ready when the player is unavailable, and ignores it when there is none', () => {
-    const player = { configured: true, available: true, version: '0.4.0', detail: '' }
+    const player = { configured: true, available: true, version: '0.5.0', detail: '' }
     expect(systemIsReady(diagnostics({ player }))).toBe(true)
     const down = { ...player, available: false }
     expect(systemIsReady(diagnostics({ player: down }))).toBe(false)
