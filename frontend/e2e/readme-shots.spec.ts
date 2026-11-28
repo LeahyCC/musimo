@@ -16,7 +16,8 @@ import { e2eListenerId, test } from './test'
 test.skip(!process.env.MUSIMO_SHOTS, 'Set MUSIMO_SHOTS=1 to rewrite the README screenshots.')
 
 const ASSETS = fileURLToPath(new URL('../../docs/assets/', import.meta.url))
-const PHONES = fileURLToPath(new URL('../test-results/readme-phones/', import.meta.url))
+// Each phone is kept on its own too, for pages that show one at a time.
+const PHONES = fileURLToPath(new URL('../../docs/assets/phones/', import.meta.url))
 
 async function open(page: Page, layout: 'classic' | 'room', path: string, queue = false) {
   await playerFixtures(page)
@@ -33,6 +34,14 @@ async function open(page: Page, layout: 'classic' | 'room', path: string, queue 
     localStorage.setItem('musimo.layout', value)
     localStorage.setItem('musimo.now-playing-view', 'artwork')
   }, layout)
+  // The sidebar shows the picked name where the logo sits. The tests' own name is "Listener",
+  // which made the README's first picture read "Listener." instead of "musimo.".
+  await page.addInitScript(() => localStorage.setItem('musimo.listener-name', 'musimo'))
+  await page.route('**/api/listeners', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { items: [{ id: e2eListenerId(), name: 'musimo' }] } })
+      : route.fallback(),
+  )
   await page.goto(path)
   // Live updates hold a connection open, so the page never goes network-idle. Wait for the
   // covers instead, then a moment for the cover colors and the pet to settle.
