@@ -14,7 +14,7 @@ This separates files present in the repository from GitHub settings, legal revie
 - [x] Enable private vulnerability reporting on GitHub and verify the reporting route. (Verified through the repository API, reports go through the repository Security page)
 - [x] Enable Dependabot security updates and require SHA-pinned Actions. (Secret scanning and push protection enabled, Actions pinned to commit SHAs)
 - [x] Protect main with pull requests, passing CI and CodeQL checks, resolved conversations, a security finding gate, and no force pushes, deletion or bypass actors. Verified through the repository ruleset API on 6 September 2026. Restored 10 September 2026: the `pull_request` workflow triggers return main to requiring `CI required` and the three CodeQL jobs. The maintainer will configure the required status checks through the repository ruleset after this PR merges.
-- [ ] Restrict release permissions when release publishing is configured.
+- [x] Restrict release permissions when release publishing is configured. ([release.yml](../.github/workflows/release.yml) runs on version tags only, with `contents: read`, and `packages: write` only on its two jobs)
 - [ ] Review repository description/topics, visibility and Discussions/Issues settings deliberately. This task does not change repository visibility or publish a release.
 
 ## Legal and distribution review
@@ -50,11 +50,11 @@ git push origin v0.5.0
 gh release create v0.5.0 --title "Musimo 0.5.0" --notes-file release-notes-0.5.0.md --verify-tag
 ```
 
-Pushing the tag runs [the release workflow](../.github/workflows/release.yml). It builds the image for amd64 and arm64 and pushes `ghcr.io/leahycc/musimo:<version>` and `:latest`. Record the digest it prints. The package must be set to public once, on its GitHub package settings page.
+Pushing the tag runs [the release workflow](../.github/workflows/release.yml). It builds the image for amd64 and arm64 and pushes `ghcr.io/leahycc/musimo:<version>` and `:latest` (a tag with a dash, such as `v0.6.0-rc1`, skips `:latest`). It stops if the tag does not match `VERSION` in `backend/version.py`. Record the digest it prints. The package must be set to public once, on its GitHub package settings page.
 
 On a clean machine, verify:
 
-- Clone and follow README installation instructions
+- Follow the README installation instructions (the ready-made image, no clone)
 - Check health endpoint responds
 - Run a catalog search
 - Scan a test library

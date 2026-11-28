@@ -38,6 +38,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A tag that disagrees with the app's own version would publish an image
+      # that reports the wrong version, so stop before building.
+      - name: Check the tag matches backend/version.py
+        run: |
+          app_version="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' backend/version.py)"
+          if [ "${GITHUB_REF_NAME#v}" != "$app_version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match VERSION $app_version in backend/version.py" >&2
+            exit 1
+          fi
       - name: Sign in to ghcr.io
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -57,7 +66,7 @@ jobs:
 
   # Joins the two builds under one name, so `docker pull` picks the right chip.
   publish:
-    name: Publish version and latest
+    name: Publish version and latest (not for pre-releases)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -72,7 +81,11 @@ jobs:
       - name: Join the builds
         run: |
           version="${GITHUB_REF_NAME#v}"
-          docker buildx imagetools create \
-            -t "$IMAGE:$version" -t "$IMAGE:latest" \
+          tags=(-t "$IMAGE:$version")
+          # A pre-release tag such as v0.6.0-rc1 has a dash and never moves :latest.
+          if [[ "$version" != *-* ]]; then
+            tags+=(-t "$IMAGE:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" \
             "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
           docker buildx imagetools inspect "$IMAGE:$version"

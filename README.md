@@ -97,6 +97,7 @@ You need [Docker](https://docs.docker.com/get-docker/). Then:
 
 ```sh
 docker run -d --name musimo --restart unless-stopped \
+  --init --security-opt no-new-privileges:true \
   -p 127.0.0.1:8765:8765 \
   -v musimo-data:/data \
   -v /path/to/your/music:/music \
