@@ -11,7 +11,7 @@ site/
   fonts/                 Geist and Geist Mono, self-hosted
   logo/                  mark, wordmark and favicon SVGs
   og.png, og/og.html     the Open Graph image and the page it is rendered from
-  vercel.json            clean URLs and long cache headers for assets and fonts
+  vercel.json            clean URLs and one-day cache headers for assets and fonts
 ```
 
 ## Preview
@@ -47,7 +47,7 @@ ffmpeg -y -i docs/assets/visualizer.gif -vf "crop=iw:ih-mod(ih\,2)" -c:v libvpx-
 ffmpeg -y -i docs/assets/visualizer.gif -vf "select=eq(n\,6)" -frames:v 1 -c:v libwebp -quality 86 site/assets/visualizer-poster.webp
 ```
 
-Assets and fonts are cached for a year (`immutable`). Give a changed file a new name, or visitors keep the old one.
+Assets and fonts are cached for one day (`max-age=86400`), so a reshot picture under the same name reaches visitors within a day.
 
 ## Regenerating the Open Graph image
 

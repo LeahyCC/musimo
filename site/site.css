@@ -385,6 +385,22 @@ figure {
   }
 }
 
+/* Phone tap targets: every button and standalone link is at least 44px tall.
+   Links inside sentences are left as they are. */
+@media (max-width: 639.98px) {
+  a.brand {
+    min-height: 44px;
+  }
+  .skip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .copy {
+    height: 44px;
+  }
+}
+
 /* ---------- Hero ---------- */
 
 .hero {
