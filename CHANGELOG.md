@@ -12,6 +12,7 @@
 - Asking for more like this, or calmer or faster, with nothing playing now gets a question back (which song to base it on) instead of a refusal. Naming a song in the answer, or in the request ("calmer than Night Bus"), uses it as the song to compare with.
 - When Ollama refuses a request, the chat says why in Ollama's own words, and the server log has the details.
 - The interpreter eval (`scripts/interpreter_eval.py`) runs again without `MUSIMO_MUSIC_BOT_CONTEXT_CAP=8192`: it pins the context cap to the frozen 8192 gate in its own temporary settings and records the cap in the report. A wrong `num_ctx` still stops the run, and the message now names the size sent and the size expected.
+- The chat prompt now says how to answer "without X" or "not by X" for an artist (exclude that artist), a bare title that could be several songs (name it and the server asks which), "more like this" with nothing playing and "make it longer" with no length (ask a question), and an hour of short songs (leave target_seconds at 0). Local models used to call all of these unsupported.
 - The interpreter eval report keeps each reply's summary, refusal reason and error code beside its action, and the Markdown report shows them for failing cases (cut to 300 characters), so a failure can be read instead of guessed. On the held-out split the Markdown shows only the error code.
 - Test Ollama connection suggests `http://host.docker.internal:11434` on Docker Desktop when the address is 127.0.0.1 and Musimo runs in Docker, where 127.0.0.1 is the container itself.
 
