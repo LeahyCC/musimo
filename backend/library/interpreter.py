@@ -408,28 +408,29 @@ def _extract_json(text: str) -> str | None:
     return None
 
 
-def model_schema(sound: bool) -> dict[str, object]:
+def model_schema(registry: list[Capability]) -> dict[str, object]:
     """The JSON schema sent to the model as Ollama's `format`. Validation never uses it.
 
-    Two changes from `Interpretation`'s own schema, both to steer a small model:
+    Every filter whose capability is off (tempo and energy with no scalar recipe, energy with
+    `audio_energy` off, sound with no text-aligned embedding) is left out. A small model shown a
+    key tends to fill it, and `to_intent` refuses an off filter, so a plain search came back
+    refused. The prompt still tells the model to answer unsupported for those requests.
 
-    - With no sound recipe on, `filters.sound` is left out. The prompt says nothing about sound
-      then, and a model shown an empty field it was never told about tends to fill it, which
-      `to_intent` refuses. A real sound request still ends unsupported through the prompt rule.
-    - Every filter key is required, so the model writes `exclude_artists`, `max_seconds` and the
-      rest out even when empty, instead of dropping a constraint by leaving its key off.
+    Keys stay optional, as in `Interpretation`: requiring them made models write a leftover
+    edit block on search and clarify replies and added latency.
 
-    `Interpretation` still accepts the sound key and omitted keys, so validation is unchanged.
+    `Interpretation` still accepts every key, so an off filter sent anyway is still refused.
     """
     schema = copy.deepcopy(Interpretation.model_json_schema())
     defs = schema.get("$defs")
     filter_set = defs.get("FilterSet") if isinstance(defs, dict) else None
     properties = filter_set.get("properties") if isinstance(filter_set, dict) else None
-    if not isinstance(filter_set, dict) or not isinstance(properties, dict):
+    if not isinstance(properties, dict):
         raise RuntimeError("Interpretation schema has no FilterSet properties")
-    if not sound:
-        properties.pop("sound", None)
-    filter_set["required"] = list(properties)
+    # The registry `to_intent` checks, so the schema offers a filter exactly when it is allowed.
+    for item in registry:
+        if item.group == "filter" and not item.available:
+            properties.pop(item.id, None)
     return schema
 
 

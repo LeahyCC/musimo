@@ -485,8 +485,8 @@ filters.energy_compared "calmer" or "more_intense" and filters.tempo_compared "s
 _INTERPRETATION_TEMPO_ON = """\
 Tempo is measured for songs the analysis has reached. filters.tempo is slow (under 90 BPM),
 medium (90 to 139) or fast (140 and up), or "". An explicit BPM goes in filters.tempo_min and
-filters.tempo_max inclusive. filters.energy and filters.energy_compared stay "".
-filters.tempo_compared "slower" or "faster" needs a current or reference song.
+filters.tempo_max inclusive. filters.tempo_compared "slower" or "faster" needs a current or
+reference song.
 """
 
 _INTERPRETATION_SIMILAR_TAGS = """\
@@ -1219,9 +1219,7 @@ class MusicBot:
         num_ctx = await self.chat_context(settings.ollama_model)
         recipes = self.active_recipes()
         prompt = interpretation_prompt(*recipes)
-        # The same test the registry uses, so the schema offers sound exactly when it is allowed.
-        sound = any(item.id == "sound" and item.available for item in registry(*recipes))
-        schema = model_schema(sound)
+        schema = model_schema(registry(*recipes))
         view = await asyncio.to_thread(self.player.view)
         remembered = (await asyncio.to_thread(self.store.shown_memory))[1]
         data = {
