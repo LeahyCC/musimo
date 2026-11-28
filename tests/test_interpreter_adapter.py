@@ -20,8 +20,10 @@ from backend.library.interpreter import (
     RemoveEdit,
     Reply,
     TotalLengthModel,
+    model_schema,
     parse_model_output,
     to_intent,
+    validation_error,
 )
 
 
@@ -446,6 +448,109 @@ def _interpretation_from_expect(
         question=expect.get("note", "") if expect.get("action") == "clarify" else "",
         reason=expect.get("note", "") if expect.get("action") == "unsupported" else "",
     )
+
+
+class ModelSchemaTests(unittest.TestCase):
+    """The schema sent to the model, which leaves out the filters whose capability is off."""
+
+    TEMPO_KEYS = {"tempo", "tempo_min", "tempo_max", "tempo_compared"}
+    ENERGY_KEYS = {"energy", "energy_compared"}
+
+    @staticmethod
+    def filter_set(schema: dict[str, object]) -> dict[str, object]:
+        """FilterSet's definition from a schema sent to the model."""
+        defs = schema["$defs"]
+        assert isinstance(defs, dict)
+        filter_set = defs["FilterSet"]
+        assert isinstance(filter_set, dict)
+        return filter_set
+
+    def keys(self, capabilities: list[Capability]) -> set[str]:
+        properties = self.filter_set(model_schema(capabilities))["properties"]
+        assert isinstance(properties, dict)
+        return set(properties)
+
+    def test_every_recipe_off_leaves_out_tempo_energy_and_sound(self) -> None:
+        keys = self.keys(fake_registry())
+        self.assertFalse(keys & (self.TEMPO_KEYS | self.ENERGY_KEYS | {"sound"}))
+        self.assertIn("exclude_artists", keys)
+        self.assertIn("similar_to_current", keys)
+
+    def test_scalar_on_without_energy_offers_tempo_only(self) -> None:
+        keys = self.keys(fake_registry(scalar=True, energy=False))
+        self.assertLessEqual(self.TEMPO_KEYS, keys)
+        self.assertFalse(keys & self.ENERGY_KEYS)
+
+    def test_scalar_on_with_energy_offers_tempo_and_energy(self) -> None:
+        keys = self.keys(fake_registry(scalar=True, energy=True))
+        self.assertLessEqual(self.TEMPO_KEYS | self.ENERGY_KEYS, keys)
+        self.assertNotIn("sound", keys)
+
+    def test_sound_needs_a_text_aligned_embedding(self) -> None:
+        from backend.core.audio_recipes import Recipe
+
+        plain = Recipe("embed", "embedding", dim=3, text_aligned=False)
+        self.assertNotIn("sound", self.keys(registry(None, plain)))
+        self.assertIn("sound", self.keys(fake_registry(sound=True)))
+
+    def test_every_recipe_on_keeps_every_filter(self) -> None:
+        keys = self.keys(fake_registry(scalar=True, energy=True, sound=True))
+        self.assertEqual(keys, set(FilterSet.model_fields))
+
+    def test_filter_keys_stay_optional(self) -> None:
+        for capabilities in (fake_registry(), fake_registry(scalar=True, energy=True, sound=True)):
+            with self.subTest():
+                self.assertNotIn("required", self.filter_set(model_schema(capabilities)))
+
+    def test_validation_keeps_its_own_schema(self) -> None:
+        model_schema(fake_registry())
+        defs = Interpretation.model_json_schema()["$defs"]
+        self.assertIn("sound", defs["FilterSet"]["properties"])
+        self.assertIn("tempo_min", defs["FilterSet"]["properties"])
+        self.assertNotIn("required", defs["FilterSet"])
+
+    def test_an_off_filter_sent_anyway_is_still_refused(self) -> None:
+        sent = {
+            "tempo_min": '{"tempo_min": 110, "tempo_max": 130}',
+            "tempo_compared": '{"tempo_compared": "faster"}',
+            "energy": '{"energy": "high"}',
+            "energy_compared": '{"energy_compared": "calmer"}',
+            "sound": '{"sound": "mellow piano"}',
+        }
+        capabilities = fake_registry()
+        for name, filters in sent.items():
+            with self.subTest(name=name):
+                parsed = parse_model_output(f'{{"action": "search", "filters": {filters}}}')
+                assert isinstance(parsed, Interpretation)
+                result = to_intent(parsed, [], capabilities)
+                assert isinstance(result, Reply)
+                self.assertEqual(result.action, "unsupported")
+                self.assertIn(name, result.explanation)
+
+    def test_validation_still_accepts_omitted_keys_and_sound(self) -> None:
+        result = parse_model_output('{"action": "search", "filters": {"genres": ["Rock"]}}')
+        assert isinstance(result, Interpretation)
+        self.assertEqual(result.filters.exclude_artists, [])
+        self.assertIsNone(result.filters.max_seconds)
+        result = parse_model_output('{"action": "search", "filters": {"sound": "mellow piano"}}')
+        assert isinstance(result, Interpretation)
+        self.assertEqual(result.filters.sound, "mellow piano")
+
+    def test_a_failed_reply_logs_its_validation_error_at_debug(self) -> None:
+        with self.assertLogs("uvicorn.error", level="DEBUG") as logs:
+            result = parse_model_output('{"action": "dance"}')
+        self.assertIsInstance(result, Reply)
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, "DEBUG")
+        self.assertIn("action", logs.output[0])
+
+    def test_validation_error_text(self) -> None:
+        self.assertIsNone(validation_error('{"action": "pause"}'))
+        error = validation_error('{"action": "dance"}')
+        assert error is not None
+        self.assertIn("action", error)
+        self.assertIn("json_invalid", str(validation_error("not json")))
+        self.assertEqual(validation_error("  "), "No JSON object found")
 
 
 if __name__ == "__main__":

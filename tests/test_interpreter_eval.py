@@ -6,6 +6,7 @@ model, a network or the sealed file.
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -31,6 +32,7 @@ from scripts.interpreter_eval import (
     _as_dict,
     _outcome,
     check_controls,
+    invalid_reply,
     load_split,
     markdown,
     note_engine_ids,
@@ -469,10 +471,11 @@ class ContextTests(unittest.TestCase):
         with self.assertRaisesRegex(ModelError, "num_ctx 32768, expected 8192"):
             check_controls(body, thinking=True)
 
-    def test_evaluate_sends_the_pinned_cap_to_a_bigger_model(self) -> None:
-        # The fake model is trained for 65536, so without the runner's cap the app would send
-        # its own 32768 default. evaluate() must apply runner_settings before any chat call.
-        sent: list[object] = []
+    def run_fake_model(
+        self, split: str, sent: list[object] | None = None, data: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        """Run evaluate() on one case against a fake model that always answers `{}`."""
+        sent = [] if sent is None else sent
 
         def ollama(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/api/tags":
@@ -487,9 +490,15 @@ class ContextTests(unittest.TestCase):
             return httpx.Response(404)
 
         args = argparse.Namespace(
-            split="dev", case=["d001"], ollama_url="http://ollama.test", model="fake:1b", runs=1
+            split=split, case=["d001"], ollama_url="http://ollama.test", model="fake:1b", runs=1
+        )
+        split_data = (
+            mock.patch.object(interpreter_eval, "load_split", return_value=data)
+            if data is not None
+            else contextlib.nullcontext()
         )
         with (
+            split_data,
             mock.patch(
                 "scripts.interpreter_eval.httpx.AsyncHTTPTransport",
                 lambda: httpx.MockTransport(ollama),
@@ -502,7 +511,13 @@ class ContextTests(unittest.TestCase):
             mock.patch.object(interpreter_eval, "_query_vram", return_value=None),
             mock.patch.object(interpreter_eval, "VramSampler"),
         ):
-            report = asyncio.run(interpreter_eval.evaluate(args))
+            return asyncio.run(interpreter_eval.evaluate(args))
+
+    def test_evaluate_sends_the_pinned_cap_to_a_bigger_model(self) -> None:
+        # The fake model is trained for 65536, so without the runner's cap the app would send
+        # its own 32768 default. evaluate() must apply runner_settings before any chat call.
+        sent: list[object] = []
+        report = self.run_fake_model("dev", sent)
         self.assertTrue(sent)
         self.assertEqual(set(sent), {8192})
         self.assertEqual(_as_dict(report["controls"])["num_ctx"], 8192)
@@ -515,6 +530,29 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(first["reason"], unreadable)
         self.assertIn("error_code", first)
         self.assertIsNone(first["error_code"])
+        # A dev run keeps the raw reply and why it failed validation.
+        self.assertEqual(first["raw_reply"], "{}")
+        self.assertIn("action", str(first["validation_error"]))
+
+    def test_a_held_out_run_never_saves_the_raw_reply(self) -> None:
+        # The dev data stands in for the sealed split, which this test must never open.
+        report = self.run_fake_model("heldout", data=load_split("dev"))
+        self.assertEqual(report["split"], "heldout")
+        rows = cast(list[dict[str, object]], report["rows"])
+        first = cast(list[dict[str, object]], rows[0]["runs"])[0]
+        self.assertIn("error_code", first)
+        self.assertNotIn("raw_reply", first)
+        self.assertNotIn("validation_error", first)
+        self.assertNotIn("raw_reply", json.dumps(rows))
+
+    def test_the_raw_reply_is_cut_and_a_valid_reply_saves_nothing(self) -> None:
+        long = '{"action": "dance", "reason": "' + "x" * 2000 + '"}'
+        saved = invalid_reply("dev", [{"content": long}])
+        self.assertEqual(len(str(saved["raw_reply"])), 1000)
+        self.assertIn("action", str(saved["validation_error"]))
+        self.assertEqual(invalid_reply("heldout", [{"content": long}]), {})
+        self.assertEqual(invalid_reply("dev", [{"content": '{"action": "pause"}'}]), {})
+        self.assertEqual(invalid_reply("dev", []), {})
 
 
 class ChatHeaderTests(unittest.TestCase):

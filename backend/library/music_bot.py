@@ -485,8 +485,8 @@ filters.energy_compared "calmer" or "more_intense" and filters.tempo_compared "s
 _INTERPRETATION_TEMPO_ON = """\
 Tempo is measured for songs the analysis has reached. filters.tempo is slow (under 90 BPM),
 medium (90 to 139) or fast (140 and up), or "". An explicit BPM goes in filters.tempo_min and
-filters.tempo_max inclusive. filters.energy and filters.energy_compared stay "".
-filters.tempo_compared "slower" or "faster" needs a current or reference song.
+filters.tempo_max inclusive. filters.tempo_compared "slower" or "faster" needs a current or
+reference song.
 """
 
 _INTERPRETATION_SIMILAR_TAGS = """\
@@ -501,7 +501,7 @@ filters.genres, never in filters.sound.
 """
 
 _INTERPRETATION_SOUND_OFF = """\
-Descriptions of how music sounds are unsupported; filters.sound stays "".
+Descriptions of how music sounds are unsupported.
 """
 
 _INTERPRETATION_MIDDLE = """\
@@ -1206,12 +1206,20 @@ class MusicBot:
         previous: dict[str, object] | None,
     ) -> "Interpretation | Reply":
         """Ask the model once for an Interpretation, with one repair attempt on failure."""
-        from backend.library.interpreter import Interpretation, Reply, parse_model_output
+        from backend.library.engine_contract import registry
+        from backend.library.interpreter import (
+            Interpretation,
+            Reply,
+            model_schema,
+            parse_model_output,
+        )
 
         settings = self.store.current()
         options = await self.chat_options(settings.ollama_model)
         num_ctx = await self.chat_context(settings.ollama_model)
-        prompt = interpretation_prompt(*self.active_recipes())
+        recipes = self.active_recipes()
+        prompt = interpretation_prompt(*recipes)
+        schema = model_schema(registry(*recipes))
         view = await asyncio.to_thread(self.player.view)
         remembered = (await asyncio.to_thread(self.store.shown_memory))[1]
         data = {
@@ -1230,7 +1238,7 @@ class MusicBot:
                 **options,
                 "model": settings.ollama_model,
                 "stream": False,
-                "format": Interpretation.model_json_schema(),
+                "format": schema,
                 "options": {
                     "temperature": 0,
                     "num_predict": _NUM_PREDICT,
@@ -1258,7 +1266,7 @@ class MusicBot:
         parsed = parse_model_output(content)
         if isinstance(parsed, Interpretation):
             return parsed
-        repaired = await self._repair(content)
+        repaired = await self._repair(content, schema)
         parsed = parse_model_output(repaired)
         return (
             parsed
@@ -1266,10 +1274,8 @@ class MusicBot:
             else Reply("unsupported", "The model's answer could not be read. Please try again.")
         )
 
-    async def _repair(self, text: str) -> str:
+    async def _repair(self, text: str, schema: dict[str, object]) -> str:
         """One second call asking the model to fix malformed JSON against the schema."""
-        from backend.library.interpreter import Interpretation
-
         settings = self.store.current()
         options = await self.chat_options(settings.ollama_model)
         body = {
@@ -1288,8 +1294,7 @@ class MusicBot:
                     "role": "system",
                     "content": (
                         "Fix the following broken JSON so it matches this schema exactly. "
-                        "Return only the fixed JSON object, no explanation.\n"
-                        + json.dumps(Interpretation.model_json_schema())
+                        "Return only the fixed JSON object, no explanation.\n" + json.dumps(schema)
                     ),
                 },
                 {"role": "user", "content": text},

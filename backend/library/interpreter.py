@@ -10,6 +10,8 @@ turning named songs into `context.proposal_ids`. Anything the engine cannot hono
 as a `Reply` rather than loosened.
 """
 
+import copy
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -33,6 +35,8 @@ from backend.library.engine_contract import (
     Intent,
     Scope,
 )
+
+_log = logging.getLogger("uvicorn.error")
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -404,6 +408,51 @@ def _extract_json(text: str) -> str | None:
     return None
 
 
+def model_schema(registry: list[Capability]) -> dict[str, object]:
+    """The JSON schema sent to the model as Ollama's `format`. Validation never uses it.
+
+    Every filter whose capability is off (tempo and energy with no scalar recipe, energy with
+    `audio_energy` off, sound with no text-aligned embedding) is left out. A small model shown a
+    key tends to fill it, and `to_intent` refuses an off filter, so a plain search came back
+    refused. The prompt still tells the model to answer unsupported for those requests.
+
+    Keys stay optional, as in `Interpretation`: requiring them made models write a leftover
+    edit block on search and clarify replies and added latency.
+
+    `Interpretation` still accepts every key, so an off filter sent anyway is still refused.
+    """
+    schema = copy.deepcopy(Interpretation.model_json_schema())
+    defs = schema.get("$defs")
+    filter_set = defs.get("FilterSet") if isinstance(defs, dict) else None
+    properties = filter_set.get("properties") if isinstance(filter_set, dict) else None
+    if not isinstance(properties, dict):
+        raise RuntimeError("Interpretation schema has no FilterSet properties")
+    # The registry `to_intent` checks, so the schema offers a filter exactly when it is allowed.
+    for item in registry:
+        if item.group == "filter" and not item.available:
+            properties.pop(item.id, None)
+    return schema
+
+
+def _validate(text: str) -> Interpretation | str:
+    """`text` as an `Interpretation`, or the validation error text when it is not one."""
+    error = "No JSON object found"
+    # The whole text first: the brace scan ignores strings, so a "}" inside a question would
+    # cut a valid answer short.
+    for source in dict.fromkeys(item for item in (text.strip(), _extract_json(text)) if item):
+        try:
+            return Interpretation.model_validate_json(source)
+        except ValidationError as exc:
+            error = str(exc)
+    return error
+
+
+def validation_error(text: str) -> str | None:
+    """Why `text` is not a valid `Interpretation`, or None when it is."""
+    result = _validate(text)
+    return result if isinstance(result, str) else None
+
+
 def parse_model_output(
     text: str, repair: Callable[[str], str] | None = None
 ) -> Interpretation | Reply:
@@ -413,13 +462,11 @@ def parse_model_output(
     the original text. If that still fails, a `Reply` is returned so the chat can answer the
     user instead of running an action.
     """
-    # The whole text first: the brace scan ignores strings, so a "}" inside a question would
-    # cut a valid answer short.
-    for source in dict.fromkeys(item for item in (text.strip(), _extract_json(text)) if item):
-        try:
-            return Interpretation.model_validate_json(source)
-        except ValidationError:
-            pass
+    result = _validate(text)
+    if isinstance(result, Interpretation):
+        return result
+    # Debug only: the error can quote the model's reply, which can echo what the person typed.
+    _log.debug("Model reply failed validation: %s", result)
 
     if repair is not None:
         try:
@@ -429,8 +476,8 @@ def parse_model_output(
             # reply, never an error the chat can't show.
             repaired = ""
         if isinstance(repaired, str):
-            result = parse_model_output(repaired, repair=None)
-            if isinstance(result, Interpretation):
-                return result
+            fixed = parse_model_output(repaired, repair=None)
+            if isinstance(fixed, Interpretation):
+                return fixed
 
     return Reply("unsupported", "The model's answer could not be read. Please try again.")

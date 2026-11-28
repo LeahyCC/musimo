@@ -43,6 +43,7 @@ from backend.core.store import Store
 from backend.library.engine import Engine
 from backend.library.engine_contract import CONTRACT_VERSION, Context, Filters, Intent
 from backend.library.index import Library
+from backend.library.interpreter import validation_error
 from backend.library.music_bot import BotRequest, MusicBot
 from backend.library.player import Player
 
@@ -230,6 +231,28 @@ def reply_text(result: dict[str, object]) -> dict[str, object]:
         "reason": str(intent.get("explanation") or "") or None,
         "error_code": str(error.get("code") or "") or None,
     }
+
+
+# Long enough to see where a reply went wrong, short enough to keep the JSON report readable.
+RAW_REPLY_CHARS = 1000
+
+
+def invalid_reply(split: str, primary: list[dict[str, object]]) -> dict[str, object]:
+    """The raw reply and its validation error, for a dev run whose reply failed validation.
+
+    The bot only says it could not read the answer, so without these a schema failure cannot be
+    told apart from a refusal. Held-out runs save nothing here: the raw reply and the error text
+    can echo a sealed prompt, so they keep only `error_code`, as the .md does.
+    """
+    if split != "dev":
+        return {}
+    raw = next((call["content"] for call in primary if isinstance(call.get("content"), str)), None)
+    if not isinstance(raw, str):
+        return {}
+    error = validation_error(raw)
+    if error is None:
+        return {}
+    return {"validation_error": error, "raw_reply": raw[:RAW_REPLY_CHARS]}
 
 
 def _intent_unknown(intent: dict[str, object], library: set[str]) -> bool:
@@ -631,6 +654,10 @@ class FaultTransport(httpx.AsyncBaseTransport):
                 except ValueError:
                     payload = {}
                 if isinstance(payload, dict):
+                    message = payload.get("message")
+                    if primary and isinstance(message, dict):
+                        # The reply as the bot read it, after any injected fault.
+                        call["content"] = message.get("content")
                     call.update(
                         {
                             key: payload[key]
@@ -1048,6 +1075,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
                                     "error": error,
                                     "action": result.get("action"),
                                     **reply_text(result),
+                                    **invalid_reply(args.split, primary),
                                     "scope": result.get("scope"),
                                     "ids": result_ids(result),
                                     "score": score.as_dict(),
@@ -1360,7 +1388,7 @@ def markdown(report: dict[str, object], summary: dict[str, object]) -> str:
 
 
 # What a dev report shows for a failing case's first run.
-DEV_REPLY_KEYS = ("error_code", "error", "reason", "summary")
+DEV_REPLY_KEYS = ("error_code", "error", "reason", "summary", "validation_error")
 
 # Long enough for a sentence or two of the reply, short enough to keep the report readable.
 REPLY_CHARS = 300
