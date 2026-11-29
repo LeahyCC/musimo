@@ -1,4 +1,4 @@
-import { MINUTE_MS, SECOND_MS } from '../../lib/time'
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../lib/time'
 import { HISTORY_LIMIT } from '../player/play-history'
 import type { HistoryEntry } from '../player/play-history'
 
@@ -6,7 +6,7 @@ const DAYS_IN_WEEK = 7
 const NOON_HOUR = 12
 const EVENING_HOUR = 18
 const SECONDS_PER_MINUTE = MINUTE_MS / SECOND_MS
-const MINUTES_PER_HOUR = 60
+const MINUTES_PER_HOUR = HOUR_MS / MINUTE_MS
 
 /* Everything the Home dashboard says about listening comes from the play history the player keeps
    in this browser. The server only holds all-time play counts, with no dates, so "this week" and

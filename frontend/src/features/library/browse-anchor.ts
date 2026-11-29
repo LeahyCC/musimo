@@ -36,13 +36,13 @@ export function browseAnchorElement(id: string) {
   return document.querySelector(`[data-browse-anchor="${CSS.escape(id)}"]`)
 }
 
+/** How close to a pane edge an item may sit before it is scrolled to the middle. */
+const EDGE_MARGIN_PX = 24
+
 /**
  * Puts a card back on screen and gives it the focus it had when it was opened, if it is
  * not already in view. Returns false when the card is not rendered (yet, or any more).
  */
-/** How close to a pane edge an item may sit before it is scrolled to the middle. */
-const EDGE_MARGIN_PX = 24
-
 export function revealBrowseItem(id: string) {
   const element = browseAnchorElement(id)
   if (!element) return false

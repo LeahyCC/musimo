@@ -65,6 +65,7 @@ import {
 } from '../../ui'
 import { remember, songCount, stored, usePlayer, usePlaylistSongs } from '../player/player'
 import { queueActions } from '../player/queue-actions'
+import { QUEUE_LIMIT } from '../player/shuffle-deck'
 import { albumCountLabel, type AlbumGroup, groupAlbumEditions, yearSpan } from './album-editions'
 import { ArtistLetters, useArtistLetterJump } from './artist-letters'
 import { readReturnAnchor, revealBrowseItem, writeReturnAnchor } from './browse-anchor'
@@ -184,14 +185,12 @@ function playlistFooter(isPublic: boolean, liked: boolean) {
   return 'Private to you. Add songs from the search below, or remove one with the cross on its row.'
 }
 
-// Detail pages are cheap to refetch but slow to rebuild, so a closed list stays cached for a while.
+// Browse lists are slow to rebuild, so a closed list stays cached for a while.
 const LIST_CACHE_MINUTES = 30
 const LIST_CACHE_MS = LIST_CACHE_MINUTES * MINUTE_MS
 const TOP_SONGS_SHOWN = 5
 /** A four-cover mosaic is the most a playlist header shows. */
 const COVER_MOSAIC_TILES = 4
-/** The most songs the saved queue holds, so Play all stops here. */
-const SAVED_QUEUE_CAP = 500
 
 const sumDuration = (songs: LibraryTrack[]) => songs.reduce((sum, song) => sum + song.duration, 0)
 
@@ -1615,10 +1614,10 @@ export function LibraryPage({
           {/* Play all and Shuffle sit in the heading. This note covers both when the whole
               selection fits; past 500 songs, Play all is capped by the saved queue and Shuffle
               keeps going, so each gets its own. */}
-          {trackTotal > SAVED_QUEUE_CAP ? (
+          {trackTotal > QUEUE_LIMIT ? (
             <div className="grid gap-[2px] text-small text-muted">
               <small>
-                Plays the first {SAVED_QUEUE_CAP} of {trackTotal.toLocaleString()} matching songs.
+                Plays the first {QUEUE_LIMIT} of {trackTotal.toLocaleString()} matching songs.
               </small>
               <small>
                 Shuffles all {trackTotal.toLocaleString()} matching songs. Each plays once before

@@ -22,11 +22,6 @@ export const COMPOSE_SNIPPET = `services:
     volumes:
       - /srv/music:/collection:ro`
 
-/**
- * The three first-run steps, worked out from what Diagnostics reports. Only the first step can be
- * checked (a root is mounted and writable); the second is an instruction, and the third is done
- * once the index holds files, at which point Home stops showing this page at all.
- */
 function unmountedDetail(roots: readonly string[]): string {
   if (roots.length === 0) return 'No music folder is set yet. List one in MUSIMO_LIBRARY_ROOTS.'
   return `${roots.join(', ')} could not be read or written. Check the mount in compose.`
@@ -43,6 +38,11 @@ function scanDetail(data: Diagnostics | undefined, scanning: boolean, scanned: b
   return 'Reads tags from every file once. A large library can take a while; you can browse while it runs.'
 }
 
+/**
+ * The three first-run steps, worked out from what Diagnostics reports. Only the first step can be
+ * checked (a root is mounted and writable); the second is an instruction, and the third is done
+ * once the index holds files, at which point Home stops showing this page at all.
+ */
 export function welcomeSteps(data: Diagnostics | undefined): WelcomeStep[] {
   const roots = data?.library.roots ?? []
   const mounted =

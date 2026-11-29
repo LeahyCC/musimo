@@ -258,6 +258,9 @@ export function sourcesTried(job: Pick<DownloadJob, 'candidates'>) {
 
 export type MatchConfidence = { tone: 'good' | 'warn'; text: string }
 
+/** From this score up a chosen candidate reads as a confident match rather than one to check. */
+const GOOD_MATCH_SCORE = 0.75
+
 /**
  * What a finished job knows about how good its match was: the check-match flag, else the chosen
  * candidate's score. Podcasts, links and older jobs carry neither, and get no badge.
@@ -271,9 +274,6 @@ export function matchConfidence(
   const percent = Math.round(chosen.score * 100)
   return { tone: chosen.score >= GOOD_MATCH_SCORE ? 'good' : 'warn', text: `${percent}% match` }
 }
-
-/** From this score up a chosen candidate reads as a confident match rather than one to check. */
-const GOOD_MATCH_SCORE = 0.75
 
 /** Midnight before `seconds`, as a key two jobs on the same local day share. */
 const dayStart = (seconds: number) => {

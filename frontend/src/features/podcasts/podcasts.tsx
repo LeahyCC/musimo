@@ -15,7 +15,7 @@ import { api, jobSchema, podcastDetailSchema, podcastsSchema } from '../../api'
 import type { DownloadJob, Episode, Podcast } from '../../api'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
-import { MINUTE_MS, SECOND_MS } from '../../lib/time'
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../lib/time'
 import { Button, ErrorBanner, Field, IconButton, Ownership } from '../../ui'
 import { DownloadTarget } from '../downloads/download-target'
 import { activeJob, failureMessage, updateJob, useJobs } from '../downloads/jobs'
@@ -23,7 +23,7 @@ import { CatalogHero, HeroDestination } from '../search/catalog-hero'
 import { BackToSearch } from '../search/results'
 
 const SECONDS_PER_MINUTE = MINUTE_MS / SECOND_MS
-const MINUTES_PER_HOUR = 60
+const MINUTES_PER_HOUR = HOUR_MS / MINUTE_MS
 /** How long a fetched podcast page stays fresh; episode lists change rarely. */
 const PODCAST_STALE_MINUTES = 10
 const PODCAST_STALE_MS = PODCAST_STALE_MINUTES * MINUTE_MS
@@ -131,20 +131,20 @@ function jobLabel(job: DownloadJob): string {
   return job.stage.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase())
 }
 
-type Ownership = 'failed' | 'owned' | 'missing'
+type OwnershipState = 'failed' | 'owned' | 'missing'
 
-const OWNERSHIP_TEXT: Record<Ownership, string> = {
+const OWNERSHIP_TEXT: Record<OwnershipState, string> = {
   failed: 'text-danger',
   owned: 'text-accent',
   missing: 'text-muted',
 }
-const OWNERSHIP_DOT: Record<Ownership, string> = {
+const OWNERSHIP_DOT: Record<OwnershipState, string> = {
   failed: 'bg-danger',
   owned: 'bg-accent',
   missing: 'bg-faint',
 }
 
-function ownershipOf(failed: DownloadJob | undefined, done: boolean): Ownership {
+function ownershipOf(failed: DownloadJob | undefined, done: boolean): OwnershipState {
   if (failed) return 'failed'
   return done ? 'owned' : 'missing'
 }

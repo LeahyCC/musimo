@@ -22,8 +22,8 @@ import { DESTINATION_PROBLEM, destinationBroken, formatLabel } from './download-
 import { artistQueueBucket, needsChoiceSentence } from './holding-choice'
 import { activeJob, updateJob, useJobs } from './jobs'
 
-// Rough size estimate only: the real bitrate depends on the source, so lossy non-MP3 targets are
-// assumed to land near 160 kbps.
+// Rough size estimate only: the real bitrate depends on the source, so every target except MP3
+// (including `original`) is assumed to land near 160 kbps.
 const MP3_KBPS = 320
 const LOSSY_ESTIMATE_KBPS = 160
 const BITS_PER_BYTE = 8

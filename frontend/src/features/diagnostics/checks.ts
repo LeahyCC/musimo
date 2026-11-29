@@ -23,8 +23,8 @@ function scanDetail(library: Library): string {
 
 /** A player that is not configured is simply absent, so it reads as idle rather than a fault. */
 function playerTone(available: boolean, configured: boolean): Tone {
-  if (available) return 'good'
-  return configured ? 'danger' : 'idle'
+  if (!configured) return 'idle'
+  return available ? 'good' : 'danger'
 }
 
 function playerState(available: boolean, configured: boolean): string {

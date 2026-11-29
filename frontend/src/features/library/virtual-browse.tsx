@@ -8,7 +8,7 @@ import { usePhone } from '../../lib/use-phone'
 import { revealBrowseItem } from './browse-anchor'
 import type { ViewMode } from './collection-items'
 
-// Browse layout sizes in px. The Listening room is the denser layout, hence the smaller values.
+// Browse layout sizes in px. The Listening room is the denser layout, hence the tighter cards and wider list gap.
 /** Width assumed for the first pass, before the container has been measured. */
 const FALLBACK_WIDTH_PX = 1024
 /** Row height guess before measuring; measured rows replace it. */

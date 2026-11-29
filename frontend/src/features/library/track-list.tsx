@@ -32,7 +32,6 @@ const tableColumns = {
     'grid-cols-[minmax(170px,2fr)_minmax(100px,1.3fr)_var(--plays-width,56px)_52px_24px] max-phone:grid-cols-[minmax(0,1fr)_24px]',
 }
 
-/** A wider plays column, for the bar drawn beside each count. */
 /** Classes for the table's column-title row, which looks different in a detail page, the room and classic. */
 function headerClass(detail: boolean, room: boolean) {
   if (detail)
@@ -41,6 +40,7 @@ function headerClass(detail: boolean, room: boolean) {
   return 'bg-sunken py-[10px] text-tiny font-semibold tracking-[0.5px]'
 }
 
+/** A wider plays column, for the bar drawn beside each count. */
 const PLAY_BARS_WIDTH = '[--plays-width:96px]'
 
 /** Fetch the next page once the rendered range is this many rows from the loaded end. */
