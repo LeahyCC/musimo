@@ -17,7 +17,7 @@ npm run build --prefix frontend
 For frontend development:
 
 ```sh
-docker compose up -d --build --wait
+docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 npm run dev --prefix frontend
 ```
 

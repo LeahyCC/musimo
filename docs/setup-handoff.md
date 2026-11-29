@@ -44,7 +44,7 @@ Set editable preferences through Settings or the documented API. MUSIMO_ environ
 3. Start Musimo and configure the requested integrations.
 
 For the normal download setup, the current command is:
-docker compose --profile youtube up -d --build --wait
+docker compose --profile youtube up -d --wait
 
 Keep the matching pinned helper/plugin versions from the repository. The helper needs no published host port. Use the same Compose project, files and enabled profiles for later updates.
 

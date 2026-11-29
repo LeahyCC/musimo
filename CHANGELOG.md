@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The schema sent to the model leaves out every filter whose analysis is off: tempo and energy with no tempo recipe, energy with `audio_energy` off, and `filters.sound` with no text-aligned embedding. Models filled those keys anyway, so a plain search came back refused. The prompt still tells the model to answer unsupported for those requests, and with the key gone that prompt line is the only thing steering it; a reply that sends an off filter anyway is still refused.
+- When a model reply fails validation, the server log keeps the reason at debug level. The interpreter eval saves the reason and the raw reply (cut to 1000 characters) on dev runs. Held-out runs keep only the error code.
+- `docker compose up` now only pulls the released image. Building from source moved to `compose.build.yaml` (`docker compose -f compose.yaml -f compose.build.yaml up -d --build`), which tags the build `musimo:local`, so a local build no longer takes the `ghcr.io/leahycc/musimo` name.
+- Docs: the database version in `docs/architecture.md` (15), the worker image in `docs/testing.md` and the web image's Python version in `worker/pyproject.toml`.
+
 ## 0.5.0 (2026-11-28)
 
 ### Ready-made image
@@ -14,8 +21,6 @@
 - The interpreter eval (`scripts/interpreter_eval.py`) runs again without `MUSIMO_MUSIC_BOT_CONTEXT_CAP=8192`: it pins the context cap to the frozen 8192 gate in its own temporary settings and records the cap in the report. A wrong `num_ctx` still stops the run, and the message now names the size sent and the size expected.
 - The chat prompt now says how to answer "without X" or "not by X" for an artist (exclude that artist), a bare title that could be several songs (name it and the server asks which), "more like this" with nothing playing and "make it longer" with no length (ask a question), and an hour of short songs (leave target_seconds at 0). Local models used to call all of these unsupported.
 - The interpreter eval report keeps each reply's summary, refusal reason and error code beside its action, and the Markdown report shows them for failing cases (cut to 300 characters), so a failure can be read instead of guessed. On the held-out split the Markdown shows only the error code.
-- The schema sent to the model leaves out every filter whose analysis is off: tempo and energy with no tempo recipe, energy with `audio_energy` off, and `filters.sound` with no text-aligned embedding. Models filled those keys anyway, so a plain search came back refused. The prompt still tells the model to answer unsupported for those requests, and with the key gone that prompt line is the only thing steering it; a reply that sends an off filter anyway is still refused.
-- When a model reply fails validation, the server log keeps the reason at debug level. The interpreter eval saves the reason and the raw reply (cut to 1000 characters) on dev runs. Held-out runs keep only the error code.
 - Test Ollama connection suggests `http://host.docker.internal:11434` on Docker Desktop when the address is 127.0.0.1 and Musimo runs in Docker, where 127.0.0.1 is the container itself.
 
 ### Playback

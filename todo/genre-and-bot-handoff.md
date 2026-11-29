@@ -79,7 +79,7 @@ The genre menus on Albums, Artists and Tracks still use raw tags. Offering broad
 - Docker image `musimo:before-genre-test-20261014` is the rollback. Rolling back also needs that backup, because the database is now schema 8.
 - `runtime/music-bot-benchmark-genre-20261014.json` is a rejected prompt variant. Keep or delete; do not cite it as the result.
 - The vault note `Reference/PC/musimo.md` has a new deployment section, but it is uncommitted, and the vault had other uncommitted edits. Colin commits.
-- The image still says 0.4.0 while running schema 8 code. Bump the version before any release.
+- Done: 0.5.0 shipped (schema 15), so the image version no longer lags the code.
 
 ### 11. Music bot pet design
 
@@ -103,8 +103,8 @@ Run the benchmark twice; the model is not fully deterministic. Ollama runs on th
 To redeploy, run from the repository root, with no downloads active (check `GET /api/jobs`):
 
 ```powershell
-docker compose --profile youtube build musimo
-docker compose --profile youtube up -d --no-build musimo
+docker compose -f compose.yaml -f compose.build.yaml -f compose.override.yaml --profile youtube build musimo
+docker compose -f compose.yaml -f compose.build.yaml -f compose.override.yaml --profile youtube up -d --no-build musimo
 ```
 
 Then wait for `/api/health`, then `/api/library` status `done`, then the first `/api/library/tracks` request (minutes, see item 2). Test the bot with `POST /api/music-bot/chat` and header `Origin: http://127.0.0.1:8765`. Results are previews and never change the queue.

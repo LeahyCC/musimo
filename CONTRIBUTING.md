@@ -15,7 +15,7 @@ Fork the repository, clone your fork, and make a focused branch such as `fix/pre
 ```sh
 uv sync --locked
 npm ci --prefix frontend
-docker compose up -d --build --wait
+docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 npm run dev --prefix frontend
 ```
 

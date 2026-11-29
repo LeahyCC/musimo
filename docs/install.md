@@ -32,10 +32,10 @@ The rest of this page uses Docker Compose from a clone, which adds the optional 
 ```sh
 git clone https://github.com/LeahyCC/musimo.git
 cd musimo
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
 
-The build can take several minutes. Leave out `--build` to pull the released image instead.
+That pulls the released image. To build from source instead, run `docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait`. The build can take several minutes and tags the result `musimo:local`. Naming files with `-f` turns off the automatic `compose.override.yaml`, so add `-f compose.override.yaml` at the end if you have one.
 
 If Musimo is useful, [star it on GitHub](https://github.com/LeahyCC/musimo).
 
@@ -53,7 +53,7 @@ The default music mount is `./runtime/music`, an isolated test folder within the
 For the worker's optional YouTube helper:
 
 ```sh
-docker compose --profile youtube up -d --build --wait
+docker compose --profile youtube up -d --wait
 ```
 
 The helper and Python plugin use matching pinned versions. Starting them does not guarantee that a source accepts requests. See [YouTube troubleshooting](youtube-troubleshooting.md).
@@ -150,10 +150,10 @@ Update from a reviewed revision:
 
 ```sh
 git pull --ff-only
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
 
-Use the same Compose overrides and optional profiles as installation. Back up before schema changes. `git pull --ff-only` refuses divergence instead of silently merging local edits. A newer database schema may require a matching backup to roll back.
+That pulls the image version named in the new `compose.yaml`. If you build from source, use the same `-f` files and `--build` as when you installed. Use the same Compose overrides and optional profiles as installation. Back up before schema changes. `git pull --ff-only` refuses divergence instead of silently merging local edits. A newer database schema may require a matching backup to roll back.
 
 This application opens database version 15. Version 5 stores the pause between groups of downloads. Version 6 is the library player: playlists, favourites, play counts and the saved queue live in Musimo, and the settings for a separate player are removed. Version 7 records each file's codec, and whether a FLAC file also carries ID3 tags. Version 8 numbers queue saves, so an older save cannot overwrite a newer one. Version 9 stores measured tempo and energy per song. Versions 10 and 11 keep music bot proposals and their receipts. Version 12 keeps the songs the music bot has shown. Version 13 stores the details of Deezer songs kept in a playlist or the queue. Version 14 links a Deezer song to a file already in the library. Version 15 adds listener names. An older build refuses a newer database, so rolling back after an upgrade needs the backup taken before it.
 
