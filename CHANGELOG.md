@@ -311,13 +311,13 @@ First tagged release of Musimo. This release provides search, library indexing, 
 
 From docs/measurements.md:
 
-- Cold search latency misses 400ms target: ten distinct uncached queries had median 416.95 ms and p95 496.56 ms (measurements.md line 88)
-- Sustained idle CPU misses 1% target: 120 samples over 737.9 seconds averaged 2.349% of one CPU core with the deployed 60-second polling watcher (measurements.md line 92)
-- Music match accuracy corpus exists (100 distinct MusicBrainz recordings) but independent labels pending (measurements.md line 86)
-- Fifty distinct permitted music downloads not measured (measurements.md line 94)
-- Native arm64 emulated build passes but native ARM hardware and performance not measured (measurements.md line 90)
-- Representative 50k mixed-format library not tested: current index is 3,681 files (measurements.md line 94)
-- Provider album throughput not measured (measurements.md line 94)
+- Cold search latency misses 400ms target: ten distinct uncached queries had median 416.95 ms and p95 496.56 ms ([measurements](docs/measurements.md#targets))
+- Sustained idle CPU misses 1% target: 120 samples over 737.9 seconds averaged 2.349% of one CPU core with the deployed 60-second polling watcher ([measurements](docs/measurements.md#targets))
+- Music match accuracy corpus exists (100 distinct MusicBrainz recordings) but independent labels pending ([measurements](docs/measurements.md#targets))
+- Fifty distinct permitted music downloads not measured ([measurements](docs/measurements.md#targets))
+- Native arm64 emulated build passes but native ARM hardware and performance not measured ([measurements](docs/measurements.md#targets))
+- Representative 50k mixed-format library not tested: current index is 3,681 files ([measurements](docs/measurements.md#targets))
+- Provider album throughput not measured ([measurements](docs/measurements.md#targets))
 - Document Picture in Picture (Now Playing popout) requires desktop Chrome or Edge
 - No built-in login or multi-user support
 - Catalog results do not guarantee permitted full-quality downloads exist

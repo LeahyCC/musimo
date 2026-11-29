@@ -1,6 +1,6 @@
 # musimo.app
 
-The marketing site for Musimo: one landing page and a 404. Plain static files, no framework and no build step. Vercel serves this folder at https://musimo.app.
+The Musimo website: one landing page and a 404. Plain static files with no framework and no build step. Vercel serves this folder at https://musimo.app.
 
 ```
 site/
@@ -24,7 +24,7 @@ Add `?theme=light` or `?theme=dark` to the URL to force a scheme. The page makes
 
 ## Where the design came from
 
-The musimo.app design handoff (November 2026): `Musimo Website Handoff` for notes, tokens, states and breakpoints, `Musimo Site`, `Musimo 404` and `Musimo OG Image` for the pages, plus `tokens.css` and the logo SVGs. The pages here are those canvases turned into static HTML, with the icons inlined and the fonts self-hosted. The copy comes from that design and the [README](../README.md). The install section shows the one-command `docker run` from the image, not the clone-and-build steps.
+The pages are the musimo.app design handoff (November 2026) as static HTML, with copy from that design and the [README](../README.md).
 
 ## Regenerating the pictures
 
@@ -47,7 +47,7 @@ ffmpeg -y -i docs/assets/visualizer.gif -vf "crop=iw:ih-mod(ih\,2)" -c:v libvpx-
 ffmpeg -y -i docs/assets/visualizer.gif -vf "select=eq(n\,6)" -frames:v 1 -c:v libwebp -quality 86 site/assets/visualizer-poster.webp
 ```
 
-Assets and fonts are cached for one day (`max-age=86400`), so a reshot picture under the same name reaches visitors within a day.
+Assets and fonts are cached for a day (`max-age=86400`), so a reshot picture with the same name reaches visitors within a day.
 
 ## Regenerating the Open Graph image
 

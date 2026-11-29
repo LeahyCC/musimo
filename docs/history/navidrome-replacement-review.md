@@ -1,6 +1,8 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Replacing Navidrome
 
-Reviewed 12 October 2026 from [PR 168](https://github.com/LeahyCC/musimo/pull/168) (`feature/local-player`), the committed tree on that branch, and [navidrome/navidrome](https://github.com/navidrome/navidrome) (README, release notes through v0.64.2, the Subsonic compatibility page, and GitHub issues). Uncommitted download and source-status edits in the working tree are outside this review. Counts below were read from the GitHub API and Docker Hub on that date. The follow-up plan is [navidrome-gap-plan.md](navidrome-gap-plan.md).
+Reviewed 12 October 2026 from [PR 168](https://github.com/LeahyCC/musimo/pull/168) (`feature/local-player`), the committed tree on that branch, and [navidrome/navidrome](https://github.com/navidrome/navidrome) (README, release notes through v0.64.2, the Subsonic compatibility page, and GitHub issues). Uncommitted download and source-status edits in the working tree are outside this review. Counts below were read from the GitHub API and Docker Hub on that date. The follow-up plan is [navidrome-gap-plan.md](../navidrome-gap-plan.md).
 
 Musimo's product, from the current README and the original brief, is one person's home app: search, download, tag, and play the files in the music folders. Navidrome's product is a personal streaming server for browsers and other clients.
 

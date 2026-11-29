@@ -1,42 +1,51 @@
 # Run directly on Windows
 
-Musimo can run on Windows without Docker or WSL. Install Python 3.12 or newer, uv, Node 26, FFmpeg (including ffprobe), Deno and [Chromaprint's fpcalc](https://github.com/acoustid/chromaprint/releases). Put their executable directories on PATH. If a package-manager link cannot launch an executable, use its actual installation directory.
+Musimo can run on Windows without Docker or WSL. For Docker, see [Install and run](install.md).
 
-From a checkout:
-
-```powershell
-uv sync --locked
-npm ci --prefix frontend
-npm run build --prefix frontend
+```
+PowerShell launcher --> uvicorn on 127.0.0.1:8765 --> %LOCALAPPDATA%\Musimo\data (SQLite)
+                     \-> bgutil helper, run once per download (no server)
 ```
 
-For downloads, install the matching [bgutil helper](https://github.com/Brainicism/bgutil-ytdlp-pot-provider/tree/2.0.0) outside the checkout. Its version must match the Python plugin in `pyproject.toml`:
+## Set up
 
-```powershell
-git clone --depth 1 --branch 2.0.0 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git "$env:LOCALAPPDATA\Musimo\bgutil"
-Push-Location "$env:LOCALAPPDATA\Musimo\bgutil\server"
-npm ci
-npx tsc
-Pop-Location
-.\scripts\start-windows.ps1 -LibraryRoots 'C:\Music' -PotServerHome "$env:LOCALAPPDATA\Musimo\bgutil\server"
-```
+1. Install Python 3.12 or newer, uv, Node 26, FFmpeg (with ffprobe), Deno and [Chromaprint's fpcalc](https://github.com/acoustid/chromaprint/releases). Put their folders on PATH. If a package manager's link will not launch a tool, use its real install folder.
 
-Use your actual music folder. Multiple roots are a PowerShell array, such as `-LibraryRoots 'C:\Music','E:\Collection'`. Select the destination in Settings before downloading. The helper runs on demand, with no permanent helper server. It uses more startup time per download than the Docker HTTP helper. Do not run the helper's HTTP server on a public interface.
+2. Clone and build:
 
-Pause and cancel stop the entire Windows worker process tree, including FFmpeg and the token helper. Without `MUSIMO_POT_SERVER_HOME`, workers retain the Docker HTTP helper configuration.
+   ```powershell
+   git clone https://github.com/LeahyCC/musimo.git
+   cd musimo
+   uv sync --locked
+   npm ci --prefix frontend
+   npm run build --prefix frontend
+   ```
 
-For changes to Windows-specific Python code or tests, run `uv run mypy --platform win32` and `uv run mypy --platform linux`. CI checks Linux types even for tests that are skipped there.
+3. Build the [bgutil helper](https://github.com/Brainicism/bgutil-ytdlp-pot-provider/tree/2.0.2) outside the checkout, then start Musimo:
 
-The launcher binds to `127.0.0.1:8765`, uses the built frontend, native filesystem events and one worker. State defaults to `%LOCALAPPDATA%\Musimo\data`; `-DataDir` and `-Port` override those locations. Keep the data directory on a local disk. Python stays running until stopped. Use a hidden Task Scheduler action at logon for unattended startup after signing in, with a fixed checkout, PATH and arguments. Configure restart on failure and do not start a second instance against the same database.
+   ```powershell
+   git clone --depth 1 --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git "$env:LOCALAPPDATA\Musimo\bgutil"
+   Push-Location "$env:LOCALAPPDATA\Musimo\bgutil\server"
+   npm ci
+   npx tsc
+   Pop-Location
+   .\scripts\start-windows.ps1 -LibraryRoots 'C:\Music' -PotServerHome "$env:LOCALAPPDATA\Musimo\bgutil\server"
+   ```
 
-Private Tailscale Serve works with the same loopback address as the Docker deployment. The launcher trusts forwarded headers only from loopback. Preserve existing Serve routes and check same-origin writes and SSE through the final URL. See [proxy configuration](reverse-proxy.md).
+   Keep the helper on the same version as the Python plugin `bgutil-ytdlp-pot-provider`. Both are 2.0.2 (`pyproject.toml`, `compose.yaml`).
 
-## Move an existing Docker installation
+4. Use your real music folder. More than one is a PowerShell array: `-LibraryRoots 'C:\Music','E:\Collection'`. Pick the destination in Settings before downloading.
 
-Finish or pause active jobs, stop only Musimo, and back up its complete `/data` directory. Preserve the original volume and music as rollback copies. Copy state to a new Windows directory; never run both installations against it.
+## What the launcher does
 
-Stored paths must be translated using the actual Docker mount mappings. This includes the destination setting, library roots/files/search index and download history targets/final paths. Change a the library `host.docker.internal` URL to the host's loopback URL. Keep settings locks and all job IDs, metadata and history. Rescan after switching to reconcile filesystem timestamps. An unmodified Linux database is not ready for native Windows use.
+- Binds to `127.0.0.1:8765`, serves the built frontend, uses native file events and one worker.
+- Keeps state in `%LOCALAPPDATA%\Musimo\data`. `-DataDir` and `-Port` change them. Keep the data folder on a local disk.
+- Runs the helper on demand, which adds startup time to each download compared with the Docker helper. Never run the helper's HTTP server on a public interface.
+- Pause and cancel stop the whole worker process tree, FFmpeg and the helper included. Without `MUSIMO_POT_SERVER_HOME`, workers use the Docker HTTP helper settings.
+- Trusts forwarded headers only from loopback, so private Tailscale Serve works as with Docker. Keep existing Serve routes, and check writes and live updates through the final URL. See [Live updates behind a proxy](reverse-proxy.md).
 
-Before retiring the container, verify database integrity and record counts, saved settings, search, library badges, playback, a permitted download, pause/cancel, restart, remote access and startup. Stop the native service before restoring the Docker copy. Keep personal migration records and backups outside Git.
+For unattended startup, use a hidden Task Scheduler action at logon with a fixed checkout, PATH and arguments, and restart on failure. Never start a second instance on the same database.
 
-Docker remains supported for deployment and isolated CI. Other containers may still require WSL; migrating Musimo alone does not remove that dependency.
+## Move from Docker
+
+Stop Musimo, back up the whole `/data` folder and keep the old volume as a rollback. A Linux database is not ready as is: every stored path (destination, library roots and files, download history) must be rewritten from the Docker mount paths to Windows paths, then rescan. Check settings, search, badges, playback, a download and restart before retiring the container, and never run both against the same data.

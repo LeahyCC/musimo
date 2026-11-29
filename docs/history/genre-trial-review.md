@@ -1,3 +1,5 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Independent review of the genre trial
 
 14 October 2026. A second look at the [genre trial](genre-analysis-trial.md) and [label review](genre-label-review.md), done read-only. No model was rerun, no evidence file was rewritten, no production data was touched.
@@ -41,7 +43,7 @@ The reported numbers are real, but they do not show what the reports imply. EffN
 
 ## The bigger finding: genre search already leaks
 
-`MusicBot._matches` ([music_bot.py:329](../backend/library/music_bot.py)) keeps a song only if a requested genre equals one of its raw tag words, ignoring case. The bot is never told the library's genre words. From the read-only catalogue snapshot:
+`MusicBot._matches` ([music_bot.py:329](../../backend/library/music_bot.py)) keeps a song only if a requested genre equals one of its raw tag words, ignoring case. The bot is never told the library's genre words. From the read-only catalogue snapshot:
 
 ```
 user asks       bot matches tag word     finds      should find
@@ -76,7 +78,7 @@ The gap is concentrated in about 280 artists (Linkin Park, Aphex Twin, Sub Focus
 
 Step 1 is a small product change, not an experiment. It needs Colin's go-ahead because it touches the uncommitted bot code and adds a stored mapping.
 
-Update, same day: step 1 is done. See [genre mapping](genre-mapping.md).
+Update, same day: step 1 is done. See [genre mapping](../genre-mapping.md).
 
 ## Optional bounded experiment: EffNet per artist, for the gap only
 
@@ -93,4 +95,4 @@ Licence note: MTG models are CC BY-NC-SA 4.0 ([MTG models](https://essentia.upf.
 
 ## Other issue raised
 
-[architecture.md](architecture.md) says "This application opens version 6" in the schema paragraph, while the bot section and `SCHEMA_VERSION` in `backend/core/store.py` say 8. Not fixed here.
+[architecture.md](../architecture.md) says "This application opens version 6" in the schema paragraph, while the bot section and `SCHEMA_VERSION` in `backend/core/store.py` say 8. Not fixed here.

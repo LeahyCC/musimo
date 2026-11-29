@@ -1,3 +1,5 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Music bot final milestone 1 checks
 
 ## Changes
@@ -49,7 +51,7 @@ Control semantics follow [Ollama's thinking metadata](https://docs.ollama.com/ca
 - Backend: 429 tests passed, 85.55% coverage. This includes 17 bot tests, capability negotiation, cancellation during capability lookup, exclusion withdrawals, migration preservation and stale queue writes.
 - Frontend: 369 unit tests passed. Ruff check/format, mypy, ESLint and browser-test types pass. The isolated Docker production build passed with the existing large-chunk warning.
 - Combined bot and queue browser suite: 73 passed, three existing drag-test platform skips, no retries. Chromium, Firefox, WebKit and the 390 × 844 phone viewport were run together. These use mocked bot responses and generated successful-stream audio. They cover large-library Undo/continuation, stalled saves, manual queue edits, cancellation, unavailable Ollama, invalid output and autoplay refusal.
-- Live Qwen 3.5 browser flow: two passes, desktop Chromium and phone, after rebuilding with the final prompt. Real Ollama, generated WAV files, scanner, SQLite and stream URLs verified the hour request, honest 59-minute shortage, artist removal, playback, persisted queue and Undo. No API route mocks. Screenshots: [desktop](assets/music-bot-qwen-desktop.png), [phone](assets/music-bot-qwen-phone.png). Full-page images retain the fixed player at the viewport position.
+- Live Qwen 3.5 browser flow: two passes, desktop Chromium and phone, after rebuilding with the final prompt. Real Ollama, generated WAV files, scanner, SQLite and stream URLs verified the hour request, honest 59-minute shortage, artist removal, playback, persisted queue and Undo. No API route mocks. Screenshots: [desktop](../assets/music-bot-qwen-desktop.png), [phone](../assets/music-bot-qwen-phone.png). Full-page images retain the fixed player at the viewport position.
 
 The failed first browser run and trace remain in ignored `runtime/milestone1/finish-browser.log` and `finish-first-webkit-trace.zip`; the successful full rerun is `finish-browser-final.log`. Backend, build and unit logs use the same `finish-` prefix.
 

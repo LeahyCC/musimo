@@ -1,8 +1,10 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Broad-genre trial
 
 14 October 2026. Milestone 2 follow-up. The resource gate passed, but Colin did not accept the earlier musical matches. Genre identification now takes priority over mood, similarity and permanent indexing.
 
-> **Missing files (found 20 October 2026).** The harnesses under `experiments/genre-trial/` and `experiments/audio-trial/` were never committed, and the evidence under `runtime/genre-trial/` (including the review page) is no longer on disk. The figures and labels in this report and the [label review](genre-label-review.md) are all that remain, and the reproduction steps below cannot run as written. The [analyser bake-off](analyzer-bakeoff.md) reruns the EffNet comparison with a committed harness.
+> **Missing files (found 20 October 2026).** The harnesses under `experiments/genre-trial/` and `experiments/audio-trial/` were never committed, and the evidence under `runtime/genre-trial/` (including the review page) is no longer on disk. The figures and labels in this report and the [label review](genre-label-review.md) are all that remain, and the reproduction steps below cannot run as written. The [analyser bake-off](../analyzer-bakeoff.md) reruns the EffNet comparison with a committed harness.
 
 **Updated result:** Colin labelled all 28 recordings. On the thirteen held-out clips, exact genre-set matches were tags 7/13, EffNet 5/13 and CLAP 2/13. Neither frozen model is recommended for production. See the [label review](genre-label-review.md) for per-genre precision/recall, denominators and errors. The initial experiment and pre-label workflow are documented below.
 

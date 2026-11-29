@@ -1,20 +1,19 @@
 # Install and run Musimo
 
-What Musimo needs, how to start it, how to point it at your music, and how to keep it private and up to date. Want help with the whole thing? Give an assistant with access to your computer the [setup handoff prompt](setup-handoff.md).
+Start Musimo, point it at your music, keep it private and up to date. For help, give an assistant on your computer the [setup handoff prompt](setup-handoff.md).
 
 ## Requirements
 
-The supported deployment uses Docker Engine with the Compose plugin, or Docker Desktop running Linux containers. You need a recent browser with JavaScript, HTML audio and Server-Sent Events support. The Now Playing popout requires Document Picture-in-Picture, available in desktop Chrome and Edge. The visualizer needs WebGL 2, which current desktop and phone browsers have. Without it the stage stays on the artwork. The music bot needs [Ollama](https://ollama.com) reachable from the Musimo server, and a model chosen in the chat. Search, the library and downloads do not.
+- Docker Engine with the Compose plugin, or Docker Desktop running Linux containers. The image holds Python, FFmpeg, Deno and Chromaprint, so you install none of them on the host.
+- A recent browser. The visualizer needs WebGL 2. The Now Playing popout needs Document Picture-in-Picture (desktop Chrome and Edge).
+- Internet access for catalog search, artwork, previews and download sources.
+- For the music bot only: [Ollama](https://ollama.com) reachable from the Musimo server.
 
-Catalog queries, artwork, previews and enabled sources require internet access. Keep application state on local disk. The music destination needs room for temporary and final files, and the runtime user needs permission to read indexed folders and write to the selected destination.
-
-Playback uses the files in the music folders. No separate playback server is included in Compose. No minimum CPU/RAM or maximum library-size guarantee has been established by the full release benchmarks.
-
-The main image includes Python, FFmpeg, Deno, Chromaprint tools and Python dependencies. Host installations of these tools are unnecessary when using Docker. An optional YouTube helper runs as a second container.
+No minimum CPU, memory or library size has been measured.
 
 ## Quick start
 
-The shortest way is the ready-made image, with no clone and no build:
+The ready-made image, with no clone and no build:
 
 ```sh
 docker run -d --name musimo --restart unless-stopped \
@@ -25,9 +24,9 @@ docker run -d --name musimo --restart unless-stopped \
   ghcr.io/leahycc/musimo:latest
 ```
 
-Open [Musimo](http://127.0.0.1:8765). The image is built for Intel/AMD and ARM (Apple chips included). To update, back up first (see [Backups and updates](#backups-and-updates)), since a new version can upgrade the database and an older one cannot open it again. Then run `docker pull ghcr.io/leahycc/musimo:latest`, remove the container and run the same command again. The `musimo-data` volume keeps your settings.
+Open [Musimo](http://127.0.0.1:8765). The image runs on Intel/AMD and ARM, Apple chips included. The `musimo-data` volume keeps your settings. To update, [back up first](#backups-and-updates), run `docker pull ghcr.io/leahycc/musimo:latest`, remove the container and run the same command again.
 
-The rest of this page uses Docker Compose from a clone, which adds the optional YouTube helper and audio worker and lets you build the image yourself:
+The rest of this page uses Docker Compose from a clone. It adds the optional helpers below:
 
 ```sh
 git clone https://github.com/LeahyCC/musimo.git
@@ -35,30 +34,26 @@ cd musimo
 docker compose up -d --wait
 ```
 
-That pulls the released image. To build from source instead, run `docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait`. The build can take several minutes and tags the result `musimo:local`. Naming files with `-f` turns off the automatic `compose.override.yaml`, so add `-f compose.override.yaml` at the end if you have one.
-
-If Musimo is useful, [star it on GitHub](https://github.com/LeahyCC/musimo).
-
-If you want to support the people who make music possible, [Donate to MUSICARES](https://www.musicares.org/).
-
-1. Search for an artist or track. Catalog access needs no credentials.
-2. Open Diagnostics to verify all components are ready (library roots, destination, scan, helpers).
-3. Open Settings and inspect the library paths and download destination.
-4. Mount your collection using the instructions below, then scan it.
-5. Preview a result and check its library badge.
-6. For a download test, use material you have permission to obtain.
-
-The default music mount is `./runtime/music`, an isolated test folder within the checkout. It does not automatically find your existing collection. SQLite lives in the `musimo-data` named volume.
-
-For the worker's optional YouTube helper:
+That pulls the released image. To build from source instead:
 
 ```sh
-docker compose --profile youtube up -d --wait
+docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 ```
 
-The helper and Python plugin use matching pinned versions. Starting them does not guarantee that a source accepts requests. See [YouTube troubleshooting](youtube-troubleshooting.md).
+The build takes several minutes and tags the result `musimo:local`. Naming files with `-f` turns off the automatic `compose.override.yaml`, so add `-f compose.override.yaml` at the end if you have one.
 
-Useful health checks:
+The default music mount is `./runtime/music`, an isolated test folder in the checkout, not your collection. SQLite lives in the `musimo-data` volume.
+
+## First run
+
+1. Search for an artist or track. Catalog search needs no account.
+2. Open Diagnostics and check every part is ready.
+3. Open Settings and check the library paths and the download destination.
+4. [Mount your collection](#music-folders-and-permissions), then scan it.
+5. Preview a result and check its library badge.
+6. To test a download, use music you have the right to keep.
+
+Health checks:
 
 ```sh
 docker compose ps
@@ -66,11 +61,33 @@ docker compose logs --tail 100 musimo
 curl http://127.0.0.1:8765/api/health
 ```
 
-Health means the app and database respond. It does not mean every provider works or a file is visible in the library.
+Health means the app and database answer. It does not mean every provider works.
+
+## Optional helpers
+
+Each is a Compose profile. Add the same `--profile` flags every time you start or update.
+
+| Profile        | Starts                                        | Command                                              |
+| -------------- | --------------------------------------------- | ---------------------------------------------------- |
+| `youtube`      | The YouTube token helper                      | `docker compose --profile youtube up -d --wait`      |
+| `analysis`     | Song analysis worker, CPU (tempo and energy)  | `docker compose --profile analysis up -d --wait`     |
+| `analysis-gpu` | The same worker on an NVIDIA card (CUDA 12.8) | `docker compose --profile analysis-gpu up -d --wait` |
+
+- The YouTube helper cannot make a source accept requests. See [Troubleshooting](troubleshooting.md#youtube-downloads-fail).
+- Run one analysis worker, not both. It needs `MUSIMO_ANALYSIS_TOKEN` set in `.env`, and only measures songs queued from the Song analysis page. Its caps come from `.env`: `MUSIMO_WORKER_MEMORY`, `MUSIMO_WORKER_CPUS` and `MUSIMO_WORKER_DECODERS` (CPU defaults 2 GB, one core, one decoder; GPU defaults 4 GB, four cores, four decoders).
+- The worker mounts `./runtime/music` read-only. To analyse your real music, give the worker service the same mounts and `MUSIMO_LIBRARY_ROOTS` as `musimo` in your override, read-only.
 
 ## Music folders and permissions
 
-Settings uses **container paths**. Docker mounts connect those to host folders. A library label does not mount, move or rename files.
+Settings uses container paths. Docker mounts join them to your host folders.
+
+```
+host folder                         container path
+/absolute/host/music-incoming  -->  /music        writable: downloads land here
+/absolute/host/existing-music  -->  /collection   read-only: counts for badges
+
+MUSIMO_LIBRARY_ROOTS=/music:/collection    (Settings shows these container paths)
+```
 
 Create an ignored `compose.override.yaml`. This example indexes a read-only collection and downloads into a separate writable folder:
 
@@ -89,84 +106,80 @@ services:
         read_only: true
 ```
 
-Replace both host paths with real, existing folders. The `/music` target replaces the base Compose test-folder bind during the merge. Check the result:
+Replace both host paths with real folders. The `/music` target replaces the test-folder mount. Check and start:
 
 ```sh
 docker compose config
 docker compose up -d --wait
 ```
 
-If you build from source, use the `compose.build.yaml` form instead: `docker compose -f compose.yaml -f compose.build.yaml -f compose.override.yaml up -d --build --wait`.
+Building from source: `docker compose -f compose.yaml -f compose.build.yaml -f compose.override.yaml up -d --build --wait`.
 
-The merged output may contain environment values. Redact it before sharing.
+The merged config can hold secrets. Redact it before sharing.
 
-Add further mounts and list their Linux paths in `MUSIMO_LIBRARY_ROOTS`, separated by colons. Only configured roots can receive downloads. Give the library access to the same host folder if it should play these files.
+Add more mounts and list their container paths in `MUSIMO_LIBRARY_ROOTS`, separated by colons. Only listed roots can receive downloads.
 
 ### Windows and network mounts
 
-Use Compose's long bind syntax and quote a verified absolute Windows source path. Drive letters differ between machines and can change. Do not copy a machine-specific override without checking its paths.
+Use the long bind syntax above and quote a checked absolute Windows path. Drive letters differ between machines and can change.
 
-For Windows Docker Desktop binds or network shares that do not deliver filesystem events, set these values in `.env`:
+Docker Desktop binds on Windows and network shares may not send file events. Set this in `.env`:
 
 ```dotenv
 MUSIMO_WATCH_MODE=poll
 MUSIMO_POLL_INTERVAL_SECONDS=300
 ```
 
-Shorter polling intervals use more CPU. Both modes also reconcile periodically. Keep SQLite on the local named volume, not SMB/NFS. Music mounts can be network folders, subject to their permissions and filesystem behavior.
+A new file shows up on the next poll, and the half-hour reconcile still catches moved folders. The first poll walks the mount in the background, so the app answers while it runs. Shorter intervals use more CPU. Music can sit on a network share. SQLite cannot: keep the data volume on a local disk. To run without Docker, see [Run directly on Windows](windows.md).
 
 ### File permissions
 
-`PUID` and `PGID` default to `1000`. On Linux, choose non-root IDs with access to the mounted folders. The entrypoint adjusts the application data directory and database files, then drops privileges. It does not recursively change ownership of music folders.
+`PUID` and `PGID` default to `1000`. On Linux, pick non-root IDs that can read the music. The app fixes ownership of its own data folder, then drops root. It never changes ownership of music folders.
 
-Read-only mounts contribute to coverage but cannot receive downloads. Diagnostics shows existence, free space and a permission check. Workers check their destination too. Neither check guarantees a later write will succeed if permissions, free space or the mount change.
+Read-only mounts count for library badges but cannot receive downloads. Diagnostics has a write test.
 
 ## Configuration
 
-Copy `.env.example` to `.env` for Compose deployment values. Both `.env` and `compose.override.yaml` are ignored.
+Copy `.env.example` to `.env`. Both `.env` and `compose.override.yaml` are ignored by Git.
 
-- `MUSIMO_BIND`: host interface, default `127.0.0.1`.
-- `MUSIMO_PORT`: host port, default `8765`.
-- `PUID`, `PGID`: runtime IDs, default `1000`, both nonzero.
-- `MUSIMO_LIBRARY_ROOTS`: container paths, default `/music` in base Compose.
-- `MUSIMO_WATCH_MODE`: `native` or `poll`.
-- `MUSIMO_POLL_INTERVAL_SECONDS`: polling interval, default `300`.
+| Variable                                                   | What it does                                                                                                                              |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `MUSIMO_BIND`, `MUSIMO_PORT`                               | Host address and port. Default `127.0.0.1` and `8765`.                                                                                    |
+| `PUID`, `PGID`                                             | Runtime user and group. Default `1000`, both nonzero.                                                                                     |
+| `MUSIMO_LIBRARY_ROOTS`                                     | Container music paths, colon separated. Default `/music`.                                                                                 |
+| `MUSIMO_WATCH_MODE`, `MUSIMO_POLL_INTERVAL_SECONDS`        | `native` or `poll`, and the poll interval. Default `native` and `300`.                                                                    |
+| `MUSIMO_DEEZER_ARL`                                        | Deezer cookie for the first start. Moved into `/data/deezer-arl.txt`.                                                                     |
+| `MUSIMO_SEARCH_CATALOG`                                    | `deezer` (default) or `spotify`, for the first start. Blank keeps Deezer.                                                                 |
+| `MUSIMO_SPOTIFY_CLIENT_ID`, `MUSIMO_SPOTIFY_CLIENT_SECRET` | Spotify developer app for the first start. Set both or neither. Moved into `/data/spotify-app.json`. The app owner needs Spotify Premium. |
+| `MUSIMO_ANALYSIS_TOKEN`                                    | Shared secret for the analysis worker. Any long random string. Empty keeps it off.                                                        |
 
-Editable settings cover the label, destination, output format, naming template, concurrency and retry limits. See [Settings](settings.md) and `backend/core/models.py` for the current contract.
+After the first start, change the Deezer cookie and the Spotify app in Settings.
 
-Setting environment variables are **first-run bootstrap values**. Pass a value such as `MUSIMO_CONCURRENCY=3` through the container's `environment:` block to seed and lock it. Merely adding an arbitrary key to `.env` does not pass it into the container.
+Other settings (destination, format, naming, concurrency, retries) are edited in [Settings](settings.md). An environment value such as `MUSIMO_CONCURRENCY=3` seeds that setting on the first start and locks it. It must go in the service's `environment:` block: a new key in `.env` alone does not reach the container. On later starts the database value wins, and removing the variable does not unlock it. Do not delete the database to change one setting.
 
-Existing database values win on later starts. Removing a bootstrap variable does not unlock its stored setting. The UI/API show the origin and reject writes to locked fields. There is no general unlock UI yet. Do not delete the database to change one preference.
-
-For local development, `MUSIMO_DATA_DIR` and `MUSIMO_STATIC_DIR` select data and built frontend directories. The supported Docker layout keeps application state at `/data`.
+For local development, `MUSIMO_DATA_DIR` and `MUSIMO_STATIC_DIR` set the data and built frontend folders. Docker keeps state at `/data`.
 
 ## Backups and updates
 
-SQLite stores settings, cached catalog results, indexed tags/paths, jobs/history and events at `/data/musimo.sqlite3`. Download staging lives under `.musimo` within the selected music root, on the same filesystem as publication.
+SQLite holds settings, the catalog cache, the library index, jobs, history and events at `/data/musimo.sqlite3`. Download staging sits under `.musimo` in the music root.
 
-Back up the application volume, music and necessary staging files, private Compose overrides and separately stored credentials. Record the application revision used with each backup.
+Database version 15. Older builds refuse a newer database, so back up first.
 
-A simple consistent backup is to stop Musimo, back up the entire application volume and required host folders with your normal backup tool, then start it. Do not copy only a live SQLite main file while omitting its WAL.
+To back up: stop Musimo, copy the whole data volume, your music, `compose.override.yaml` and `.env`, then start it. Note the version with the backup. Never copy only the live SQLite file without its WAL.
 
-Update from a reviewed revision:
+To update a clone:
 
 ```sh
 git pull --ff-only
 docker compose up -d --wait
 ```
 
-That pulls the image version named in the new `compose.yaml`. If you build from source, use the same `-f` files and `--build` as when you installed. Use the same Compose overrides and optional profiles as installation. Back up before schema changes. `git pull --ff-only` refuses divergence instead of silently merging local edits. A newer database schema may require a matching backup to roll back.
+That pulls the image named in the new `compose.yaml`. Use the same `-f` files, `--build`, overrides and profiles as when you installed. `--ff-only` refuses to merge over local edits.
 
-If you built from source before `compose.build.yaml` existed, your local build is saved under `ghcr.io/leahycc/musimo:0.5.0`. Run `docker compose pull` once so plain `docker compose up` uses the real release.
-
-This application opens database version 15. Version 5 stores the pause between groups of downloads. Version 6 is the library player: playlists, favourites, play counts and the saved queue live in Musimo, and the settings for a separate player are removed. Version 7 records each file's codec, and whether a FLAC file also carries ID3 tags. Version 8 numbers queue saves, so an older save cannot overwrite a newer one. Version 9 stores measured tempo and energy per song. Versions 10 and 11 keep music bot proposals and their receipts. Version 12 keeps the songs the music bot has shown. Version 13 stores the details of Deezer songs kept in a playlist or the queue. Version 14 links a Deezer song to a file already in the library. Version 15 adds listener names. An older build refuses a newer database, so rolling back after an upgrade needs the backup taken before it.
-
-Rebuilds retain named volumes. **Do not add `--volumes` or `-v` to `docker compose down` during an update.** Removing the data volume loses application state. To stop without removal, use `docker compose stop`. Music folders remain your files, not disposable application state.
+**Never add `--volumes` or `-v` to `docker compose down`.** It deletes the data volume and every setting, playlist and play count. To stop, use `docker compose stop`.
 
 ## Network access and privacy
 
-Loopback is the default. There is no built-in login or separate user permissions. A name picks whose queue and likes this browser shows. It is not a lock and not a password. Anyone who can reach an exposed instance may be able to inspect paths, change settings and queue work. Use a trusted network, or authentication and HTTPS at a reverse proxy before broader access. Do not expose a bare unauthenticated port publicly.
+Musimo listens on loopback only by default. There is no login, and a listener name is not a password. Anyone who reaches it can see paths, change settings and queue downloads. Use a trusted network, or login and HTTPS at a [reverse proxy](reverse-proxy.md). Never expose the bare port to the internet.
 
-Keep UI/API on the same origin. [Reverse proxy instructions](reverse-proxy.md) cover SSE buffering, timeouts and trusted forwarded headers. Those examples do not install authentication.
-
-Self-hosted does not mean offline. Catalog/enrichment providers receive requests from the server. Artwork and preview hosts receive requests from the browser. Musimo has no built-in analytics service, but providers and your own proxy may log requests. [Privacy](../PRIVACY.md) describes these flows.
+Self-hosted does not mean offline: [Privacy](../PRIVACY.md) lists who gets requests.
