@@ -18,7 +18,7 @@ export type ComposerLook = 'panel' | 'page' | 'room'
 const PHONE_NOTE_SHOWS_WITHIN = 500
 /** About five lines of text, in pixels, before the box scrolls instead of growing. */
 const FIELD_MAX_HEIGHT = 120
-/** Height of the field's top and bottom border together, added to its scroll height. */
+/** Room for a 1px top and bottom border on the looks that draw one. Borderless looks get 2px of slack. */
 const FIELD_BORDER = 2
 
 const LOCKED_PLACEHOLDERS = {
