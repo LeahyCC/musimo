@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { api, botReplySchema, botSelectionSchema, librarySchema, settingsSchema } from '../../api'
-import type { BotReply, BotScope, LibraryTrack } from '../../api'
+import { api, botReplySchema, librarySchema, settingsSchema } from '../../api'
+import type { BotReply, BotScope } from '../../api'
 import {
   BOT_RESET,
   BOT_HISTORY_KEY as HISTORY_KEY,
@@ -13,13 +13,10 @@ import {
   BOT_PROPOSAL_KEY as PROPOSAL_KEY,
 } from '../listener/identity'
 import { usePlayer } from '../player/player'
-import type { BotQueueAction } from '../player/player'
 import type { BotChat } from './bot-chat-context'
 import { BotChatContext, useModelsQuery, useSettingsQuery } from './bot-chat-context'
 import {
-  COMMIT_TIMEOUT,
   DIRECT_DONE,
-  EDIT_TIMEOUT,
   HISTORY_LIMIT,
   historySchema,
   LEGACY_SHOWN_KEY,
@@ -29,10 +26,7 @@ import {
   MEMORY_KEY,
   previewOf,
   previewSchema,
-  QUEUE_MOVED,
   readSession,
-  RECONCILE_DELAY,
-  RECORDED,
   REVISION_GONE,
   shownReply,
   trackLabel,
@@ -61,11 +55,9 @@ import {
 import type { BotFailure } from './bot-replies'
 import type { ChatOutcome } from './pet-mood'
 import { usePetSettings } from './pet-settings'
-import { droppedNote, editNote, refreshedNote, staleGone, staleLines } from './preview-text'
+import { droppedNote, refreshedNote } from './preview-text'
 import {
-  commitProposal,
   createProposal,
-  editProposal,
   followUpIntent,
   forgetMemory,
   idChanges,
@@ -84,16 +76,8 @@ import {
   UnknownOutcome,
   withDiscovery,
 } from './proposals'
-import type {
-  Carry,
-  CommitReply,
-  Discovery,
-  EditReply,
-  Intent,
-  IntentContext,
-  ProposalEdit,
-  ProposalReply,
-} from './proposals'
+import type { Carry, Discovery, Intent, IntentContext, ProposalReply } from './proposals'
+import { useBotCommit } from './use-bot-commit'
 
 export { useBotChat } from './bot-chat-context'
 export { MAX_PROMPT } from './bot-chat-state'
@@ -338,6 +322,50 @@ export function MusicBotProvider({ children }: { children: ReactNode }) {
     },
     [push, landed],
   )
+
+  // Holds no React hooks of its own, so where it is called changes no effect order. It sits after
+  // `fail`, the last of the callbacks it takes. `presented` is a hoisted function declaration.
+  const {
+    runEdit,
+    holdEdit,
+    working,
+    onOpenRevision,
+    editPreview,
+    keepList,
+    confirm,
+    apply,
+    save,
+  } = useBotCommit({
+    client,
+    latestPlayer,
+    reply,
+    setReply,
+    pins,
+    stamp,
+    setStamp,
+    setProblem,
+    setSavedAs,
+    setApplied,
+    setThinking,
+    setStartedAt,
+    setApplying,
+    setConfirming,
+    request,
+    serial,
+    latestPreview,
+    committing,
+    attempt,
+    editAttempt,
+    sent,
+    cleared,
+    repeatCommand,
+    lastPrompt,
+    push,
+    showPreview,
+    landed,
+    fail,
+    presented,
+  })
 
   async function send(raw: string) {
     const text = raw.trim().slice(0, MAX_PROMPT)

@@ -1,6 +1,113 @@
 // The confirm and apply flow for a proposal: edits, keeping a list, play, queue and save.
+import type { Dispatch, RefObject, SetStateAction } from 'react'
 
-export function useBotCommit() {
+import type { QueryClient } from '@tanstack/react-query'
+
+import { api, botSelectionSchema } from '../../api'
+import type { BotReply, LibraryTrack } from '../../api'
+import type { BotQueueAction, usePlayer } from '../player/player'
+import {
+  COMMIT_TIMEOUT,
+  EDIT_TIMEOUT,
+  previewOf,
+  QUEUE_MOVED,
+  RECONCILE_DELAY,
+  RECORDED,
+  REVISION_GONE,
+  shownReply,
+} from './bot-chat-state'
+import type {
+  Applied,
+  Attempt,
+  Command,
+  EditAttempt,
+  NewEntry,
+  Preview,
+  Problem,
+} from './bot-chat-state'
+import { explainFailure } from './bot-replies'
+import type { BotFailure } from './bot-replies'
+import type { ChatOutcome } from './pet-mood'
+import { editNote, staleGone, staleLines } from './preview-text'
+import {
+  commitProposal,
+  createProposal,
+  editProposal,
+  idChanges,
+  intentFromReply,
+  newOperationId,
+  ProposalError,
+  readProposal,
+  unavailableSongs,
+  UnknownOutcome,
+} from './proposals'
+import type { CommitReply, EditReply, ProposalEdit, ProposalReply } from './proposals'
+
+/** The provider's state, setters and refs the flow reads and writes. Each render passes its own,
+ *  so the functions see the same values they did when they lived in the provider. */
+export type BotCommitArgs = {
+  client: QueryClient
+  latestPlayer: RefObject<ReturnType<typeof usePlayer>>
+  reply: BotReply | null
+  setReply: Dispatch<SetStateAction<BotReply | null>>
+  pins: string[]
+  stamp: string
+  setStamp: Dispatch<SetStateAction<string>>
+  setProblem: Dispatch<SetStateAction<Problem | null>>
+  setSavedAs: Dispatch<SetStateAction<string[]>>
+  setApplied: Dispatch<SetStateAction<Applied | null>>
+  setThinking: Dispatch<SetStateAction<boolean>>
+  setStartedAt: Dispatch<SetStateAction<number | null>>
+  setApplying: Dispatch<SetStateAction<boolean>>
+  setConfirming: Dispatch<SetStateAction<boolean>>
+  request: RefObject<AbortController | null>
+  serial: RefObject<number>
+  latestPreview: RefObject<Preview | null>
+  committing: RefObject<boolean>
+  attempt: RefObject<Attempt | null>
+  editAttempt: RefObject<EditAttempt | null>
+  sent: RefObject<Set<string>>
+  cleared: RefObject<number>
+  repeatCommand: RefObject<Command | null>
+  lastPrompt: RefObject<string | undefined>
+  push: (entry: NewEntry) => number
+  showPreview: (next: Preview | null, pinned?: readonly string[]) => void
+  landed: (mood: ChatOutcome) => void
+  fail: (failure: BotFailure, prompt?: string) => void
+  presented: (made: ProposalReply) => void
+}
+
+export function useBotCommit({
+  client,
+  latestPlayer,
+  reply,
+  setReply,
+  pins,
+  stamp,
+  setStamp,
+  setProblem,
+  setSavedAs,
+  setApplied,
+  setThinking,
+  setStartedAt,
+  setApplying,
+  setConfirming,
+  request,
+  serial,
+  latestPreview,
+  committing,
+  attempt,
+  editAttempt,
+  sent,
+  cleared,
+  repeatCommand,
+  lastPrompt,
+  push,
+  showPreview,
+  landed,
+  fail,
+  presented,
+}: BotCommitArgs) {
   /**
    * One edit of the open revision, and if no answer came, the same one again once before giving up.
    * The operation id belongs to the press that made it and is given here: it is kept until the
@@ -422,6 +529,18 @@ export function useBotCommit() {
   async function save(playlist: string): Promise<boolean> {
     if (!playlist.trim()) return false
     return confirm({ kind: 'playlist', name: playlist.trim() })
+  }
+
+  return {
+    runEdit,
+    holdEdit,
+    working,
+    onOpenRevision,
+    editPreview,
+    keepList,
+    confirm,
+    apply,
+    save,
   }
 }
 
