@@ -18,8 +18,9 @@ from test_player import tag, write_wav
 
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.store import Store
+from backend.library.bot_ollama import _fitted_messages
 from backend.library.index import Library
-from backend.library.music_bot import BotError, BotMessage, BotRequest, MusicBot, _fitted_messages
+from backend.library.music_bot import BotError, BotMessage, BotRequest, MusicBot
 from backend.library.player import Player
 
 TOO_LONG = "the prompt is longer than the context length"
@@ -221,8 +222,8 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         old: dict[str, object] = {}
         request = request_with(0)
         with (
-            patch("backend.library.music_bot._ID_CHARS_PER_TOKEN", 1.5),
-            patch("backend.library.music_bot._CHARS_PER_TOKEN", 3),
+            patch("backend.library.bot_ollama._ID_CHARS_PER_TOKEN", 1.5),
+            patch("backend.library.bot_ollama._CHARS_PER_TOKEN", 3),
             self.assertLogs("uvicorn.error", "WARNING"),
         ):
             for turns in range(40):
@@ -370,7 +371,7 @@ class DockerAddressTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as http:
-                with patch("backend.library.music_bot._DOCKERENV", self.dockerenv):
+                with patch("backend.library.bot_ollama._DOCKERENV", self.dockerenv):
                     response = await http.get("/api/music-bot/models")
         self.assertEqual(response.status_code, 503)
         return str(response.json()["detail"])
