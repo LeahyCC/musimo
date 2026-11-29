@@ -7,7 +7,7 @@ import time
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from fastapi import FastAPI
@@ -201,14 +201,30 @@ class ReliabilityTests(unittest.IsolatedAsyncioTestCase):
             self.library.refresh({str(album)})
         self.assertEqual(self.library.status()["total_files"], 1)
 
-    async def test_watcher_ignores_staging_and_sidecars_but_keeps_published_moves(self) -> None:
+    async def test_no_watcher_left_keeps_periodic_scans(self) -> None:
+        # A host out of inotify instances refuses the observer itself under watchdog 7.
+        refused = OSError(24, "inotify instance limit reached")
         with (
-            patch.object(self.library.observer, "schedule") as schedule,
-            patch.object(self.library.observer, "start"),
+            patch.object(self.library, "new_observer", side_effect=refused),
+            patch.object(self.library, "start_scan") as start_scan,
+        ):
+            self.library.start()
+            self.assertIsNone(self.library.observer)
+            start_scan.assert_called_once()
+            self.assertEqual(
+                self.library.state["detail"],
+                "A filesystem watcher is unavailable; periodic scans remain active",
+            )
+            await self.library.close()
+
+    async def test_watcher_ignores_staging_and_sidecars_but_keeps_published_moves(self) -> None:
+        observer = Mock()
+        with (
+            patch.object(self.library, "new_observer", return_value=observer),
             patch.object(self.library, "start_scan"),
         ):
             self.library.start()
-            handler = schedule.call_args.args[0]
+            handler = observer.schedule.call_args.args[0]
             staged = str(self.root / ".musimo" / "job" / "ready.opus")
             final = str(self.root / "Album" / "track.opus")
             handler.dispatch(DirCreatedEvent(str(self.root / ".musimo")))

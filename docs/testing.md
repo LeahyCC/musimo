@@ -21,7 +21,7 @@ scripts/check.sh full
 
 If you cloned before the hooks existed, run `git config core.hooksPath .githooks` once. Skip a hook once with `--no-verify`. `scripts/check.sh` is the list of what each mode runs.
 
-You need uv, Node 26, and FFmpeg with ffprobe for the generated-audio tests. CI tests Python 3.12 and 3.14; the web image runs Python 3.15.
+You need uv, Node 26, and FFmpeg with ffprobe for the generated-audio tests. CI tests Python 3.12, 3.14 and 3.15; the web image runs Python 3.15.
 
 - **Backend tests** use mock HTTP transports and audio that FFmpeg generates. No test needs a provider account or downloads a recording.
 - **Coverage** includes branches and every backend module. The floor is 70% (`fail_under` in `pyproject.toml`). Raise it as coverage grows; never lower it to pass a PR. Coverage says nothing about match accuracy or real downloads.
