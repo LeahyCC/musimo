@@ -16,11 +16,9 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from http import HTTPStatus
 from pathlib import Path
 
 import httpx
-import mutagen
 
 from backend.core.listener import current as current_listener
 from backend.core.store import Store
@@ -47,11 +45,6 @@ from backend.library.embedded_media import (
     is_cover_image as is_cover_image,
 )
 from backend.library.embedded_media import (
-    lyric_payload,
-    plain_lyrics,
-    synced_lyrics,
-)
-from backend.library.embedded_media import (
     pick_picture as pick_picture,
 )
 from backend.library.embedded_media import (
@@ -60,18 +53,16 @@ from backend.library.embedded_media import (
 from backend.library.embedded_media import (
     ranked_cover_names as ranked_cover_names,
 )
-from backend.library.lyrics import lyric_lines
+from backend.library.player_covers import PlayerCovers
+from backend.library.player_lyrics import PlayerLyrics
 from backend.library.songs import (
     ArtSource,
-    CoverBytes,
     album_identity,
     album_recency,
     cover_beside,
-    cover_etag,
     cover_version,
     linked_artist,
     missing_track,
-    owner_of,
     relative_path,
     row_number,
     song_row,
@@ -138,7 +129,7 @@ def _fts_usable(text: str) -> bool:
     )
 
 
-class Player:
+class Player(PlayerLyrics, PlayerCovers):
     def __init__(
         self, store: Store, roots: list[Path], client: httpx.AsyncClient | None = None
     ) -> None:
@@ -1238,142 +1229,3 @@ class Player:
         with self._lock:
             self._plays[song_id] = (count, when)
             self._write_play(self._cached, song_id, count, when)
-
-    async def lyrics(self, song_id: str) -> list[dict[str, object]]:
-        snapshot = await self._catalog()
-        stored = snapshot.stored.get(song_id)
-        if stored is None:
-            raise SongMissing("Track not found")
-        artist = stored.artist.strip() or "Unknown artist"
-        title = stored.title.strip() or "Unknown track"
-        # The store lock is not held while the lyric file is read.
-        own = await asyncio.to_thread(self._own_lyrics, song_id, artist, title)
-        if own is not None:
-            return [own]
-        remote = await self._lrclib(stored, artist, title)
-        return [remote] if remote is not None else []
-
-    def _own_lyrics(self, song_id: str, artist: str, title: str) -> dict[str, object] | None:
-        path = self.local_file(song_id)
-        if path is None:
-            raise SongMissing("Track not found")
-        return self._file_lyrics(path, artist, title)
-
-    def _file_lyrics(self, path: Path, artist: str, title: str) -> dict[str, object] | None:
-        sidecar = self._safe_file(path.with_suffix(".lrc"))
-        if sidecar is not None:
-            try:
-                text = sidecar.read_text(encoding="utf-8-sig", errors="replace")
-            except OSError:
-                text = ""
-            lines, synced = lyric_lines(text, text)
-            if lines:
-                return lyric_payload(artist, title, lines, synced)
-        try:
-            audio = mutagen.File(path)
-        except (OSError, mutagen.MutagenError):
-            audio = None
-        if audio is None:
-            return None
-        synced_lines = synced_lyrics(audio)
-        if synced_lines:
-            return lyric_payload(artist, title, synced_lines, synced=True)
-        plain = plain_lyrics(audio)
-        if not plain:
-            return None
-        lines, synced = lyric_lines(plain, plain)
-        if not lines:
-            return None
-        return lyric_payload(artist, title, lines, synced)
-
-    async def _lrclib(self, song: StoredSong, artist: str, title: str) -> dict[str, object] | None:
-        if self.client is None:
-            return None
-        try:
-            response = await self.client.get(
-                "https://lrclib.net/api/get",
-                params={
-                    "track_name": title,
-                    "artist_name": artist,
-                    "album_name": song.album,
-                    "duration": round(song.duration),
-                },
-                timeout=4,
-            )
-            if response.status_code == HTTPStatus.NOT_FOUND:
-                return None
-            response.raise_for_status()
-            raw: object = response.json()
-        except (httpx.HTTPError, ValueError, TypeError):
-            return None
-        if not isinstance(raw, dict):
-            return None
-        lines, synced = lyric_lines(
-            str(raw.get("syncedLyrics") or ""), str(raw.get("plainLyrics") or "")
-        )
-        if not lines:
-            return None
-        return lyric_payload(artist, title, lines, synced)
-
-    async def cover(self, cover_id: str) -> CoverBytes | None:
-        # Parsing a picture stays off the event loop, and off the store lock.
-        return await asyncio.to_thread(self._cover, cover_id)
-
-    def _cover(self, cover_id: str) -> CoverBytes | None:
-        owner = owner_of(cover_id)
-        if owner.startswith("tr-"):
-            return self._cover_song(owner)
-        if owner.startswith("al-"):
-            return self._cover_album(owner)
-        if owner.startswith("ar-"):
-            return self._cover_artist(owner)
-        return None
-
-    def _cover_song(self, song_id: str) -> CoverBytes | None:
-        snapshot = self.view()
-        song = snapshot.stored.get(song_id)
-        if song is None:
-            return None
-        return self._read_art(self._song_art(song, snapshot.covers))
-
-    def _cover_album(self, album_id: str) -> CoverBytes | None:
-        snapshot = self.view()
-        songs = snapshot.album_songs.get(album_id)
-        if not songs:
-            return None
-        return self._read_art(self._album_art(songs, snapshot.covers))
-
-    def _cover_artist(self, artist_id: str) -> CoverBytes | None:
-        snapshot = self.view()
-        for album in snapshot.artist_albums.get(artist_id, []):
-            if not album.get("coverArt"):
-                continue
-            album_id = album.get("id")
-            if isinstance(album_id, str):
-                found = self._cover_album(album_id)
-                if found is not None:
-                    return found
-        return None
-
-    def _read_art(self, source: ArtSource | None) -> CoverBytes | None:
-        if source is None:
-            return None
-        safe = self._safe_file(source.path)
-        if safe is None:
-            return None
-        try:
-            stat = safe.stat()
-        except OSError:
-            return None
-        if source.embedded:
-            picture = pick_picture(pictures_in(safe))
-            if picture is None:
-                return None
-            mime, body = picture
-            return CoverBytes(body, mime, cover_etag(stat.st_size, stat.st_mtime_ns))
-        try:
-            body = safe.read_bytes()
-        except OSError:
-            return None
-        mime = IMAGE_TYPES.get(safe.suffix.casefold(), "application/octet-stream")
-        return CoverBytes(body, mime, cover_etag(stat.st_size, stat.st_mtime_ns))
