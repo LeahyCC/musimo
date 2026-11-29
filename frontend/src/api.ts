@@ -584,7 +584,7 @@ export const analysisListenSchema = z.object({
 })
 export type AnalysisListen = z.infer<typeof analysisListenSchema>
 
-// Mirrors QUEUE_LIMIT in backend/api/player_api.py, the most tracks the server accepts in one queue.
+// Mirrors the max_length=500 caps on proposal_ids, queue_ids and ids in backend/library/music_bot.py.
 const BOT_TRACK_LIMIT = 500
 export const botModelsSchema = z.object({ models: z.array(z.string()), elapsed_ms: z.number() })
 export const botPlanSchema = z.object({
