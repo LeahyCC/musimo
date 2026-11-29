@@ -12,6 +12,7 @@ import {
 import type { LibraryTrack } from '../../api'
 import { cx } from '../../lib/cx'
 import { relativeTime } from '../../lib/relative-time'
+import { MINUTE_MS } from '../../lib/time'
 import { sectionCaptionClassName, textLinkClassName } from '../../ui'
 import { durationText } from '../player/player'
 import {
@@ -38,7 +39,7 @@ function useSongDetail(id: string) {
     queryKey: ['player-song', id],
     queryFn: ({ signal }) =>
       api(`player/song/${encodeURIComponent(id)}`, songDetailSchema, { signal }),
-    staleTime: 60_000,
+    staleTime: MINUTE_MS,
     retry: false,
   })
 }

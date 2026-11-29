@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-react'
 
 import { cx } from '../lib/cx'
+import { SECOND_MS } from '../lib/time'
 import { withinCap } from './toast-cap'
 
 export type ToastTone = 'info' | 'good' | 'warn' | 'danger'
@@ -25,7 +26,7 @@ type ToastApi = {
 }
 
 /** How long a toast without an action stays, unless a pointer or focus is on it. */
-const HIDE_AFTER_MS = 6000
+const HIDE_AFTER_MS = 6 * SECOND_MS
 const ToastContext = createContext<ToastApi | null>(null)
 
 const toneClassNames: Record<ToastTone, string> = {

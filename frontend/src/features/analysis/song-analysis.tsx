@@ -14,6 +14,7 @@ import {
 import type { AnalysisSong, AnalysisStatus } from '../../api'
 import { PageTitle } from '../../components/page-title'
 import { cx } from '../../lib/cx'
+import { SECOND_MS } from '../../lib/time'
 import { Button, ErrorBanner, Segmented, Switch, useToast } from '../../ui'
 import { usePlayer } from '../player/player'
 import { SettingRow, SettingsBlock, SettingsSection } from '../settings/settings-layout'
@@ -31,6 +32,8 @@ import {
 import type { Device, GroupId } from './analysis-format'
 
 const SECTION_SECONDS = 10
+// The clip needs a moment to start after load, so stopping on the exact 10 s would cut the end.
+const STOP_GRACE_MS = 500
 const STATUS_KEY = ['analysis-status'] as const
 
 /** One shared audio element plays a measured 10 s section, and stops the main player first. */
@@ -77,7 +80,7 @@ function usePreview() {
     )
     element.load()
     setPlaying(key)
-    timer.current = setTimeout(stop, SECTION_SECONDS * 1000 + 500)
+    timer.current = setTimeout(stop, SECTION_SECONDS * SECOND_MS + STOP_GRACE_MS)
   }
 
   return { playing, play, stop }
@@ -278,7 +281,7 @@ export function SongAnalysisPage() {
   const status = useQuery({
     queryKey: STATUS_KEY,
     queryFn: ({ signal }) => api('audio-analysis/status', analysisStatusSchema, { signal }),
-    refetchInterval: 5000,
+    refetchInterval: 5 * SECOND_MS,
   })
   const refresh = () => client.invalidateQueries({ queryKey: STATUS_KEY })
   const turn = useMutation({

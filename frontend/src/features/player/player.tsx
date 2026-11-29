@@ -41,7 +41,9 @@ import {
 } from '../../api'
 import type { LibraryPlaylist, LibraryTrack, MusicResult } from '../../api'
 import { cx } from '../../lib/cx'
+import { formatMinutesSeconds } from '../../lib/format'
 import { useLayout } from '../../lib/layout'
+import { SECOND_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import { IconButton, iconButtonClassName, useToast } from '../../ui'
 import type { ToastAction, ToastTone } from '../../ui'
@@ -491,8 +493,7 @@ export function usePlaylistSongs() {
   return { mutation, busy: (playlistId: string) => (inFlight[playlistId] ?? 0) > 0 }
 }
 
-export const durationText = (seconds: number) =>
-  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+export const durationText = formatMinutesSeconds
 
 // One request per row is fine for a picker; filter the list to reach the rest.
 const PICKER_ROWS = 25
@@ -761,7 +762,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const diagnostics = useQuery({
     queryKey: ['diagnostics'],
     queryFn: ({ signal }) => api('diagnostics', diagnosticsSchema, { signal }),
-    staleTime: 30_000,
+    staleTime: 30 * SECOND_MS,
   })
   const listen = diagnostics.data?.deezer_listen
   const listenRef = useRef(listen)

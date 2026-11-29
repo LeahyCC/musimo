@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api, controlsSchema, jobSchema, librarySchema, snapshotSchema } from '../api'
 import { updateJob } from '../features/downloads/jobs'
 import type { QueueData } from '../features/downloads/jobs'
+import { SECOND_MS } from '../lib/time'
 
 export function useLiveEvents() {
   const client = useQueryClient()
@@ -83,7 +84,7 @@ export function useLiveEvents() {
       } catch {
         if (!disposed) {
           setStatus('Offline')
-          timer = setTimeout(() => void connect(), 2000)
+          timer = setTimeout(() => void connect(), 2 * SECOND_MS)
         }
       }
     }

@@ -6,6 +6,7 @@ import { ArrowDownToLine, ListMusic } from 'lucide-react'
 
 import { albumSchema, api, artistSchema, artistTopSchema } from '../../api'
 import { InfiniteScroll } from '../../components/infinite-scroll'
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '../../lib/time'
 import { Button, ErrorBanner, SelectChip } from '../../ui'
 import { ArtistDownloadButton } from '../downloads/artist-download'
 import { DownloadTarget } from '../downloads/download-target'
@@ -34,12 +35,12 @@ export function ArtistPage() {
     queryFn: ({ signal, pageParam }) =>
       api(`artists/${artistId}?index=${pageParam}`, artistSchema, { signal }),
     getNextPageParam: (page) => page.next_index ?? undefined,
-    staleTime: 86_400_000,
+    staleTime: DAY_MS,
   })
   const top = useQuery({
     queryKey: ['artist-top', artistId],
     queryFn: ({ signal }) => api(`artists/${artistId}/top`, artistTopSchema, { signal }),
-    staleTime: 3_600_000,
+    staleTime: HOUR_MS,
     retry: false,
   })
   const jobs = useJobs((data) => data.jobs).data
@@ -52,7 +53,7 @@ export function ArtistPage() {
       queryKey: ['album', albumId],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         api(`albums/${albumId}?background=true`, albumSchema, { signal }),
-      staleTime: 60_000,
+      staleTime: MINUTE_MS,
       retry: false,
     })),
   })

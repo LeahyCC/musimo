@@ -6,6 +6,7 @@ import { Pause, Play } from 'lucide-react'
 
 import { albumSchema, api, settingsSchema } from '../../api'
 import type { MusicResult } from '../../api'
+import { MINUTE_MS } from '../../lib/time'
 import { Button, ErrorBanner, FieldSelect } from '../../ui'
 import { AlbumDownloadButton } from '../downloads/album-download'
 import { DownloadTarget } from '../downloads/download-target'
@@ -59,7 +60,7 @@ export function AlbumPage() {
   const query = useQuery({
     queryKey: ['album', Number(albumId)],
     queryFn: ({ signal }) => api(`albums/${albumId}`, albumSchema, { signal }),
-    staleTime: 60_000,
+    staleTime: MINUTE_MS,
   })
   const settings = useQuery({
     queryKey: ['settings'],

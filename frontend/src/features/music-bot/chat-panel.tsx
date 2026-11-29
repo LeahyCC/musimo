@@ -6,6 +6,7 @@ import { ChevronLeft, ListMusic, Pause, Play, Settings, SkipForward, Trash2, X }
 
 import type { BotScope } from '../../api'
 import { cx } from '../../lib/cx'
+import { SECOND_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import { Button, FieldSelect } from '../../ui'
 import { usePlayer } from '../player/player'
@@ -600,7 +601,7 @@ function Waiting({ small }: { small: (state: PetState) => ReactNode }) {
   const look = usePetLook()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => setNow(Date.now()), SECOND_MS)
     return () => clearInterval(timer)
   }, [])
   const seconds = chat.startedAt ? Math.max(0, Math.round((now - chat.startedAt) / 1000)) : 0
