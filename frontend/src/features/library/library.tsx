@@ -1,13 +1,7 @@
 import type { ReactNode } from 'react'
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   ChevronLeft,
@@ -25,29 +19,14 @@ import {
   X,
 } from 'lucide-react'
 
-import {
-  api,
-  emptySchema,
-  libraryAlbumDetailSchema,
-  libraryAlbumsSchema,
-  libraryArtistDetailSchema,
-  libraryArtistsSchema,
-  libraryArtistTracksSchema,
-  libraryPlaylistDetailSchema,
-  libraryPlaylistsSchema,
-  librarySelectionSchema,
-  libraryTrackSearchSchema,
-  libraryTracksSchema,
-  playerCapabilitiesSchema,
-} from '../../api'
-import type { LibraryAlbum, LibraryArtist, LibraryPlaylist, LibraryTrack } from '../../api'
+import { api, emptySchema, libraryPlaylistDetailSchema, librarySelectionSchema } from '../../api'
+import type { LibraryArtist, LibraryPlaylist } from '../../api'
 import { InfiniteScroll } from '../../components/infinite-scroll'
 import { ReviewDialog } from '../../components/review-sheet'
 import { RowMenu } from '../../components/row-menu'
 import { cx } from '../../lib/cx'
 import { formatMinutesLong } from '../../lib/format'
 import { useLayout } from '../../lib/layout'
-import { MINUTE_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import {
   Button,
@@ -66,7 +45,7 @@ import {
 import { remember, songCount, stored, usePlayer, usePlaylistSongs } from '../player/player'
 import { queueActions } from '../player/queue-actions'
 import { QUEUE_LIMIT } from '../player/shuffle-deck'
-import { albumCountLabel, type AlbumGroup, groupAlbumEditions, yearSpan } from './album-editions'
+import { albumCountLabel, groupAlbumEditions, yearSpan } from './album-editions'
 import { ArtistLetters, useArtistLetterJump } from './artist-letters'
 import { readReturnAnchor, revealBrowseItem, writeReturnAnchor } from './browse-anchor'
 import { CollectionCover, CollectionHeader } from './collection-header'
@@ -86,16 +65,31 @@ import {
 } from './collection-items'
 import { artistPageLocation, useArtistSort, useLibraryBrowse } from './library-browse'
 import { useLibraryDelete } from './library-delete'
-import { artistAlbumSorts, artistSongSorts, librarySortValues } from './library-params'
+import { artistAlbumSorts, artistSongSorts } from './library-params'
+import {
+  artistAlbumLabels,
+  artistSongLabels,
+  type Collection,
+  collectionTracks,
+  COVER_MOSAIC_TILES,
+  playlistFooter,
+  playlistVisibilityLabel,
+  sortArtistAlbums,
+  sortArtistSongs,
+  sumDuration,
+  textCompare,
+  TOP_SONGS_SHOWN,
+  viewSorts,
+} from './library-sorts'
 import { LibraryHeading, LibraryToolbar, SearchField, type TabCounts } from './library-toolbar'
 import { TrackList } from './track-list'
+import { useLibraryQueries } from './use-library-queries'
 import { VirtualBrowse } from './virtual-browse'
 
 export type LibraryTab = 'home' | 'albums' | 'artists' | 'tracks' | 'playlists'
 type Tab = LibraryTab
 
 type ArtistSection = 'albums' | 'songs'
-type Collection = 'album' | 'artist' | 'playlist'
 
 type LibraryPageProps = {
   view?: Tab
@@ -106,134 +100,6 @@ type LibraryPageProps = {
   artistSection?: ArtistSection
   /** A song of the open album to mark, from the About tab's "Open album" link. */
   highlightTrackId?: string
-}
-
-// Labels for librarySortValues. The value list lives in one place, so a sort the address
-// accepts is one the menu can show.
-const sortLabels = {
-  home: {
-    newest: 'Recently added',
-    title: 'Album A to Z',
-    artist: 'Artist A to Z',
-    year: 'Newest release',
-  },
-  albums: {
-    newest: 'Recently added',
-    title: 'Album A to Z',
-    artist: 'Artist A to Z',
-    year: 'Newest release',
-  },
-  artists: {
-    name: 'Artist A to Z',
-    albums: 'Most albums',
-    recent: 'Recently added',
-    scramble: 'Scramble (random)',
-  },
-  tracks: {
-    title: 'Track A to Z',
-    artist: 'Artist A to Z',
-    album: 'Album A to Z',
-    year: 'Newest release',
-    duration: 'Longest first',
-    newest: 'Recently added',
-  },
-  playlists: {
-    name: 'Playlist A to Z',
-    tracks: 'Most tracks',
-    duration: 'Longest first',
-    changed: 'Recently updated',
-  },
-} as const satisfies {
-  [K in Tab]: Record<(typeof librarySortValues)[K][number], string>
-}
-const artistAlbumLabels = {
-  year: 'Newest release',
-  oldest: 'Oldest release',
-  title: 'Album A to Z',
-  plays: 'Most played',
-} as const satisfies Record<(typeof artistAlbumSorts)[number], string>
-const artistSongLabels = {
-  album: 'Album order',
-  title: 'Track A to Z',
-  plays: 'Most played',
-  duration: 'Longest first',
-  year: 'Newest release',
-} as const satisfies Record<(typeof artistSongSorts)[number], string>
-
-const viewSorts = {
-  home: librarySortValues.home.map((value) => ({ value, label: sortLabels.home[value] })),
-  albums: librarySortValues.albums.map((value) => ({ value, label: sortLabels.albums[value] })),
-  artists: librarySortValues.artists.map((value) => ({ value, label: sortLabels.artists[value] })),
-  tracks: librarySortValues.tracks.map((value) => ({ value, label: sortLabels.tracks[value] })),
-  playlists: librarySortValues.playlists.map((value) => ({
-    value,
-    label: sortLabels.playlists[value],
-  })),
-}
-
-/** What a playlist's footer says, from what the playlist really is. */
-function playlistVisibilityLabel(isPublic: boolean, liked: boolean) {
-  if (liked) return 'LINKED TO THUMBS UP'
-  return isPublic ? 'PUBLIC' : 'PRIVATE'
-}
-
-function playlistFooter(isPublic: boolean, liked: boolean) {
-  if (liked)
-    return 'Every song you give a thumbs up lands here. Liked can be renamed but never deleted.'
-  if (isPublic)
-    return 'Public playlist. Add songs from the search below, or remove one with the cross on its row.'
-  return 'Private to you. Add songs from the search below, or remove one with the cross on its row.'
-}
-
-// Browse lists are slow to rebuild, so a closed list stays cached for a while.
-const LIST_CACHE_MINUTES = 30
-const LIST_CACHE_MS = LIST_CACHE_MINUTES * MINUTE_MS
-const TOP_SONGS_SHOWN = 5
-/** A four-cover mosaic is the most a playlist header shows. */
-const COVER_MOSAIC_TILES = 4
-
-const sumDuration = (songs: LibraryTrack[]) => songs.reduce((sum, song) => sum + song.duration, 0)
-
-const textCompare = (left = '', right = '') =>
-  left.localeCompare(right, undefined, { numeric: true })
-
-type AlbumEditions = AlbumGroup<LibraryAlbum>
-
-/** A group of editions sorts as one album: its newest or oldest year, and all its plays. */
-function sortArtistAlbums(groups: AlbumEditions[], sort: string) {
-  const years = (group: AlbumEditions) => group.editions.map((item) => item.album.year)
-  const newest = (group: AlbumEditions) => Math.max(-1, ...years(group).map((year) => year ?? -1))
-  const oldest = (group: AlbumEditions) =>
-    Math.min(Number.MAX_SAFE_INTEGER, ...years(group).map((y) => y ?? Number.MAX_SAFE_INTEGER))
-  const plays = (group: AlbumEditions) =>
-    group.editions.reduce((sum, item) => sum + item.album.playCount, 0)
-  // Both date orders push an undated album to the end rather than pretending it is oldest.
-  return [...groups].sort((a, b) => {
-    if (sort === 'title') return textCompare(a.name, b.name)
-    if (sort === 'plays') return plays(b) - plays(a) || textCompare(a.name, b.name)
-    if (sort === 'oldest') return oldest(a) - oldest(b)
-    return newest(b) - newest(a) || textCompare(a.name, b.name)
-  })
-}
-
-function sortArtistSongs(songs: LibraryTrack[], sort: string) {
-  return [...songs].sort((a, b) => {
-    if (sort === 'title') return textCompare(a.title, b.title)
-    if (sort === 'plays') return b.playCount - a.playCount || textCompare(a.title, b.title)
-    if (sort === 'duration') return b.duration - a.duration || textCompare(a.title, b.title)
-    if (sort === 'year') return (b.year ?? -1) - (a.year ?? -1) || textCompare(a.title, b.title)
-    return textCompare(a.album, b.album) || (a.track ?? 0) - (b.track ?? 0)
-  })
-}
-
-async function collectionTracks(kind: Collection, id: string) {
-  if (kind === 'album')
-    return (await api(`library/albums/${encodeURIComponent(id)}`, libraryAlbumDetailSchema)).song
-  if (kind === 'playlist')
-    return (await api(`library/playlists/${encodeURIComponent(id)}`, libraryPlaylistDetailSchema))
-      .entry
-  return (await api(`library/artists/${encodeURIComponent(id)}/tracks`, libraryArtistTracksSchema))
-    .items
 }
 
 export function LibraryPage({
@@ -280,51 +146,36 @@ export function LibraryPage({
   const [renameValue, setRenameValue] = useState('')
   const [playlistTrackQuery, setPlaylistTrackQuery] = useState('')
   const deferredPlaylistQuery = useDeferredValue(playlistTrackQuery.trim())
-  const capabilities = useQuery({
-    queryKey: ['player-capabilities'],
-    queryFn: ({ signal }) => api('player/capabilities', playerCapabilitiesSchema, { signal }),
-    retry: false,
-  })
-  const ready = capabilities.data?.available === true
-  // Albums, artists and tracks are all filtered and sorted by the server, so a filter covers
-  // the whole library rather than the pages this browser has scrolled through.
-  const albumSearch = useMemo(() => {
-    const params = new URLSearchParams({ q: deferredQuery, sort })
-    for (const genre of selectedGenres) params.append('genre', genre)
-    for (const year of selectedYears) params.append('year', year)
-    return params.toString()
-  }, [deferredQuery, selectedGenres, selectedYears, sort])
-  const albums = useInfiniteQuery({
-    queryKey: ['library-albums', albumSearch],
-    queryFn: ({ pageParam, signal }) =>
-      api(`library/albums?${albumSearch}&offset=${pageParam}&size=100`, libraryAlbumsSchema, {
-        signal,
-      }),
-    initialPageParam: 0,
-    getNextPageParam: (page) => page.next_offset ?? undefined,
-    enabled: ready && (tab === 'home' || tab === 'albums'),
-    // Half an hour, not the default five minutes: coming back from an album after a long
-    // listen should find the pages already scrolled through, not just the first one.
-    gcTime: LIST_CACHE_MS,
-  })
-  const artistSearch = useMemo(() => {
-    const params = new URLSearchParams({ q: deferredQuery, sort })
-    for (const genre of selectedGenres) params.append('genre', genre)
-    for (const year of selectedYears) params.append('year', year)
-    if (artistShow) params.set('show', artistShow)
-    if (sort === 'scramble' && browse.seed) params.set('seed', String(browse.seed))
-    return params.toString()
-  }, [artistShow, browse.seed, deferredQuery, selectedGenres, selectedYears, sort])
-  const artists = useInfiniteQuery({
-    queryKey: ['library-artists', artistSearch],
-    queryFn: ({ pageParam, signal }) =>
-      api(`library/artists?${artistSearch}&offset=${pageParam}&size=200`, libraryArtistsSchema, {
-        signal,
-      }),
-    initialPageParam: 0,
-    getNextPageParam: (page) => page.next_offset ?? undefined,
-    enabled: ready && tab === 'artists',
-    gcTime: LIST_CACHE_MS,
+  const {
+    capabilities,
+    albums,
+    artists,
+    tracks,
+    viewCounts,
+    playlists,
+    albumDetail,
+    artistDetail,
+    artistTracks,
+    playlistDetail,
+    playlistTracks,
+    trackSearch,
+    albumItems,
+    albumTotal,
+    artistItems,
+    artistTotal,
+    trackItems,
+    trackTotal,
+    likedId,
+    playlistItems,
+  } = useLibraryQueries({
+    tab,
+    shell,
+    showBrowser,
+    albumId,
+    artistId,
+    playlistId,
+    browse,
+    deferredPlaylistQuery,
   })
   const { jumping, jump } = useArtistLetterJump(
     {
@@ -334,91 +185,6 @@ export function LibraryPage({
     },
     setRevealId,
   )
-  // Search, filter, sort, totals and shuffle are the server's job so they cover the whole
-  // library rather than the pages this browser happens to have scrolled through.
-  const trackSearch = useMemo(() => {
-    const params = new URLSearchParams({ q: deferredQuery, sort })
-    for (const genre of selectedGenres) params.append('genre', genre)
-    for (const year of selectedYears) params.append('year', year)
-    return params.toString()
-  }, [deferredQuery, selectedGenres, selectedYears, sort])
-  const tracks = useInfiniteQuery({
-    queryKey: ['library-tracks', trackSearch],
-    queryFn: ({ pageParam, signal }) =>
-      api(`library/tracks?${trackSearch}&offset=${pageParam}&size=200`, libraryTracksSchema, {
-        signal,
-      }),
-    initialPageParam: 0,
-    getNextPageParam: (page) => page.next_offset ?? undefined,
-    enabled: ready && tab === 'tracks',
-    gcTime: LIST_CACHE_MS,
-    // Without this a filter change empties the filter menus and disables Play all until the
-    // new page lands, which on a large library is seconds.
-    placeholderData: keepPreviousData,
-  })
-  // The Listening room's view strip shows every view's size, so it asks each list for its total
-  // (one row is enough, the total rides on the page).
-  // The playlist count comes from the shared playlist list instead, which everything that makes
-  // a playlist (the picker, Now Playing, the music bot) refreshes, so the strip never lags it.
-  const stripShown = ready && shell === 'room' && showBrowser
-  const viewCounts = useQuery({
-    queryKey: ['library-view-counts'],
-    queryFn: async ({ signal }): Promise<Omit<TabCounts, 'playlists'>> => {
-      const [albumPage, artistPage, trackPage] = await Promise.all([
-        api('library/albums?size=1', libraryAlbumsSchema, { signal }),
-        api('library/artists?size=1', libraryArtistsSchema, { signal }),
-        api('library/tracks?size=1', libraryTracksSchema, { signal }),
-      ])
-      return { albums: albumPage.total, artists: artistPage.total, tracks: trackPage.total }
-    },
-    enabled: stripShown,
-  })
-  const playlists = useQuery({
-    queryKey: ['library-playlists'],
-    queryFn: ({ signal }) => api('library/playlists', libraryPlaylistsSchema, { signal }),
-    enabled: ready && (tab === 'playlists' || Boolean(playlistId) || stripShown),
-  })
-  const albumDetail = useQuery({
-    queryKey: ['library-album', albumId],
-    queryFn: ({ signal }) =>
-      api(`library/albums/${encodeURIComponent(albumId)}`, libraryAlbumDetailSchema, { signal }),
-    enabled: ready && Boolean(albumId),
-  })
-  const artistDetail = useQuery({
-    queryKey: ['library-artist', artistId],
-    queryFn: ({ signal }) =>
-      api(`library/artists/${encodeURIComponent(artistId)}`, libraryArtistDetailSchema, { signal }),
-    enabled: ready && Boolean(artistId),
-  })
-  const artistTracks = useQuery({
-    queryKey: ['library-artist-tracks', artistId],
-    queryFn: ({ signal }) =>
-      api(`library/artists/${encodeURIComponent(artistId)}/tracks`, libraryArtistTracksSchema, {
-        signal,
-      }),
-    enabled: ready && Boolean(artistId),
-  })
-  // The player writes to this same key, so adding a song there shows here without a reload.
-  const playlistDetail = useQuery({
-    queryKey: ['library-playlist', playlistId],
-    queryFn: ({ signal }) =>
-      api(`library/playlists/${encodeURIComponent(playlistId)}`, libraryPlaylistDetailSchema, {
-        signal,
-      }),
-    enabled: ready && Boolean(playlistId),
-  })
-  // One upstream page is all this box needs, and the value is deferred so a keystroke does
-  // not start a request of its own.
-  const playlistTracks = useQuery({
-    queryKey: ['library-track-search', deferredPlaylistQuery],
-    queryFn: ({ signal }) =>
-      api(
-        `library/tracks/search?q=${encodeURIComponent(deferredPlaylistQuery)}&size=20`,
-        libraryTrackSearchSchema,
-        { signal },
-      ),
-    enabled: ready && Boolean(playlistId) && Boolean(deferredPlaylistQuery),
-  })
   const createPlaylist = useMutation({
     mutationFn: (name: string) =>
       api('library/playlists', libraryPlaylistDetailSchema, {
@@ -515,40 +281,6 @@ export function LibraryPage({
     },
   })
 
-  const albumItems = useMemo(
-    () => albums.data?.pages.flatMap((page) => page.items) ?? [],
-    [albums.data],
-  )
-  const albumTotal = albums.data?.pages[0]?.total ?? 0
-  const artistItems = useMemo(
-    () => artists.data?.pages.flatMap((page) => page.items) ?? [],
-    [artists.data],
-  )
-  const artistTotal = artists.data?.pages[0]?.total ?? 0
-  const trackItems = useMemo(
-    () => tracks.data?.pages.flatMap((page) => page.items) ?? [],
-    [tracks.data],
-  )
-  const trackTotal = tracks.data?.pages[0]?.total ?? 0
-  const likedId = playlists.data?.liked_id ?? ''
-  const playlistItems = useMemo(() => {
-    const needle = deferredQuery.toLocaleLowerCase()
-    const items = (playlists.data?.items ?? []).filter(
-      (item) =>
-        item.name.toLocaleLowerCase().includes(needle) &&
-        (visibility === 'all' ||
-          (visibility === 'public' ? item.public : !item.public) ||
-          item.id === likedId),
-    )
-    const ordered = [...items].sort((a, b) => {
-      if (sort === 'tracks') return (b.songCount ?? 0) - (a.songCount ?? 0)
-      if (sort === 'duration') return (b.duration ?? 0) - (a.duration ?? 0)
-      if (sort === 'changed') return textCompare(b.changed, a.changed)
-      return textCompare(a.name, b.name)
-    })
-    // Liked is the one playlist Musimo maintains, so it stays at the top of every view.
-    return ordered.sort((a, b) => Number(b.id === likedId) - Number(a.id === likedId))
-  }, [deferredQuery, likedId, playlists.data, sort, visibility])
   // Editions of one album show as a single card, so these are groups, not raw albums.
   const artistAlbums = useMemo(
     () => sortArtistAlbums(groupAlbumEditions(artistDetail.data?.album ?? []), artistOrdering.sort),
