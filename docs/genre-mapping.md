@@ -16,7 +16,7 @@ Each tag word maps to zero, one or two broad genres. Raw tags stay as they are i
 
 Counts are tracks carrying the word in a read-only snapshot of the library from 14 October 2026 (44,070 files, 2,935 with no genre). The live library may have more words. Rows with no count were not in that snapshot.
 
-**?** marks a row decided by hand: Alternative and Singer & Songwriter stay without a broad genre, soundtrack is its own genre, latin and world are kept apart, and Disco, Chill and Gospel take the genre shown.
+**?** marks a row decided by hand on 14 October: Alternative and Singer & Songwriter stay without a broad genre, soundtrack is its own genre, latin and world are kept apart, and Disco, Chill and Gospel take the genre shown.
 
 | Tag word                  | Tracks | Broad genre                |
 | ------------------------- | -----: | -------------------------- |
