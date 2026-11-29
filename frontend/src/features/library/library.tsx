@@ -3,29 +3,13 @@ import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useSt
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import {
-  ChevronLeft,
-  Disc3,
-  Library,
-  ListMusic,
-  ListPlus,
-  Pencil,
-  Plus,
-  Search,
-  Shuffle,
-  SlidersHorizontal,
-  Star,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { ChevronLeft, Library, Plus, Shuffle, SlidersHorizontal } from 'lucide-react'
 
 import { api, emptySchema, libraryPlaylistDetailSchema, librarySelectionSchema } from '../../api'
-import type { LibraryArtist, LibraryPlaylist } from '../../api'
+import type { LibraryPlaylist } from '../../api'
 import { InfiniteScroll } from '../../components/infinite-scroll'
 import { ReviewDialog } from '../../components/review-sheet'
-import { RowMenu } from '../../components/row-menu'
 import { cx } from '../../lib/cx'
-import { formatMinutesLong } from '../../lib/format'
 import { useLayout } from '../../lib/layout'
 import { usePhone } from '../../lib/use-phone'
 import {
@@ -34,57 +18,30 @@ import {
   EmptyPanel,
   ErrorBanner,
   Field,
-  FieldSelect,
-  IconButton,
   InlineError,
-  sectionCaptionClassName,
-  sectionHeadingClassName,
-  Select,
   textLinkClassName,
 } from '../../ui'
-import { remember, songCount, stored, usePlayer, usePlaylistSongs } from '../player/player'
-import { queueActions } from '../player/queue-actions'
-import { QUEUE_LIMIT } from '../player/shuffle-deck'
-import { albumCountLabel, groupAlbumEditions, yearSpan } from './album-editions'
+import { remember, stored, usePlayer, usePlaylistSongs } from '../player/player'
+import { groupAlbumEditions } from './album-editions'
+import { ArtistDetail } from './artist-detail'
 import { ArtistLetters, useArtistLetterJump } from './artist-letters'
 import { readReturnAnchor, revealBrowseItem, writeReturnAnchor } from './browse-anchor'
-import { CollectionCover, CollectionHeader } from './collection-header'
-import {
-  AlbumItem,
-  ArtistItem,
-  browseGridClass,
-  browseListClass,
-  collectionArtClass,
-  CollectionPlayButton,
-  collectionRowClass,
-  cover,
-  FilterMenu,
-  LayoutToggle,
-  PlaylistRow,
-  type ViewMode,
-} from './collection-items'
+import { CollectionDetail } from './collection-detail'
+import { CollectionPlayButton, type ViewMode } from './collection-items'
+import { FilterSheetBody } from './filter-sheet'
 import { artistPageLocation, useArtistSort, useLibraryBrowse } from './library-browse'
 import { useLibraryDelete } from './library-delete'
-import { artistAlbumSorts, artistSongSorts } from './library-params'
 import {
-  artistAlbumLabels,
-  artistSongLabels,
   type Collection,
   collectionTracks,
-  COVER_MOSAIC_TILES,
-  playlistFooter,
-  playlistVisibilityLabel,
   sortArtistAlbums,
   sortArtistSongs,
-  sumDuration,
-  textCompare,
   TOP_SONGS_SHOWN,
   viewSorts,
 } from './library-sorts'
+import { LibraryTabs } from './library-tabs'
 import { LibraryHeading, LibraryToolbar, SearchField, type TabCounts } from './library-toolbar'
-import { TrackList } from './track-list'
 import { useLibraryQueries } from './use-library-queries'
-import { VirtualBrowse } from './virtual-browse'
 
 export type LibraryTab = 'home' | 'albums' | 'artists' | 'tracks' | 'playlists'
 type Tab = LibraryTab
@@ -354,47 +311,7 @@ export function LibraryPage({
   const albumParent = parentArtistId
     ? { id: parentArtistId, name: albumDetail.data?.artist || 'artist' }
     : null
-  const playlist = playlistDetail.data
-  const album = albumId ? albumDetail.data : undefined
-  const playlistLiked = Boolean(playlist) && playlist?.id === likedId
-  const detailTracks = playlist?.entry ?? albumDetail.data?.song ?? []
-  // Four different covers make a mosaic; fewer show the first, and a playlist with no covered
-  // song falls back to that song's own cover.
-  const playlistCovers = [
-    ...new Set((playlist?.entry ?? []).flatMap((song) => (song.coverArt ? [song.coverArt] : []))),
-  ]
-    .slice(0, COVER_MOSAIC_TILES)
-    .map(cover)
-  if (!playlistCovers.length && playlist?.coverArt) playlistCovers.push(cover(playlist.coverArt))
-  const detailTitle = playlist?.name ?? albumDetail.data?.name ?? ''
-  // The closing line under the songs. Only what the data says: an album's release year and genre,
-  // and what a playlist's visibility means.
-  const foot = playlist
-    ? playlistFooter(playlist.public, playlistLiked)
-    : [album?.year ? `Released ${album.year}` : '', album?.genre].filter(Boolean).join(' · ')
-  const detailSource = playlist ? `playlist:${playlist.id}` : `album:${albumId}`
-  let detailError = null
-  if (playlistId) detailError = playlistDetail.error
-  else if (albumId) detailError = albumDetail.error
-  let detailCoverUrls: string[] = []
-  if (playlist) detailCoverUrls = playlistCovers
-  else if (album?.coverArt) detailCoverUrls = [cover(album.coverArt)]
-  let detailByline: ReactNode
-  if (playlist) {
-    if (playlist.owner) detailByline = <span className="text-body">By {playlist.owner}</span>
-  } else if (album?.artistId) {
-    detailByline = (
-      <Link
-        className="inline-flex w-fit items-center text-body text-accent hover:underline coarse:min-h-11"
-        to="/library/artists/$artistId"
-        params={{ artistId: album.artistId }}
-      >
-        {album.artist}
-      </Link>
-    )
-  } else {
-    detailByline = <span className="text-body">{album?.artist}</span>
-  }
+
   const busy =
     playCollection.isPending ||
     queueCollection.isPending ||
@@ -536,91 +453,6 @@ export function LibraryPage({
     )
   }
 
-  // What the sort, filter and view controls are, in one column. A phone keeps them here rather than
-  // in a toolbar, so the first album is on the first screen.
-  const filterSheetBody = (
-    <div className="grid gap-[14px]">
-      <label className="grid gap-[6px] text-small text-muted">
-        Sort by
-        <FieldSelect
-          tone="sunken"
-          aria-label={`Sort ${tab}`}
-          value={sort}
-          onChange={(event) => browse.setSort(event.target.value)}
-        >
-          {viewSorts[tab].map((option) => (
-            <option value={option.value} key={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </FieldSelect>
-      </label>
-      {tab === 'playlists' && (
-        <label className="grid gap-[6px] text-small text-muted">
-          Show
-          <FieldSelect
-            tone="sunken"
-            aria-label="Filter playlists"
-            value={visibility}
-            onChange={(event) => browse.setVisibility(event.target.value)}
-          >
-            <option value="all">All playlists</option>
-            <option value="public">Public</option>
-            <option value="private">Private</option>
-          </FieldSelect>
-        </label>
-      )}
-      {tab === 'artists' && (
-        <label className="grid gap-[6px] text-small text-muted">
-          Show
-          <FieldSelect
-            tone="sunken"
-            aria-label="Show artists"
-            value={artistShow}
-            onChange={(event) => browse.setShow(event.target.value)}
-          >
-            <option value="">All artists</option>
-            <option value="favourites">Favourites</option>
-            <option value="played">Played</option>
-            <option value="unplayed">Never played</option>
-          </FieldSelect>
-        </label>
-      )}
-      {facetsShown && (
-        <>
-          <FilterMenu
-            label="Genres"
-            options={genres}
-            selected={selectedGenres}
-            onToggle={(value) => browse.toggleGenre(value)}
-          />
-          <FilterMenu
-            label="Years"
-            options={years}
-            selected={selectedYears}
-            onToggle={(value) => browse.toggleYear(value)}
-          />
-        </>
-      )}
-      {tab !== 'tracks' && (
-        <div className="flex items-center justify-between gap-[12px] text-small text-muted">
-          View
-          <LayoutToggle layout={layout} onChange={setLayout} />
-        </div>
-      )}
-      {activeFilters > 0 && (
-        <button
-          type="button"
-          data-ui="text-link"
-          className={textLinkClassName('self-start')}
-          onClick={browse.clearFilters}
-        >
-          Clear filters
-        </button>
-      )}
-    </div>
-  )
-
   return (
     <>
       {showBrowser && (
@@ -696,7 +528,21 @@ export function LibraryPage({
               </Button>
             }
           >
-            {filterSheetBody}
+            <FilterSheetBody
+              tab={tab}
+              browse={browse}
+              sort={sort}
+              visibility={visibility}
+              artistShow={artistShow}
+              facetsShown={facetsShown}
+              genres={genres}
+              years={years}
+              selectedGenres={selectedGenres}
+              selectedYears={selectedYears}
+              layout={layout}
+              setLayout={setLayout}
+              activeFilters={activeFilters}
+            />
           </ReviewDialog>
         </>
       )}
@@ -766,666 +612,84 @@ export function LibraryPage({
         <p role="status">Loading {tab === 'home' ? 'albums' : tab}…</p>
       )}
       {(albumId || playlistId) && (
-        <section className="library-detail grid gap-[16px]">
-          {(album || playlist) && (
-            <CollectionHeader
-              cover={
-                <CollectionCover
-                  liked={playlistLiked}
-                  urls={detailCoverUrls}
-                  fallback={playlist ? <ListMusic /> : <Disc3 />}
-                />
-              }
-              eyebrow={
-                playlist
-                  ? `PLAYLIST · ${playlistVisibilityLabel(playlist.public, playlistLiked)}`
-                  : ['ALBUM', album?.year].filter(Boolean).join(' · ')
-              }
-              title={detailTitle}
-              titleAction={
-                playlist ? (
-                  <IconButton
-                    aria-label="Rename playlist"
-                    aria-expanded={renaming}
-                    onClick={() => {
-                      setRenameValue(playlist.name)
-                      setRenaming(!renaming)
-                    }}
-                  >
-                    <Pencil size={15} />
-                  </IconButton>
-                ) : undefined
-              }
-              byline={detailByline}
-              meta={(playlist
-                ? [
-                    songCount(detailTracks.length),
-                    formatMinutesLong(playlist.duration || sumDuration(detailTracks)),
-                  ]
-                : [
-                    songCount(detailTracks.length),
-                    formatMinutesLong(album?.duration || sumDuration(detailTracks)),
-                    album?.genre,
-                  ]
-              )
-                .filter(Boolean)
-                .join(' · ')}
-            >
-              <CollectionPlayButton
-                source={detailSource}
-                text="Play all"
-                variant="primary"
-                size={15}
-                disabled={!detailTracks.length}
-                onPlay={() => player.playAll(detailTracks, detailSource)}
-              />
-              <Button
-                onClick={() => player.shuffleLibrary(detailTracks, detailSource)}
-                disabled={!detailTracks.length}
-              >
-                <Shuffle size={15} /> Shuffle
-              </Button>
-              {album && (
-                <Button
-                  onClick={() => player.addToQueue(detailTracks)}
-                  disabled={!detailTracks.length}
-                >
-                  <ListPlus size={15} /> Queue
-                </Button>
-              )}
-              {playlist && (
-                <Button
-                  onClick={() => {
-                    addSongsSearch.current?.scrollIntoView({ block: 'center' })
-                    addSongsSearch.current?.focus()
-                  }}
-                >
-                  <Plus size={15} /> Add songs
-                </Button>
-              )}
-              <RowMenu
-                label={`More actions for ${detailTitle}`}
-                disabled={!album && !detailTracks.length}
-                actions={[
-                  ...queueActions(
-                    () => player.playNext(detailTracks),
-                    () => player.addToQueue(detailTracks),
-                  ).map((action) => ({ ...action, disabled: !detailTracks.length })),
-                  ...(album
-                    ? [
-                        {
-                          label: 'Delete from library…',
-                          disabled: libraryDelete.pending,
-                          onSelect: () => libraryDelete.remove('album', album.id, album.name),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-              {playlist && !playlistLiked && (
-                <Button
-                  variant="danger"
-                  onClick={() => confirmDelete(playlist)}
-                  disabled={deletePlaylist.isPending}
-                >
-                  <Trash2 size={15} /> Delete
-                </Button>
-              )}
-            </CollectionHeader>
-          )}
-          {playlist && renaming && (
-            <form
-              className="flex flex-wrap items-end gap-[10px] rounded-[9px] border border-line bg-raised p-[14px] mb-[20px]"
-              onSubmit={(event) => {
-                event.preventDefault()
-                const name = renameValue.trim()
-                if (name && name !== playlist.name) renamePlaylist.mutate({ id: playlist.id, name })
-                else setRenaming(false)
-              }}
-            >
-              <label className="grid min-w-[min(320px,100%)] gap-[6px] text-small text-muted">
-                Playlist name
-                <Field
-                  autoFocus
-                  value={renameValue}
-                  maxLength={200}
-                  onChange={(event) => setRenameValue(event.target.value)}
-                />
-              </label>
-              <Button type="submit" variant="primary" disabled={renamePlaylist.isPending}>
-                {renamePlaylist.isPending ? 'Saving…' : 'Save name'}
-              </Button>
-              <Button type="button" onClick={() => setRenaming(false)}>
-                Cancel
-              </Button>
-              {renamePlaylist.isError && (
-                <ErrorBanner className="w-full m-0">{renamePlaylist.error.message}</ErrorBanner>
-              )}
-            </form>
-          )}
-          {deletePlaylist.isError && (
-            <ErrorBanner role="alert">{deletePlaylist.error.message}</ErrorBanner>
-          )}
-          {(albumDetail.isLoading || playlistDetail.isLoading) && (
-            <p role="status">Loading songs…</p>
-          )}
-          {detailError && (
-            <InlineError role="alert">
-              <span>{detailError.message}</span>
-              <Button
-                onClick={() => void (playlistId ? playlistDetail.refetch() : albumDetail.refetch())}
-              >
-                Retry
-              </Button>
-            </InlineError>
-          )}
-          <TrackList
-            detail
-            thirdColumn={playlist ? 'album' : 'genre'}
-            thumbs={Boolean(playlist)}
-            tracks={detailTracks}
-            source={detailSource}
-            // A playlist is in the order its owner chose, so its rows count places in it. An album's
-            // rows keep the numbers the album gave them.
-            numbering={playlist ? 'position' : 'track'}
-            highlightId={albumId ? highlightTrackId : ''}
-            removing={Boolean(playlist) && playlistSongs.busy(playlist?.id ?? '')}
-            onRemove={
-              playlist
-                ? (index) => playlistSongs.mutation.mutate({ playlistId: playlist.id, index })
-                : undefined
-            }
-          />
-          {foot && detailTracks.length > 0 && (
-            <p className="library-foot border-t border-line pt-[14px] text-small leading-[1.7] text-faint">
-              {foot}
-            </p>
-          )}
-          {playlist && (
-            <section className="border-t border-line pt-[12px]">
-              <div className={sectionHeadingClassName}>
-                <h2 className="text-strong">Add songs</h2>
-                <span className={sectionCaptionClassName}>Search your library</span>
-              </div>
-              <label className="flex w-[min(420px,100%)] items-center rounded-[8px] border border-line bg-sunken px-[12px] text-muted">
-                <Search size={17} />
-                <input
-                  className="w-full border-0 bg-transparent p-[11px] text-inherit outline-0"
-                  ref={addSongsSearch}
-                  aria-label="Search songs to add"
-                  value={playlistTrackQuery}
-                  onChange={(event) => setPlaylistTrackQuery(event.target.value)}
-                  placeholder="Search songs to add"
-                />
-              </label>
-              {playlistTracks.isLoading && <p role="status">Searching songs…</p>}
-              {playlistTracks.isError && <ErrorBanner>{playlistTracks.error.message}</ErrorBanner>}
-              <div className="playlist-add-list grid gap-[6px] mt-[12px]">
-                {playlistTracks.data?.items.map((track) => {
-                  const index = playlist.entry.findIndex((item) => item.id === track.id)
-                  const member = index >= 0
-                  return (
-                    <div
-                      key={track.id}
-                      className="flex items-center justify-between gap-[12px] rounded-md border border-line bg-raised px-[12px] py-[9px]"
-                    >
-                      <span className="grid min-w-0 gap-[3px]">
-                        <strong>{track.title}</strong>
-                        <small className="truncate text-muted">
-                          {track.artist} · {track.album}
-                        </small>
-                      </span>
-                      <Button
-                        variant={member ? 'default' : 'primary'}
-                        aria-label={`${member ? 'Remove' : 'Add'} ${track.title} ${member ? 'from' : 'to'} ${playlist.name}`}
-                        onClick={() =>
-                          playlistSongs.mutation.mutate(
-                            member
-                              ? { playlistId: playlist.id, index }
-                              : { playlistId: playlist.id, songId: track.id },
-                          )
-                        }
-                        disabled={playlistSongs.busy(playlist.id)}
-                      >
-                        {member ? (
-                          <>
-                            <X size={15} /> Remove
-                          </>
-                        ) : (
-                          <>
-                            <Plus size={15} /> Add
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  )
-                })}
-              </div>
-              {playlistSongs.mutation.isError && (
-                <ErrorBanner>{playlistSongs.mutation.error.message}</ErrorBanner>
-              )}
-            </section>
-          )}
-        </section>
+        <CollectionDetail
+          albumId={albumId}
+          playlistId={playlistId}
+          highlightTrackId={highlightTrackId}
+          albumDetail={albumDetail}
+          playlistDetail={playlistDetail}
+          playlistTracks={playlistTracks}
+          likedId={likedId}
+          player={player}
+          playlistSongs={playlistSongs}
+          libraryDelete={libraryDelete}
+          renamePlaylist={renamePlaylist}
+          deletePlaylist={deletePlaylist}
+          confirmDelete={confirmDelete}
+          renaming={renaming}
+          setRenaming={setRenaming}
+          renameValue={renameValue}
+          setRenameValue={setRenameValue}
+          addSongsSearch={addSongsSearch}
+          playlistTrackQuery={playlistTrackQuery}
+          setPlaylistTrackQuery={setPlaylistTrackQuery}
+        />
       )}
-      {artistId && artistDetail.isError && (
-        <InlineError role="alert">
-          <span>{artistDetail.error.message}</span>
-          <Button onClick={() => void artistDetail.refetch()}>Retry</Button>
-        </InlineError>
-      )}
-      {artistId && artistDetail.data && (
-        <section className="library-detail @container grid min-w-0 gap-[16px]">
-          <CollectionHeader
-            className="library-artist-heading"
-            cover={
-              <CollectionCover
-                round
-                urls={artistDetail.data.coverArt ? [cover(artistDetail.data.coverArt)] : []}
-                fallback={<Disc3 />}
-              />
-            }
-            eyebrow="ARTIST"
-            title={artistDetail.data.name}
-            // The songs are read apart from the albums, so their count waits until they arrive.
-            meta={[
-              albumCountLabel(artistAlbums.length, artistDetail.data.album.length),
-              artistTracks.data ? songCount(artistSongs.length) : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          >
-            <CollectionPlayButton
-              source={`artist:${artistId}`}
-              text="Play all"
-              variant="primary"
-              size={15}
-              disabled={busy || (artistSongsMode ? !artistSongs.length : !artistAlbums.length)}
-              onPlay={() =>
-                artistSongsMode
-                  ? player.playAll(artistSongs, `artist:${artistId}`)
-                  : playCollection.mutate({ kind: 'artist', id: artistId, shuffled: false })
-              }
-            />
-            <Button
-              onClick={() =>
-                artistSongsMode
-                  ? player.shuffleLibrary(artistSongs, `artist:${artistId}`)
-                  : playCollection.mutate({ kind: 'artist', id: artistId, shuffled: true })
-              }
-              disabled={busy || (artistSongsMode ? !artistSongs.length : !artistAlbums.length)}
-            >
-              <Shuffle size={15} /> Shuffle
-            </Button>
-            <Button
-              aria-pressed={Boolean(artistDetail.data.starred)}
-              disabled={favouriteArtist.isPending}
-              onClick={() =>
-                favouriteArtist.mutate({
-                  id: artistId,
-                  favourite: !artistDetail.data?.starred,
-                })
-              }
-            >
-              <Star size={15} fill={artistDetail.data.starred ? 'currentColor' : 'none'} />{' '}
-              {artistDetail.data.starred ? 'Favourite' : 'Add to favourites'}
-            </Button>
-            <Button
-              onClick={() =>
-                void navigate(artistPageLocation(artistSongsMode ? 'albums' : 'songs', artistId))
-              }
-              disabled={!artistSongsMode && (artistTracks.isLoading || !artistSongs.length)}
-            >
-              <ListMusic size={15} /> {artistSongsMode ? 'Albums' : 'All songs'}
-            </Button>
-            <RowMenu
-              label={`More actions for ${artistDetail.data.name}`}
-              actions={[
-                {
-                  label: 'Delete from library…',
-                  disabled: libraryDelete.pending,
-                  onSelect: () =>
-                    libraryDelete.remove('artist', artistId, artistDetail.data?.name ?? ''),
-                },
-              ]}
-            />
-          </CollectionHeader>
-          {!artistSongsMode && topSongs.length > 0 && (
-            <section className="library-top-songs min-w-0 overflow-x-auto">
-              <div className="mb-[10px] flex items-baseline justify-between">
-                <h2 className="text-strong">Top songs</h2>
-                <button
-                  type="button"
-                  className="border-0 bg-transparent text-small text-muted hover:text-text coarse:min-h-11"
-                  onClick={() => void navigate(artistPageLocation('songs', artistId))}
-                >
-                  All {artistSongs.length} songs
-                </button>
-              </div>
-              <TrackList
-                detail
-                playBars
-                numbering="position"
-                tracks={topSongs}
-                source={`artist:${artistId}:top`}
-              />
-            </section>
-          )}
-          {!artistSongsMode && <h2 className="mt-[12px] text-strong">Albums</h2>}
-          <div className="flex flex-wrap items-center gap-[10px] mt-[4px] mb-[12px]">
-            <label className="flex min-h-[42px] items-center gap-[7px] rounded-[8px] border border-line bg-sunken px-[10px] text-muted">
-              <SlidersHorizontal size={16} />
-              <Select
-                className="max-w-[180px] border-0 bg-sunken py-[9px] pr-[22px] pl-[2px] text-text coarse:min-h-11 coarse:text-base"
-                aria-label={artistSongsMode ? 'Sort songs' : 'Sort albums'}
-                value={artistOrdering.sort}
-                onChange={(event) => artistOrdering.setSort(event.target.value)}
-              >
-                {artistSongsMode
-                  ? artistSongSorts.map((value) => (
-                      <option value={value} key={value}>
-                        {artistSongLabels[value]}
-                      </option>
-                    ))
-                  : artistAlbumSorts.map((value) => (
-                      <option value={value} key={value}>
-                        {artistAlbumLabels[value]}
-                      </option>
-                    ))}
-              </Select>
-            </label>
-            {!artistSongsMode && <LayoutToggle layout={layout} onChange={setLayout} />}
-          </div>
-          {artistSongsMode && artistTracks.isError && (
-            <ErrorBanner role="alert">{artistTracks.error.message}</ErrorBanner>
-          )}
-          {artistSongsMode && artistTracks.isLoading && <p role="status">Loading songs…</p>}
-          {artistSongsMode ? (
-            <TrackList detail tracks={artistSongs} source={`artist:${artistId}`} />
-          ) : (
-            <>
-              <div
-                className={
-                  layout === 'grid'
-                    ? 'library-grid grid grid-cols-[repeat(auto-fill,minmax(145px,1fr))] gap-x-[16px] gap-y-[22px]'
-                    : 'grid grid-cols-1 gap-[6px]'
-                }
-              >
-                {artistAlbums.map((group) => {
-                  // A group plays and queues its lead edition; the others are one click away.
-                  const album = { ...group.lead, name: group.name }
-                  const editions = group.editions.length
-                  return (
-                    <AlbumItem
-                      album={album}
-                      editions={editions}
-                      years={yearSpan(group.editions.map((item) => item.album.year))}
-                      key={group.key}
-                      layout={layout}
-                      loading={busy}
-                      onOpen={() =>
-                        editions > 1
-                          ? setOpenGroupKey(group.key)
-                          : void navigate({
-                              to: '/library/artists/$artistId/albums/$albumId',
-                              params: { artistId, albumId: album.id },
-                            })
-                      }
-                      onPlay={() =>
-                        playCollection.mutate({ kind: 'album', id: album.id, shuffled: false })
-                      }
-                      onShuffle={() =>
-                        playCollection.mutate({ kind: 'album', id: album.id, shuffled: true })
-                      }
-                      onQueue={(upNext) =>
-                        queueCollection.mutate({ kind: 'album', id: album.id, upNext })
-                      }
-                      // A card for several editions deletes all of them; the confirm says how many.
-                      onDelete={() =>
-                        libraryDelete.remove(
-                          'album',
-                          group.editions.map((item) => item.album.id),
-                          album.name,
-                        )
-                      }
-                    />
-                  )
-                })}
-              </div>
-              <ReviewDialog
-                dialogRef={editionsSheet}
-                titleId={editionsSheetTitle}
-                eyebrow={`${openEditions?.editions.length ?? 0} EDITIONS`}
-                title={openEditions?.name ?? ''}
-                closeLabel="Close editions"
-                onClose={() => setOpenGroupKey('')}
-                footer={
-                  <Button className="w-full" onClick={() => editionsSheet.current?.close()}>
-                    Close
-                  </Button>
-                }
-              >
-                <ul className="m-0 grid list-none gap-[6px] p-0">
-                  {[...(openEditions?.editions ?? [])]
-                    .sort(
-                      (a, b) =>
-                        (a.album.year ?? Number.MAX_SAFE_INTEGER) -
-                          (b.album.year ?? Number.MAX_SAFE_INTEGER) ||
-                        textCompare(a.edition, b.edition),
-                    )
-                    .map(({ album, edition }) => (
-                      <li key={album.id}>
-                        <button
-                          className={cx(collectionRowClass, 'w-full text-left')}
-                          onClick={() => {
-                            setOpenGroupKey('')
-                            editionsSheet.current?.close()
-                            void navigate({
-                              to: '/library/artists/$artistId/albums/$albumId',
-                              params: { artistId, albumId: album.id },
-                            })
-                          }}
-                        >
-                          <span className={collectionArtClass}>
-                            {album.coverArt ? (
-                              <img
-                                src={cover(album.coverArt)}
-                                alt=""
-                                loading="lazy"
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <Disc3 />
-                            )}
-                          </span>
-                          <span className="grid min-w-0 gap-[4px]">
-                            <strong className="[overflow-wrap:anywhere]">
-                              {edition || 'Standard edition'}
-                            </strong>
-                            <small className="text-muted">
-                              {[album.year ? String(album.year) : '', songCount(album.songCount)]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </small>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                </ul>
-              </ReviewDialog>
-            </>
-          )}
-        </section>
-      )}
-      {(tab === 'home' || tab === 'albums') && showBrowser && (
-        <section aria-label={deferredQuery ? 'Album results' : 'Albums'}>
-          {libraryLoadError}
-          <VirtualBrowse
-            items={albumItems}
-            kind="album"
-            layout={layout}
-            room={room}
-            revealId={revealId}
-            onRevealDone={revealDone}
-            onNearEnd={() => {
-              if (hasMore && !loadingMore) loadMore()
-            }}
-            cacheKey={`${layout}:${busy}`}
-            renderItem={(album) => (
-              <AlbumItem
-                album={album}
-                key={album.id}
-                layout={layout}
-                loading={busy}
-                onOpen={() => {
-                  writeReturnAnchor({ path: window.location.pathname, id: album.id })
-                  void navigate({
-                    to: '/library/albums/$albumId',
-                    params: { albumId: album.id },
-                  })
-                }}
-                onPlay={() =>
-                  playCollection.mutate({ kind: 'album', id: album.id, shuffled: false })
-                }
-                onShuffle={() =>
-                  playCollection.mutate({ kind: 'album', id: album.id, shuffled: true })
-                }
-                onQueue={(upNext) =>
-                  queueCollection.mutate({ kind: 'album', id: album.id, upNext })
-                }
-                onDelete={() => libraryDelete.remove('album', album.id, album.name)}
-              />
-            )}
-          />
-        </section>
-      )}
-      {tab === 'artists' && showBrowser && (
-        <div
-          className={phone && sort === 'name' && artistLetters.length > 1 ? 'pr-[28px]' : undefined}
-        >
-          {libraryLoadError}
-          <VirtualBrowse
-            items={artistItems}
-            kind="artist"
-            layout={layout}
-            room={room}
-            revealId={revealId}
-            onRevealDone={revealDone}
-            onNearEnd={() => {
-              if (hasMore && !loadingMore) loadMore()
-            }}
-            cacheKey={`${layout}:${busy}`}
-            renderItem={(artist: LibraryArtist) => (
-              <ArtistItem
-                artist={artist}
-                key={artist.id}
-                layout={layout}
-                loading={busy}
-                onOpen={() => {
-                  writeReturnAnchor({ path: window.location.pathname, id: artist.id })
-                  void navigate({
-                    to: '/library/artists/$artistId',
-                    params: { artistId: artist.id },
-                  })
-                }}
-                onPlay={() =>
-                  playCollection.mutate({ kind: 'artist', id: artist.id, shuffled: false })
-                }
-                onShuffle={() =>
-                  playCollection.mutate({ kind: 'artist', id: artist.id, shuffled: true })
-                }
-                onDelete={() => libraryDelete.remove('artist', artist.id, artist.name)}
-              />
-            )}
-          />
-        </div>
-      )}
-      {tab === 'tracks' && showBrowser && (
-        <section className="library-detail grid gap-[12px]">
-          {libraryLoadError}
-          {/* Play all and Shuffle sit in the heading. This note covers both when the whole
-              selection fits; past 500 songs, Play all is capped by the saved queue and Shuffle
-              keeps going, so each gets its own. */}
-          {trackTotal > QUEUE_LIMIT ? (
-            <div className="grid gap-[2px] text-small text-muted">
-              <small>
-                Plays the first {QUEUE_LIMIT} of {trackTotal.toLocaleString()} matching songs.
-              </small>
-              <small>
-                Shuffles all {trackTotal.toLocaleString()} matching songs. Each plays once before
-                any repeat.
-              </small>
-            </div>
-          ) : (
-            <small className="block text-small text-muted">
-              Covers every matching song, not just the loaded ones.
-            </small>
-          )}
-          {playTracks.isError && <ErrorBanner role="alert">{playTracks.error.message}</ErrorBanner>}
-          {/* A song's number on its own album means nothing beside songs from other albums, so it
-              is shown only when the list is in album order. */}
-          <TrackList
-            table
-            virtualize
-            onNearEnd={() => {
-              if (hasMore && !loadingMore) loadMore()
-            }}
-            tracks={trackItems}
-            source={trackSource}
-            numbering={sort === 'album' ? 'track' : 'none'}
-          />
-        </section>
-      )}
-      {tab === 'playlists' && showBrowser && (
-        <div>
-          {libraryLoadError}
-          <div
-            className={
-              layout === 'grid' ? browseGridClass('playlist', room) : browseListClass(room)
-            }
-          >
-            {room && !phone && (
-              <button
-                type="button"
-                className={cx(
-                  'flex items-center justify-center gap-[8px] border border-dashed border-line-strong bg-transparent font-medium text-muted hover:text-text coarse:min-h-11',
-                  layout === 'grid' ? 'min-h-[84px] rounded-[16px]' : 'min-h-[56px] rounded-[10px]',
-                )}
-                onClick={() => setShowPlaylistForm(true)}
-              >
-                <Plus size={16} /> New playlist
-              </button>
-            )}
-            {playlistItems.map((item: LibraryPlaylist) => (
-              <PlaylistRow
-                key={item.id}
-                playlist={item}
-                layout={layout}
-                liked={item.id === likedId}
-                loading={busy}
-                deleting={deletePlaylist.isPending}
-                onOpen={() => {
-                  writeReturnAnchor({ path: window.location.pathname, id: item.id })
-                  void navigate({
-                    to: '/library/playlists/$playlistId',
-                    params: { playlistId: item.id },
-                  })
-                }}
-                onPlay={() =>
-                  playCollection.mutate({ kind: 'playlist', id: item.id, shuffled: false })
-                }
-                onShuffle={() =>
-                  playCollection.mutate({ kind: 'playlist', id: item.id, shuffled: true })
-                }
-                onQueue={(upNext) =>
-                  queueCollection.mutate({ kind: 'playlist', id: item.id, upNext })
-                }
-                onDelete={() => confirmDelete(item)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      <ArtistDetail
+        artistId={artistId}
+        artistDetail={artistDetail}
+        artistTracks={artistTracks}
+        artistAlbums={artistAlbums}
+        artistSongs={artistSongs}
+        topSongs={topSongs}
+        artistSongsMode={artistSongsMode}
+        artistOrdering={artistOrdering}
+        layout={layout}
+        setLayout={setLayout}
+        busy={busy}
+        player={player}
+        navigate={navigate}
+        playCollection={playCollection}
+        queueCollection={queueCollection}
+        favouriteArtist={favouriteArtist}
+        libraryDelete={libraryDelete}
+        editionsSheet={editionsSheet}
+        editionsSheetTitle={editionsSheetTitle}
+        openEditions={openEditions}
+        setOpenGroupKey={setOpenGroupKey}
+      />
+      <LibraryTabs
+        tab={tab}
+        showBrowser={showBrowser}
+        deferredQuery={deferredQuery}
+        libraryLoadError={libraryLoadError}
+        albumItems={albumItems}
+        artistItems={artistItems}
+        trackItems={trackItems}
+        playlistItems={playlistItems}
+        trackTotal={trackTotal}
+        trackSource={trackSource}
+        likedId={likedId}
+        sort={sort}
+        artistLetters={artistLetters}
+        layout={layout}
+        room={room}
+        phone={phone}
+        busy={busy}
+        revealId={revealId}
+        revealDone={revealDone}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        loadMore={loadMore}
+        navigate={navigate}
+        playCollection={playCollection}
+        queueCollection={queueCollection}
+        playTracks={playTracks}
+        deletePlaylist={deletePlaylist}
+        libraryDelete={libraryDelete}
+        confirmDelete={confirmDelete}
+        setShowPlaylistForm={setShowPlaylistForm}
+      />
       {playCollection.isError && (
         <ErrorBanner role="alert">{playCollection.error.message}</ErrorBanner>
       )}
