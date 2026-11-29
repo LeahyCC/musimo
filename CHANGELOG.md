@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-11-28)
 
 - The schema sent to the model leaves out every filter whose analysis is off: tempo and energy with no tempo recipe, energy with `audio_energy` off, and `filters.sound` with no text-aligned embedding. Models filled those keys anyway, so a plain search came back refused. The prompt still tells the model to answer unsupported for those requests, and with the key gone that prompt line is the only thing steering it; a reply that sends an off filter anyway is still refused.
 - When a model reply fails validation, the server log keeps the reason at debug level. The interpreter eval saves the reason and the raw reply (cut to 1000 characters) on dev runs. Held-out runs keep only the error code.

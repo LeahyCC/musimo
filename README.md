@@ -112,7 +112,7 @@ Next, [point it at your music](docs/install.md#music-folders-and-permissions). O
 
 ## Good to know
 
-- **It's early.** Version 0.5.0 is the second release. It's tested, but expect rough edges. The [changelog](CHANGELOG.md#known-limitations) lists what's known.
+- **It's early.** Version 0.5.1 is an early release. It's tested, but expect rough edges. The [changelog](CHANGELOG.md#known-limitations) lists what's known.
 - **Keep it on your own network.** There's no built-in login. To reach it from outside, put it behind a [proxy with a login](docs/reverse-proxy.md) or a private network such as Tailscale.
 - **Download only what you have the right to keep.** Owning a copy or paying for a subscription doesn't on its own give you that right. See [Terms and responsible use](TERMS.md).
 

@@ -4,7 +4,7 @@
 # build with RTX 50-series (sm_120) support.
 [project]
 name = "musimo-beat-worker"
-version = "0.5.0"
+version = "0.5.1"
 description = "Beat This! tempo for Musimo's song analysis, on the CPU or a graphics card"
 requires-python = "==3.12.*"
 dependencies = [
