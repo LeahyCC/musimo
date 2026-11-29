@@ -9,6 +9,9 @@ from backend.core.audio_recipes import check_recipe_setting
 from backend.core.naming import Naming
 from backend.core.sources import toggle_ids
 
+# Real media URLs are far shorter. A cap stops pasted junk reaching the store.
+MAX_URL_LENGTH = 500
+
 # A Deezer account cookie is 192 hex characters. Anything else is not one.
 ARL = re.compile(r"[a-fA-F0-9]{192}")
 
@@ -107,7 +110,7 @@ class Settings(BaseModel):
     def ollama_address(cls, value: str) -> str:
         parsed = urlsplit(value)
         if (
-            len(value) > 500
+            len(value) > MAX_URL_LENGTH
             or parsed.scheme not in {"http", "https"}
             or not parsed.hostname
             or parsed.username is not None

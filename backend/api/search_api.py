@@ -22,6 +22,9 @@ from backend.integrations.catalog import (
 from backend.integrations.spotify import search_tracks
 from backend.library.index import Library
 
+# Keeps one request from fanning out into hundreds of catalog lookups.
+MAX_ALBUM_IDS = 50
+
 
 class DeezerMatch(BaseModel):
     """The fields a Spotify row already has. The Spotify id is not one of them."""
@@ -88,7 +91,7 @@ def install_search_routes(
             album_ids = list(dict.fromkeys(int(value) for value in ids.split(",") if value))
         except ValueError as exc:
             raise HTTPException(422, "Invalid album IDs") from exc
-        if len(album_ids) > 50 or any(value <= 0 for value in album_ids):
+        if len(album_ids) > MAX_ALBUM_IDS or any(value <= 0 for value in album_ids):
             raise HTTPException(422, "Choose up to 50 albums")
         result: dict[str, int | None] = {}
 

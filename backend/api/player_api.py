@@ -303,11 +303,11 @@ def install_player_routes(app: FastAPI, get: Callable[[], Player]) -> None:
 
     @app.put("/api/library/artists/{artist_id}/favourite", status_code=204)
     async def favourite_artist(artist_id: str) -> None:
-        await get().favourite_artist(checked_id(artist_id), True)
+        await get().favourite_artist(checked_id(artist_id), favourite=True)
 
     @app.delete("/api/library/artists/{artist_id}/favourite", status_code=204)
     async def unfavourite_artist(artist_id: str) -> None:
-        await get().favourite_artist(checked_id(artist_id), False)
+        await get().favourite_artist(checked_id(artist_id), favourite=False)
 
     @app.get("/api/library/tracks")
     async def tracks(

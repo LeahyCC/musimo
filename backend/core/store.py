@@ -929,7 +929,9 @@ class Store:
             # appears. Taking it off the list later stays off.
             if "source_order" not in existing and not os.environ.get("MUSIMO_SOURCE_ORDER"):
                 raw_fallback = os.environ.get("MUSIMO_SOUNDCLOUD_FALLBACK")
-                fallback = raw_fallback is not None and seeded(False, raw_fallback) is True
+                fallback = (
+                    raw_fallback is not None and seeded(default=False, raw=raw_fallback) is True
+                )
                 if "soundcloud_fallback" in existing:
                     row = self.db.execute(
                         "SELECT value FROM settings WHERE key='soundcloud_fallback'"

@@ -13,6 +13,9 @@ from pydantic import BaseModel
 from backend.core.job_models import Metadata
 from backend.integrations.catalog import Catalog, CatalogError, safe_media
 
+# Oldest searches drop first, so memory stays flat on a long-running server.
+MAX_CACHED_SEARCHES = 64
+
 
 class Podcast(BaseModel):
     id: int
@@ -90,7 +93,7 @@ class Podcasts:
             raise CatalogError("The podcast directory returned an unexpected format.")
         result = [{str(k): v for k, v in row.items()} for row in rows if isinstance(row, dict)]
         self.memory[key] = (time.time() + ttl, result)
-        while len(self.memory) > 64:
+        while len(self.memory) > MAX_CACHED_SEARCHES:
             self.memory.popitem(last=False)
         return result
 

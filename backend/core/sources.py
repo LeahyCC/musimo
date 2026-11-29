@@ -11,6 +11,11 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import SplitResult, urlsplit
 
+# Browsers stop around here too, so a longer link is not a real one.
+MAX_URL_LENGTH = 2000
+# Space is 32. Anything below 33 is a control character or whitespace.
+FIRST_PRINTABLE_ORD = 33
+
 Kind = Literal["music", "mix", "radio"]
 
 
@@ -314,7 +319,7 @@ CATALOG_HOSTS = frozenset(
 
 def parse(url: str) -> SplitResult | None:
     """Split an https URL without credentials or a non-default port, or return None."""
-    if len(url) > 2000 or any(ord(char) < 33 for char in url):
+    if len(url) > MAX_URL_LENGTH or any(ord(char) < FIRST_PRINTABLE_ORD for char in url):
         return None
     try:
         parts = urlsplit(url)

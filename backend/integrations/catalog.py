@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 from collections import OrderedDict, deque
+from http import HTTPStatus
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -103,6 +104,14 @@ class CatalogError(Exception):
 
 # The same window the library index and the iTunes preview fallback already use.
 DURATION_WINDOW = 3
+
+# Deezer error code 4 means the request quota is used up.
+DEEZER_QUOTA_ERROR_CODE = 4
+MEMORY_CACHE_ENTRIES = 128
+# Stops a bad track count from looping forever over pages.
+MAX_ALBUM_TRACKS = 1000
+# An ISRC is always 12 characters.
+ISRC_LENGTH = 12
 
 
 def missing_deezer_match(title: str, artist: str) -> str:
@@ -238,7 +247,7 @@ class Catalog:
                 if timing is not None:
                     timing["queue"] = (requested - queued) * 1000
                 response = await self.client.get("https://api.deezer.com/" + path)
-            if response.status_code == 429:
+            if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
                 try:
                     delay = min(300, max(1, float(response.headers.get("Retry-After", "5"))))
                 except ValueError:
@@ -254,7 +263,7 @@ class Catalog:
             payload = {str(k): v for k, v in raw.items()}
             if "error" in payload:
                 error = payload["error"]
-                if isinstance(error, dict) and error.get("code") == 4:
+                if isinstance(error, dict) and error.get("code") == DEEZER_QUOTA_ERROR_CODE:
                     self.blocked_until = time.monotonic() + 5
                     raise CatalogError("Deezer is rate limited. Try again shortly.", 429)
                 raise CatalogError("This catalog item is unavailable.", 404)
@@ -288,7 +297,7 @@ class Catalog:
     def remember(self, key: str, expires: float, payload: dict[str, object]) -> None:
         self.memory[key] = (expires, payload)
         self.memory.move_to_end(key)
-        while len(self.memory) > 128:
+        while len(self.memory) > MEMORY_CACHE_ENTRIES:
             self.memory.popitem(last=False)
 
     def track(self, source: Track, album: Album | None = None) -> Result:
@@ -391,7 +400,7 @@ class Catalog:
             raise CatalogError("Album track list unavailable")
         tracks = [self.track(Track.model_validate(row), album) for row in rows]
         # Never trust upstream next URLs as server fetch targets. Construct pagination locally.
-        while len(tracks) < album.nb_tracks and len(tracks) < 1000:
+        while len(tracks) < album.nb_tracks and len(tracks) < MAX_ALBUM_TRACKS:
             page, _ = await self.get(
                 f"album/{album_id}/tracks?index={len(tracks)}&limit=100",
                 86400,
@@ -418,12 +427,12 @@ class Catalog:
         """
         cleaned = isrc_key(isrc)
         # An ISRC is 12 characters. Anything else is not one, and must not select a track.
-        if len(cleaned) == 12:
+        if len(cleaned) == ISRC_LENGTH:
             try:
                 payload, _ = await self.get(f"track/isrc:{cleaned}", fresh=True)
                 track = self.track(Track.model_validate(payload))
             except CatalogError as exc:
-                if exc.status != 404:
+                if exc.status != HTTPStatus.NOT_FOUND:
                     raise
             except ValidationError:
                 pass
@@ -447,13 +456,13 @@ class Catalog:
             if hit.id <= 0:
                 continue
             hit_isrc = isrc_key(hit.isrc)
-            if len(cleaned) == 12 and hit_isrc == cleaned:
+            if len(cleaned) == ISRC_LENGTH and hit_isrc == cleaned:
                 gap = abs(hit.duration - duration)
                 if gap < confirmed_gap:
                     confirmed, confirmed_gap = hit, gap
                 continue
             # A different ISRC is a different recording, even when the title and length are close.
-            if len(cleaned) == 12 and hit_isrc:
+            if len(cleaned) == ISRC_LENGTH and hit_isrc:
                 continue
             if normalize(hit.artist) != wanted_artist or normalize(hit.title) != wanted_title:
                 continue

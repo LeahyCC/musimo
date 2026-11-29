@@ -9,6 +9,7 @@ asks Spotify for a file or a full stream.
 import asyncio
 import re
 import time
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import httpx
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
 
 # The February 2026 migration guide caps this. Asking for more is refused.
 PAGE_LIMIT = 10
+# Release dates start with a four digit year, whatever the precision.
+YEAR_DIGITS = 4
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 SEARCH_URL = "https://api.spotify.com/v1/search"
 SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{10,32}")
@@ -59,7 +62,7 @@ class SpotifyAuth:
                 raise CatalogError("Cannot reach Spotify. Try again.") from exc
             if response.status_code in {400, 401, 403}:
                 raise CatalogError(CREDENTIALS_PROBLEM, 502)
-            if response.status_code == 429:
+            if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
                 raise CatalogError("Spotify is rate limited. Try again shortly.", 429)
             try:
                 response.raise_for_status()
@@ -91,9 +94,13 @@ def _whole(value: object) -> int | None:
 
 
 def _year(release: object) -> int | None:
-    if not isinstance(release, str) or len(release) < 4 or not release[:4].isdigit():
+    if (
+        not isinstance(release, str)
+        or len(release) < YEAR_DIGITS
+        or not release[:YEAR_DIGITS].isdigit()
+    ):
         return None
-    return int(release[:4])
+    return int(release[:YEAR_DIGITS])
 
 
 def _art(album: object) -> str:
@@ -201,13 +208,13 @@ async def search_tracks(
     if timing is not None:
         timing["queue"] = (requested - started) * 1000
     response = await _page(catalog.client, token, query, offset)
-    if response.status_code == 401:
+    if response.status_code == HTTPStatus.UNAUTHORIZED:
         catalog.spotify.clear()
         token = await catalog.spotify.bearer(catalog.client, client_id, secret)
         response = await _page(catalog.client, token, query, offset)
     if response.status_code in {400, 401, 403}:
         raise CatalogError(CREDENTIALS_PROBLEM, 502)
-    if response.status_code == 429:
+    if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
         raise CatalogError("Spotify is rate limited. Try again shortly.", 429)
     try:
         response.raise_for_status()
