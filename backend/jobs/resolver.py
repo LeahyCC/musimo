@@ -24,6 +24,12 @@ from backend.core.sources import Site, by_source, match, match_entry, reaches
 from backend.core.text import normalize
 from backend.jobs.ytdlp import Downloader, base_options, cookie_options, emit, live, redact
 
+MAX_UNIX_SECONDS = 4e9  # About the year 2096. Larger values are milliseconds, not seconds.
+COMPACT_DATE_DIGITS = 8  # YYYYMMDD, as yt-dlp writes upload_date.
+MIN_YEAR = 1000
+MAX_YEAR = 9999
+TRACK_NUMBER_LIMIT = 10000  # Exclusive. Anything above is a bad tag, not a track.
+
 # One more than the preview cap, so the server can say the list was cut short.
 LIMIT = 501
 # Two files of one track differ in length by an encoder's padding, not by seconds.
@@ -113,15 +119,15 @@ def day(raw: dict[str, object]) -> str:
         ("timestamp", True),
     ):
         value = raw.get(key)
-        if stamped and isinstance(value, int | float) and 0 < value < 4e9:
+        if stamped and isinstance(value, int | float) and 0 < value < MAX_UNIX_SECONDS:
             # yt-dlp derives the date fields only after it has processed a result, so a raw result
             # from a site that gives seconds since 1970 has to be converted here.
             return datetime.fromtimestamp(value, UTC).strftime("%Y-%m-%d")
         text = str(value or "")
-        if not stamped and len(text) == 8 and text.isdigit():
+        if not stamped and len(text) == COMPACT_DATE_DIGITS and text.isdigit():
             return f"{text[:4]}-{text[4:6]}-{text[6:]}"
     year = raw.get("release_year")
-    return str(year) if isinstance(year, int) and 1000 <= year <= 9999 else ""
+    return str(year) if isinstance(year, int) and MIN_YEAR <= year <= MAX_YEAR else ""
 
 
 def people(raw: dict[str, object], *keys: str) -> str:
@@ -199,7 +205,7 @@ def entry(
 
 def track_number(raw: dict[str, object]) -> int:
     value = raw.get("track_number")
-    return value if isinstance(value, int) and 0 < value < 10000 else 0
+    return value if isinstance(value, int) and 0 < value < TRACK_NUMBER_LIMIT else 0
 
 
 def has_flac(raw: dict[str, object]) -> bool:
@@ -350,7 +356,7 @@ def groups_of(
             elif info.get("_type") in {"playlist", "multi_video"}:
                 groups.append(Group(info, is_album(site, info), rows_of(info)))
             else:
-                groups.append(Group(parent, False, [info]))
+                groups.append(Group(parent, album=False, rows=[info]))
         elif groups and groups[-1].parent is parent:
             groups[-1].rows.append(row)
         else:
@@ -399,7 +405,7 @@ def listing(
                 group.entries[index] = entry(merged, site, group.parent, group.album)
         if group.album and group.entries:
             first_info = found.get(str(group.entries[0]["url"]))
-            head = entry(first_info, site, group.parent, True) if first_info else {}
+            head = entry(first_info, site, group.parent, album=True) if first_info else {}
             # What the first track's page says about the album fills what the list left blank.
             for key in ("artist", "date", "art"):
                 for item in group.entries:

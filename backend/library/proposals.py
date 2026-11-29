@@ -162,7 +162,7 @@ class Proposals:
         # Removing songs draws nothing new, so nothing new was shown.
         drew = intent.context.add_count != 0
         if intent.action != "search" or intent.scope != "library" or not ids or not drew:
-            return self.memory(False)
+            return self.memory(recorded=False)
         if cancelled():
             raise Cancelled
         _, outcome = self.bot.store.record_shown(
@@ -173,7 +173,7 @@ class Proposals:
     def forget(self) -> dict[str, object]:
         """Clear the shown-song memory for every device, and nothing else."""
         self.bot.store.forget_shown()
-        return self.memory(False)
+        return self.memory(recorded=False)
 
     def memory(self, recorded: bool = False, reason: str = "") -> dict[str, object]:
         """What the memory holds. `recorded` is whether this call added a result to it. `reason`
@@ -274,7 +274,7 @@ class Proposals:
                 raise _not_found(proposal_id) from exc
         if replayed:
             return self._replayed(saved, wanted)
-        return self._receipt(saved, False)
+        return self._receipt(saved, replayed=False)
 
     def _save(
         self,
@@ -509,7 +509,7 @@ class Proposals:
                 409,
                 [ErrorField(field="operation_id", message="Already used")],
             )
-        return self._receipt(first, True)
+        return self._receipt(first, replayed=True)
 
     def _edit_replayed(
         self, first: dict[str, object], wanted: dict[str, object]

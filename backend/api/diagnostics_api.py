@@ -21,6 +21,12 @@ from backend.library.index import Library
 from backend.library.player import Player
 from backend.version import VERSION
 
+PLAYER_CACHE_SECONDS = 30
+# Matches the "wait five seconds" message the endpoint returns.
+PROBE_COOLDOWN_SECONDS = 5
+# Deezer track the catalog test fetches.
+PROBE_TRACK_ID = 3135556
+
 
 def install_diagnostics_routes(
     app: FastAPI,
@@ -82,7 +88,7 @@ def install_diagnostics_routes(
         player_result = None
         if player:
             now = time.monotonic()
-            if player_cache is None or now - player_cache_time > 30:
+            if player_cache is None or now - player_cache_time > PLAYER_CACHE_SECONDS:
                 player_result = await player.capabilities()
                 player_cache = player_result
                 player_cache_time = now
@@ -147,7 +153,7 @@ def install_diagnostics_routes(
     async def test_deezer() -> dict[str, object]:
         nonlocal last_probe
         async with probe_lock:
-            if time.monotonic() - last_probe < 5:
+            if time.monotonic() - last_probe < PROBE_COOLDOWN_SECONDS:
                 raise HTTPException(
                     429,
                     "Please wait five seconds before testing again",
@@ -158,8 +164,8 @@ def install_diagnostics_routes(
             status, detail = "healthy", "Keyless catalog responded"
             try:
                 async with asyncio.timeout(3):
-                    payload, _ = await get_catalog().get("track/3135556", fresh=True)
-                    if payload.get("id") != 3135556:
+                    payload, _ = await get_catalog().get(f"track/{PROBE_TRACK_ID}", fresh=True)
+                    if payload.get("id") != PROBE_TRACK_ID:
                         status, detail = "error", "Catalog returned an unexpected response"
             except (CatalogError, TimeoutError):
                 status, detail = "error", "Catalog request failed or timed out; try again"

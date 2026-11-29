@@ -106,10 +106,12 @@ class RuleTests(unittest.TestCase):
         self.assertAlmostEqual(steady_bpm(grid) or 0, 143.0, delta=0.3)
 
     def test_sure_needs_two_sections_agreement_and_200_or_less(self) -> None:
-        self.assertEqual(reading([128.0, 128.5, None], 127.9), beat.Reading(128.25, True, ""))
+        self.assertEqual(
+            reading([128.0, 128.5, None], 127.9), beat.Reading(128.25, sure=True, why="")
+        )
         self.assertEqual(reading([128.0, None, None], 128.0).why, "1 section")
         self.assertFalse(reading([128.0, None, None], 128.0).sure)
-        self.assertEqual(reading([], None), beat.Reading(None, False, "0 sections"))
+        self.assertEqual(reading([], None), beat.Reading(None, sure=False, why="0 sections"))
         self.assertEqual(reading([140.0, 141.0, 142.0], 70.5).why, "sections and 60 s disagree")
         self.assertEqual(reading([140.0, 141.0, 142.0], 138.9).why, "sections and 60 s disagree")
         self.assertTrue(reading([140.0, 141.0, 142.0], 139.0).sure)

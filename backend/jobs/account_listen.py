@@ -77,7 +77,7 @@ def snapshot(store: Store, data: Path) -> dict[str, object]:
     settings = store.current()
     command = bool(settings.file_command.strip())
     if not settings.deezer_audio or not deezer_cookie.saved(data):
-        return _state(False, "", command, data)
+        return _state(ready=False, detail="", command=command, data=data)
     stamp = _stamp(data, settings.deezer_audio, settings.file_command)
     cached = _cached_login(stamp)
     if cached is None:

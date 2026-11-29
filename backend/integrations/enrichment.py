@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from http import HTTPStatus
 
 import httpx
 
@@ -43,7 +44,7 @@ class Enrichment:
                 )
         else:
             response = await self.catalog.client.get(url, params=params, timeout=4)
-        if response.status_code == 404:
+        if response.status_code == HTTPStatus.NOT_FOUND:
             payload: dict[str, object] = {}
         else:
             response.raise_for_status()
