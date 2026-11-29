@@ -21,11 +21,10 @@ from backend.library.index import Library
 from backend.library.player import Player
 from backend.version import VERSION
 
-# Reuse the player capability probe for half a minute so polling the page stays cheap.
 PLAYER_CACHE_SECONDS = 30
-# Stops a stuck client hammering the catalog with live probes.
+# Matches the "wait five seconds" message the endpoint returns.
 PROBE_COOLDOWN_SECONDS = 5
-# A long-lived Deezer track, so the probe only fails when the catalog is down.
+# Deezer track the catalog test fetches.
 PROBE_TRACK_ID = 3135556
 
 

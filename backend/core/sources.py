@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import SplitResult, urlsplit
 
-# Browsers stop around here too, so a longer link is not a real one.
 MAX_URL_LENGTH = 2000
 # Space is 32. Anything below 33 is a control character or whitespace.
 FIRST_PRINTABLE_ORD = 33

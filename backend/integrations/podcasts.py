@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from backend.core.job_models import Metadata
 from backend.integrations.catalog import Catalog, CatalogError, safe_media
 
-# Oldest searches drop first, so memory stays flat on a long-running server.
+# Oldest searches are dropped first.
 MAX_CACHED_SEARCHES = 64
 
 

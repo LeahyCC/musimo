@@ -2,7 +2,7 @@
 
 from backend.core.sources import by_source
 
-# Longer lines do not fit the job card, so they are cut with an ellipsis.
+# Longer lines are cut and end in an ellipsis.
 MAX_ERROR_LINE_LENGTH = 180
 
 # Codes that name YouTube's own helpers (PO token, Deno, cookies). Another site never has them.

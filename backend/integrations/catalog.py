@@ -105,10 +105,10 @@ class CatalogError(Exception):
 # The same window the library index and the iTunes preview fallback already use.
 DURATION_WINDOW = 3
 
-# Deezer error code 4 means the request quota is used up.
+# Deezer error code that is treated as a rate limit.
 DEEZER_QUOTA_ERROR_CODE = 4
 MEMORY_CACHE_ENTRIES = 128
-# Stops a bad track count from looping forever over pages.
+# Page loop stops at this many tracks even if the album claims more.
 MAX_ALBUM_TRACKS = 1000
 # An ISRC is always 12 characters.
 ISRC_LENGTH = 12

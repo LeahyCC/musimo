@@ -4,9 +4,7 @@ from pathlib import PurePosixPath
 
 from backend.core.job_models import Metadata
 
-# Keeps the full path under common filesystem limits once the extension is added.
 MAX_TEMPLATE_LENGTH = 240
-# Deeper folder trees are almost always a typo, not a layout.
 MAX_TEMPLATE_DEPTH = 5
 
 

@@ -9,7 +9,6 @@ from backend.core.audio_recipes import check_recipe_setting
 from backend.core.naming import Naming
 from backend.core.sources import toggle_ids
 
-# Real media URLs are far shorter. A cap stops pasted junk reaching the store.
 MAX_URL_LENGTH = 500
 
 # A Deezer account cookie is 192 hex characters. Anything else is not one.

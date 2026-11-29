@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 # The February 2026 migration guide caps this. Asking for more is refused.
 PAGE_LIMIT = 10
-# Release dates start with a four digit year, whatever the precision.
+# Release dates begin with a four digit year.
 YEAR_DIGITS = 4
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 SEARCH_URL = "https://api.spotify.com/v1/search"

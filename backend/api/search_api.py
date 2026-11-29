@@ -22,7 +22,6 @@ from backend.integrations.catalog import (
 from backend.integrations.spotify import search_tracks
 from backend.library.index import Library
 
-# Keeps one request from fanning out into hundreds of catalog lookups.
 MAX_ALBUM_IDS = 50
 
 
@@ -92,7 +91,7 @@ def install_search_routes(
         except ValueError as exc:
             raise HTTPException(422, "Invalid album IDs") from exc
         if len(album_ids) > MAX_ALBUM_IDS or any(value <= 0 for value in album_ids):
-            raise HTTPException(422, "Choose up to 50 albums")
+            raise HTTPException(422, f"Choose up to {MAX_ALBUM_IDS} albums")
         result: dict[str, int | None] = {}
 
         async def one(album_id: int) -> None:
