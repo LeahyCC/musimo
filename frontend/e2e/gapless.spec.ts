@@ -649,9 +649,10 @@ test.describe('a Deezer song that loads while a prepare is running', () => {
     // Past the cap for another song's prepare, and still waiting: this one is the song's own.
     await page.clock.runFor(ACCOUNT_PREFETCH_WAIT_MS + 1)
     expect(account.posted).toEqual(['dz-9'])
-    await page.clock.runFor(ACCOUNT_PREPARE_TIMEOUT_MS - ACCOUNT_PREFETCH_WAIT_MS - 2)
-    expect(account.posted).toEqual(['dz-9'])
-    await page.clock.runFor(1)
+    // Asked for by the prepare's deadline. The end is not pinned to the millisecond: that deadline
+    // started with the prepare, a moment before Next. WebKit ends the wait there, while Chromium
+    // under this test's route ends it on the wait's own timer, started at Next.
+    await page.clock.runFor(ACCOUNT_PREPARE_TIMEOUT_MS - ACCOUNT_PREFETCH_WAIT_MS - 1)
     await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-9'])
   })
 })

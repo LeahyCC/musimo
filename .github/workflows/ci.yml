@@ -78,7 +78,9 @@ jobs:
   browser:
     name: Docker and browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # About 2,000 Playwright tests on one worker take 43 minutes, plus setup. One worker is on
+    # purpose: settings and queue controls belong to the one test installation.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
