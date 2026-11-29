@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Collection
 from datetime import date
 from functools import partial
+from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -36,6 +37,9 @@ from backend.jobs.publish import digest as digest
 from backend.jobs.publish import publish_file as publish_file
 from backend.jobs.staging import sweep_finished_staging
 from backend.library.index import Library
+
+# Blocking failures in a row before a source is paused, so one bad response does not stop it.
+SOURCE_PAUSE_FAILURES = 3
 
 # YouTube lists its largest thumbnail without checking that it exists, and an older video has
 # none. Each size to fall back to is on the same host, smaller than the one before it.
@@ -347,7 +351,7 @@ class Downloads:
                 "blocking_failures=blocking_failures+1 RETURNING blocking_failures",
                 (source,),
             ).fetchall()[0][0]
-        if failures >= 3:
+        if failures >= SOURCE_PAUSE_FAILURES:
             self.set_controls(source_paused=True, source=source)
         self.store.record_probe(
             "blocked", 0, health_line(code, source, detail), source=health_source(source)
@@ -700,7 +704,7 @@ class Downloads:
                 return
             except httpx.HTTPStatusError as exc:
                 # Only "not there" moves on to a smaller size. Anything else would fail again.
-                if exc.response.status_code == 404 and index + 1 < len(candidates):
+                if exc.response.status_code == HTTPStatus.NOT_FOUND and index + 1 < len(candidates):
                     continue
                 break
             except (httpx.HTTPError, ValueError):
@@ -839,7 +843,9 @@ class Downloads:
             if failure:
                 raise failure
             raise DownloadError(
-                "DOWNLOAD_FAILED", "Worker stopped before producing a tagged audio file", True
+                "DOWNLOAD_FAILED",
+                "Worker stopped before producing a tagged audio file",
+                retryable=True,
             )
         # A later success drops a lookup miss left by an earlier attempt.
         self.jobs.update(job.id, tool_tail="")
@@ -1092,7 +1098,7 @@ class Downloads:
             elif isinstance(exc, CatalogError):
                 error = DownloadError("CATALOG_FAILED", exc.detail, exc.status in {429, 502, 504})
             elif isinstance(exc, TimeoutError):
-                error = DownloadError("TIMEOUT", "The download stage timed out", True)
+                error = DownloadError("TIMEOUT", "The download stage timed out", retryable=True)
             elif isinstance(exc, OSError):
                 code = (
                     "DISK_FULL"

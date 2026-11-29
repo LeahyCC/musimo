@@ -39,6 +39,8 @@ from backend.jobs import mixes
 from backend.jobs.downloads import Downloads
 from backend.jobs.processes import stop_tree
 
+TRACK_NUMBER_LIMIT = 10000  # Exclusive. Anything above is a bad tag, not a track.
+
 PREVIEW_SECONDS = 600
 MAX_PREVIEWS = 32
 MAX_ENTRIES = 500
@@ -106,7 +108,7 @@ def text(value: object, limit: int = 300) -> str:
 
 def place(value: object) -> int:
     """A track number or count from the resolver, or 0 when it is not a sensible one."""
-    return value if isinstance(value, int) and 0 <= value < 10000 else 0
+    return value if isinstance(value, int) and 0 <= value < TRACK_NUMBER_LIMIT else 0
 
 
 def page_extractor(line: bytes) -> str:

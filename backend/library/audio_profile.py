@@ -25,6 +25,8 @@ from backend.core.audio_recipes import Recipe, recipe_for, text_encoder
 from backend.core.store import Store
 from backend.library.tags import track_length
 
+MAX_TEMPO_BPM = 1000  # Exclusive. Far above any song, so only a broken reading trips it.
+
 LEASE_SECONDS = 180
 # The Song analysis page's "Measure 100 songs", and the length that counts as a long recording.
 SAMPLE_SIZE = 100
@@ -72,7 +74,7 @@ class WorkerResult(BaseModel):
         if self.status != "done" and measured:
             raise ValueError("A failed or skipped result carries no measurements")
         if self.tempo_bpm is not None and not (
-            math.isfinite(self.tempo_bpm) and 0 < self.tempo_bpm < 1000
+            math.isfinite(self.tempo_bpm) and 0 < self.tempo_bpm < MAX_TEMPO_BPM
         ):
             raise ValueError("tempo_bpm is outside the range a song can have")
         if self.energy is not None and not (math.isfinite(self.energy) and self.energy >= 0):

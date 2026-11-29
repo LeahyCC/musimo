@@ -36,6 +36,8 @@ from backend.library.engine_contract import (
     Scope,
 )
 
+DEFAULT_LIMIT = 500  # Also the maximum, so an unset limit means "no cap".
+
 _log = logging.getLogger("uvicorn.error")
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -79,7 +81,7 @@ class FilterSet(BaseModel):
     max_seconds: int | None = Field(default=None, ge=1, le=86400)
     target_seconds: int = Field(default=0, ge=0, le=86400)
     total_length: TotalLengthModel | None = None
-    limit: int = Field(default=500, ge=1, le=500)
+    limit: int = Field(default=DEFAULT_LIMIT, ge=1, le=500)
     similar_to_current: bool = False
     tempo: Literal["", "slow", "medium", "fast"] = ""
     tempo_min: int | None = Field(default=None, ge=1, le=999)
@@ -374,7 +376,7 @@ def _filter_set(filters: FilterSet, name: str) -> bool:
     """Whether a filter is set to a non-default value."""
     value: object = getattr(filters, name)
     if name == "limit":
-        return value != 500
+        return value != DEFAULT_LIMIT
     if name == "history":
         return value != "any"
     if name in ("min_seconds", "exclude_played_days"):

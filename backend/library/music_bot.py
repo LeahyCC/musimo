@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from backend.library.engine_contract import Intent
     from backend.library.interpreter import Interpretation, Reply
 
+from http import HTTPStatus
+
 import httpx
 from pydantic import (
     BaseModel,
@@ -66,6 +68,12 @@ from backend.library.selection import (
     new_seed,
     refine_order,
 )
+
+MAX_OLLAMA_BODY_BYTES = 128 * 1024  # A model list or answer is small. More means the wrong server.
+MAX_MODEL_LIST = 200
+MAX_MODEL_NAME_CHARS = 200
+MAX_SELECTION_SONGS = 500  # Matches the `le=500` bounds on the intent fields.
+SECONDS_PER_MINUTE = 60
 
 # How many places one artist may fill in a result, unless the plan names that artist.
 ARTIST_CAP = 2
@@ -205,7 +213,7 @@ _HTTP_ERROR_MARKS = (
 
 
 def _stays_http(exc: BotError) -> bool:
-    if exc.status == 429:
+    if exc.status == HTTPStatus.TOO_MANY_REQUESTS:
         return True
     return any(mark in exc.detail for mark in _HTTP_ERROR_MARKS)
 
@@ -1033,12 +1041,12 @@ class MusicBot:
                 async with self.client.stream(
                     method, url, json=payload, timeout=90, follow_redirects=False
                 ) as response:
-                    if response.status_code != 200:
+                    if response.status_code != HTTPStatus.OK:
                         raise await self._refused(response, method, path, payload)
                     body = bytearray()
                     async for chunk in response.aiter_bytes():
                         body.extend(chunk)
-                        if len(body) > 131072:
+                        if len(body) > MAX_OLLAMA_BODY_BYTES:
                             raise BotError("Ollama returned too much data. Try another model.")
                     return json.loads(body)
         except (TimeoutError, httpx.TimeoutException) as exc:
@@ -1092,12 +1100,12 @@ class MusicBot:
             return {"models": cached["models"], "elapsed_ms": 0}
         data = await self._json("GET", "/api/tags")
         rows = data.get("models") if isinstance(data, dict) else None
-        if not isinstance(rows, list) or len(rows) > 200:
+        if not isinstance(rows, list) or len(rows) > MAX_MODEL_LIST:
             raise BotError("Ollama returned an invalid model list.")
         names: list[str] = []
         for row in rows:
             name = row.get("name") if isinstance(row, dict) else None
-            if not isinstance(name, str) or not 1 <= len(name) <= 200:
+            if not isinstance(name, str) or not 1 <= len(name) <= MAX_MODEL_NAME_CHARS:
                 raise BotError("Ollama returned an invalid model name.")
             names.append(name)
         result: dict[str, object] = {"models": names}
@@ -1870,7 +1878,7 @@ class MusicBot:
             if any(sid not in view.stored for sid in kept.ids):
                 raise BotError("A kept song is no longer in the library.", 409)
             retained = [view.stored[sid] for sid in kept.ids]
-            if len(retained) + adding > 500:
+            if len(retained) + adding > MAX_SELECTION_SONGS:
                 raise BotError("Adding those songs would exceed the 500-song selection limit.", 422)
             limit = len(retained) + adding if fixed is not None else max(plan.limit, len(retained))
             plan = plan.model_copy(update={"limit": limit})
@@ -1886,7 +1894,7 @@ class MusicBot:
             ]
             retained_ids = {song.song_id for song in retained}
             matched = [song for song in matched if song.song_id not in retained_ids]
-            if len(retained) + plan.add_count > 500:
+            if len(retained) + plan.add_count > MAX_SELECTION_SONGS:
                 raise BotError("Adding those songs would exceed the 500-song selection limit.", 422)
             plan = plan.model_copy(update={"limit": len(retained) + plan.add_count})
         shown = frozenset(request.shown_ids)
@@ -2484,7 +2492,7 @@ _MODE_WORDS = {
 
 def _span(seconds: float) -> str:
     seconds = abs(seconds)
-    if seconds < 60:
+    if seconds < SECONDS_PER_MINUTE:
         count = round(seconds)
         return f"{count} second{'' if count == 1 else 's'}"
     return f"{round(seconds / 60, 1)} minutes"

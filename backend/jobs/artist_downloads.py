@@ -8,6 +8,9 @@ from backend.integrations.catalog import Album, Artist, CatalogError, Result, sa
 from backend.jobs.downloads import Downloads, listing_metadata
 from backend.jobs.holdings import batch_skip, catalog_candidates, first_regular
 
+# A short page that is not the last means the list was cut off.
+ALBUMS_PER_PAGE = 50
+
 
 class ArtistDownloads:
     def __init__(self, downloads: Downloads) -> None:
@@ -16,9 +19,11 @@ class ArtistDownloads:
     async def albums(self, artist_id: int, all_music: bool = False) -> list[Album]:
         catalog = self.downloads.catalog
         albums: dict[int, Album] = {}
-        for index in range(0, 10000, 50):
+        for index in range(0, 10000, ALBUMS_PER_PAGE):
             raw, _ = await catalog.get(
-                f"artist/{artist_id}/albums?limit=50&index={index}", 86400, background=True
+                f"artist/{artist_id}/albums?limit={ALBUMS_PER_PAGE}&index={index}",
+                86400,
+                background=True,
             )
             entries = raw.get("data", [])
             if not isinstance(entries, list):
@@ -29,7 +34,7 @@ class ArtistDownloads:
                     albums[album.id] = album
             if not raw.get("next"):
                 return list(albums.values())
-            if len(entries) != 50:
+            if len(entries) != ALBUMS_PER_PAGE:
                 raise CatalogError("Artist album list was incomplete. Retry before downloading.")
         raise CatalogError(
             "Artist catalog is too large for one batch. Download albums individually.", 413
