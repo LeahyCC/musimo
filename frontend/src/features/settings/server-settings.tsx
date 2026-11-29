@@ -39,12 +39,12 @@ import { CatalogOrder, SourceRow } from './source-controls'
 import { TrashPanel } from './trash-panel'
 import { SettingsSwitch } from './user-settings'
 
-/** The sections in the order the page draws them, which is also the order of Classic's index. */
 // The "saved" bar goes away on its own. Left up it would sit empty at the foot of the page.
 const SAVED_NOTICE_MS = 6 * SECOND_MS
 // Plain-text settings (paths, templates, URLs) are cut here so a stray paste cannot fill the config.
 const TEXT_SETTING_MAX_LENGTH = 400
 
+/** The sections in the order the page draws them, which is also the order of Classic's index. */
 const SECTIONS: readonly {
   id: string
   title: string

@@ -14,11 +14,11 @@ import { usePetLook } from './use-pet'
 /** `panel` is the popover and sheet; `page` and `room` are the full page in each layout. */
 export type ComposerLook = 'panel' | 'page' | 'room'
 
-/** The counter appears once this many characters of the limit are left. */
-const COUNTER_SHOWS_WITHIN = 500
+/** On a phone the note row is shown once the text is within this many characters of the limit. */
+const PHONE_NOTE_SHOWS_WITHIN = 500
 /** About five lines of text, in pixels, before the box scrolls instead of growing. */
 const FIELD_MAX_HEIGHT = 120
-/** The box's border, added so the last line is not clipped. */
+/** Height of the field's top and bottom border together, added to its scroll height. */
 const FIELD_BORDER = 2
 
 const LOCKED_PLACEHOLDERS = {
@@ -37,7 +37,7 @@ function noteText(locked: boolean, phone: boolean, onPage: boolean): string {
 
 function counterText(waiting: boolean, locked: boolean, length: number): string {
   if (waiting || locked) return ''
-  if (length) return `${length.toLocaleString()} / ${MAX_PROMPT.toLocaleString()}`
+  if (length) return `${length.toLocaleString()} / ${MAX_PROMPT.toLocaleString('en-US')}`
   return 'Enter to send'
 }
 
@@ -68,7 +68,7 @@ export function Composer({
   // On a phone the note says only what the screen cannot: why the box is locked, or that the text
   // nears the limit. The empty chat already says what the bot goes by, and a touch keyboard has no
   // Enter to hint at.
-  const note = !win95 && (!phone || locked || text.length > MAX_PROMPT - COUNTER_SHOWS_WITHIN)
+  const note = !win95 && (!phone || locked || text.length > MAX_PROMPT - PHONE_NOTE_SHOWS_WITHIN)
 
   useEffect(() => {
     if (autoFocus && !offersReplies) field.current?.focus()

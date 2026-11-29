@@ -14,6 +14,7 @@ export function startCommand(device: Device): string {
 }
 
 const SECONDS_PER_MINUTE = 60
+const MINUTES_PER_HOUR = 60
 const SECONDS_PER_HOUR = 3600
 /** From this many hours up, "about 12 h" reads better than "about 12 h 5 min". */
 const WHOLE_HOURS_FROM = 10
@@ -31,12 +32,12 @@ export function spoken(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return ''
   if (seconds < SECONDS_PER_MINUTE) return 'under a minute'
   const minutes = Math.round(seconds / SECONDS_PER_MINUTE)
-  if (minutes < SECONDS_PER_MINUTE) return `${minutes} min`
+  if (minutes < MINUTES_PER_HOUR) return `${minutes} min`
   const hours = seconds / SECONDS_PER_HOUR
   if (hours < WHOLE_HOURS_FROM) {
     const whole = Math.floor(hours)
-    const rest = Math.round((hours - whole) * SECONDS_PER_MINUTE)
-    if (rest === SECONDS_PER_MINUTE) return `about ${whole + 1} h`
+    const rest = Math.round((hours - whole) * MINUTES_PER_HOUR)
+    if (rest === MINUTES_PER_HOUR) return `about ${whole + 1} h`
     return rest ? `about ${whole} h ${rest} min` : `about ${whole} h`
   }
   return `about ${Math.round(hours)} h`

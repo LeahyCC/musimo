@@ -141,7 +141,8 @@ export const MAX_PROMPT = 2000
 const MAX_REPLY_TEXT = 2000
 const MAX_ERROR_TEXT = 1000
 const MAX_COMMAND_TEXT = 400
-const MAX_CARD_ID = 300
+const MAX_NOTE_TEXT = 400
+const MAX_CARD_TEXT = 300
 const MAX_ASIDE = 200
 const MAX_SUGGESTION = 60
 const MAX_SUGGESTIONS = 3
@@ -158,7 +159,7 @@ const logEntrySchema = z.discriminatedUnion('kind', [
     id: z.number(),
     kind: z.literal('user'),
     text: z.string().max(MAX_PROMPT),
-    about: z.string().max(MAX_CARD_ID).optional(),
+    about: z.string().max(MAX_CARD_TEXT).optional(),
   }),
   z.object({
     id: z.number(),
@@ -167,7 +168,7 @@ const logEntrySchema = z.discriminatedUnion('kind', [
     mood: z.enum(['talking', 'happy', 'confused', 'sorry']),
     suggestions: z.array(z.string().max(MAX_SUGGESTION)).max(MAX_SUGGESTIONS).default([]),
     // Set on a search result. The newest one renders as the live card; older ones as this line.
-    card: z.string().max(MAX_CARD_ID).optional(),
+    card: z.string().max(MAX_CARD_TEXT).optional(),
     note: z.string().max(MAX_ASIDE).optional(),
   }),
   z.object({
@@ -176,7 +177,7 @@ const logEntrySchema = z.discriminatedUnion('kind', [
     icon: z.enum(['pause', 'play', 'skip']),
     text: z.string().max(MAX_COMMAND_TEXT),
   }),
-  z.object({ id: z.number(), kind: z.literal('note'), text: z.string().max(MAX_COMMAND_TEXT) }),
+  z.object({ id: z.number(), kind: z.literal('note'), text: z.string().max(MAX_NOTE_TEXT) }),
   z.object({
     id: z.number(),
     kind: z.literal('error'),

@@ -185,7 +185,9 @@ export function ChatPanel({
         >
           <span>{statusBarText}</span>
           <span className="whitespace-nowrap">{chat.model || 'No model'}</span>
-          <span className="whitespace-nowrap">Up to 2,000 characters</span>
+          <span className="whitespace-nowrap">
+            Up to {MAX_PROMPT.toLocaleString('en-US')} characters
+          </span>
         </div>
       )}
     </div>

@@ -22,10 +22,10 @@ import { CatalogHero, HeroDestination } from './catalog-hero'
 import { queuedTrackIds, trackCoverage } from './coverage'
 import { Art, BackToSearch, CatalogTrackList } from './results'
 
-// The size estimate assumes these constant bitrates. Anything not converted to mp3 is guessed at
-// the lower rate, since the real size of a lossless file varies by track.
+// The size estimate assumes these constant bitrates: mp3 at one, and the original, m4a and opus
+// choices at the other.
 const MP3_KBPS = 320
-const LOSSLESS_ESTIMATE_KBPS = 160
+const NON_MP3_ESTIMATE_KBPS = 160
 const BITS_PER_BYTE = 8
 const KB_PER_MB = 1024
 
@@ -95,7 +95,7 @@ export function AlbumPage() {
   const hasOwnedTracks = tracks.some(
     (track) => track.ownership === 'owned' || track.ownership === 'edition',
   )
-  const bitrate = chosenQuality === 'mp3' ? MP3_KBPS : LOSSLESS_ESTIMATE_KBPS
+  const bitrate = chosenQuality === 'mp3' ? MP3_KBPS : NON_MP3_ESTIMATE_KBPS
   return (
     <div className="[container-type:inline-size]">
       <BackToSearch />

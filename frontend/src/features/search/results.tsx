@@ -64,7 +64,7 @@ export function BackToSearch({ fallback }: { fallback?: SearchState }) {
 }
 
 // A list this short is drawn whole. Longer ones are windowed so only the rows in view are mounted.
-const VIRTUAL_LIST_MIN_ROWS = 12
+const WHOLE_LIST_MAX_ROWS = 12
 // A guess for rows not measured yet, close to a real row so the scrollbar does not jump.
 const ROW_HEIGHT_ESTIMATE_PX = 60
 const OVERSCAN_ROWS = 6
@@ -619,7 +619,7 @@ export function CatalogTrackList({
   useEffect(() => {
     const index = items.findIndex((item) => item.id === focusTrack)
     if (index < 0) return
-    if (items.length > VIRTUAL_LIST_MIN_ROWS) {
+    if (items.length > WHOLE_LIST_MAX_ROWS) {
       virtual.scrollToIndex(index, { align: 'center' })
       requestAnimationFrame(() => {
         document.getElementById(`track-${focusTrack}`)?.focus({ preventScroll: true })
@@ -650,7 +650,7 @@ export function CatalogTrackList({
       return
     }
     setFocusedIndex(newIndex)
-    if (items.length > VIRTUAL_LIST_MIN_ROWS) {
+    if (items.length > WHOLE_LIST_MAX_ROWS) {
       virtual.scrollToIndex(newIndex, { align: 'center' })
     }
     requestAnimationFrame(() => {
@@ -658,7 +658,7 @@ export function CatalogTrackList({
       if (row) document.getElementById(`track-${resultKey(row)}`)?.focus({ preventScroll: true })
     })
   }
-  if (items.length <= VIRTUAL_LIST_MIN_ROWS)
+  if (items.length <= WHOLE_LIST_MAX_ROWS)
     return (
       <div className={boxed} onKeyDown={handleKeyDown}>
         {items.map((item, index) => (

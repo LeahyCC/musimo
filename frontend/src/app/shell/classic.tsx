@@ -38,12 +38,12 @@ import { liveStatusMessage, useLiveEvents } from '../live-events'
 import { CommandPalette } from '../palette'
 import { useAlbumCount, useServerVersion, useSidebarPlaylists } from './shell-data'
 
-/* Where a row lights up. A row names the part of the address it owns, so a detail page keeps its
-   section lit: Search owns the catalog pages (an album or artist found by searching), and each
-   library row owns the views and detail pages under it. */
 // Waits for typing to pause before the sidebar search navigates, so each keystroke is not a route change.
 const SEARCH_DEBOUNCE_MS = 200
 
+/* Where a row lights up. A row names the part of the address it owns, so a detail page keeps its
+   section lit: Search owns the catalog pages (an album or artist found by searching), and each
+   library row owns the views and detail pages under it. */
 const startsWithPath = (pathname: string, section: string) =>
   pathname === section || pathname.startsWith(`${section}/`)
 

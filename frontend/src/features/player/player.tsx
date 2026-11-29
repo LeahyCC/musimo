@@ -300,7 +300,7 @@ export function useNowPlayingTakesOver() {
 export const PREVIEW_SECONDS = 30
 /** Where the volume starts, and what a stored volume that is not a number falls back to. */
 const DEFAULT_VOLUME = 0.7
-/** The diagnostics answer changes rarely, so a recent one is reused rather than refetched. */
+/** How long a diagnostics answer counts as fresh before it is fetched again. */
 const DIAGNOSTICS_STALE_MS = 30 * SECOND_MS
 /** Past this many toasts the dedupe map is cleared, so it cannot grow without bound. */
 const TOAST_DEDUPE_CAP = 20
@@ -921,7 +921,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [position, setPosition] = useState(0)
   const [length, setLength] = useState(PREVIEW_SECONDS)
   const [ready, setReady] = useState(false)
-  const [volume, setVolume] = useState(() => Number(stored('musimo.player-volume', '0.7')))
+  const [volume, setVolume] = useState(() =>
+    Number(stored('musimo.player-volume', String(DEFAULT_VOLUME))),
+  )
   const [muted, setMuted] = useState(false)
   const [shuffle, setShuffle] = useState(() => stored('musimo.player-shuffle', 'false') === 'true')
   const [repeat, setRepeat] = useState<RepeatMode>(() => {
@@ -1576,7 +1578,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const endsAt = choice.kind === 'minutes' ? Date.now() + choice.minutes * MINUTE_MS : 0
     sleepRef.current = { choice, endsAt }
     setSleepChoice(choice)
-    setSleepLeft(choice.kind === 'minutes' ? (choice.minutes * MINUTE_MS) / SECOND_MS : 0)
+    setSleepLeft(choice.kind === 'minutes' ? choice.minutes * SECONDS_PER_MINUTE : 0)
     setNotice(`Sleep timer set for ${sleepChoiceLabel(choice)}.`, 'info')
     ensureTicking()
   }

@@ -194,7 +194,7 @@ export class ProposalError extends Error {
   }
 }
 
-/** What a dropped connection leaves behind in `ProposalError.status` (nginx's "client closed"). */
+/** What a dropped connection leaves behind in `ProposalError.status`. */
 const STATUS_CLIENT_CLOSED = 499
 const STATUS_SERVER_ERROR = 500
 /** Status of an answer that arrived fine but whose body could not be read. */

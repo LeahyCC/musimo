@@ -78,13 +78,13 @@ const IDLE_MS = 2.5 * SECOND_MS
 /** A finger has no pointer to rest on a control, so a tap gets longer to find the next one. */
 const TOUCH_IDLE_MS = 4 * SECOND_MS
 
-/* The overlay's controls sit on artwork or the visualizer, not on the page, so they take the
-   on-media color. `compact` is the 32 by 36 box they had, and still 44px on a touch screen. */
 function fullscreenButtonLabel(popout: boolean, fullscreen: boolean): string {
   if (popout) return 'Full screen in the app'
   return fullscreen ? 'Exit full screen' : 'Full screen'
 }
 
+/* The overlay's controls sit on artwork or the visualizer, not on the page, so they take the
+   on-media color. `compact` is the 32 by 36 box they had, and still 44px on a touch screen. */
 function StageButton(props: IconButtonProps) {
   return <IconButton variant="on-media" size="compact" {...props} />
 }

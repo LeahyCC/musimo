@@ -1,12 +1,12 @@
 import { SECOND_MS } from '../../lib/time'
 import { listenerId, withListener } from '../listener/identity'
 
-/** The name a save will write, fixed before any await. */
 /** The server's answer when another browser owns the saved queue. */
 export const HTTP_CONFLICT = 409
 /** A save that has not answered by now is dropped, so one hung request cannot block the next. */
 const QUEUE_SAVE_TIMEOUT_MS = 8 * SECOND_MS
 
+/** The name a save will write, fixed before any await. */
 export type QueueSave = {
   listener: string
   generation: number

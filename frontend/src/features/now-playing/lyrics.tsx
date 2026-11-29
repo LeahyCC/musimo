@@ -117,8 +117,6 @@ const regionClassName = (variant: Variant) =>
   variant === 'view'
     ? 'relative mx-auto min-h-0 w-full max-w-[1200px] flex-1 overflow-auto overscroll-contain'
     : 'relative min-h-0 flex-1 overflow-auto overscroll-contain max-phone:max-h-[60dvh] max-phone:flex-none'
-/* In the tabs the current line is a size up from the rest, as the prototypes draw it. The room's
-   sizes follow the stage card's width (`cqi`), which is a size container for them. */
 const lineToneClassName = (active: boolean, dimmed: boolean) => {
   if (active) return 'font-semibold text-text'
   return dimmed ? 'text-faint hover:text-text' : 'text-muted hover:text-text'
@@ -130,6 +128,8 @@ function emptyLyricsMessage(isFetching: boolean, isError: boolean): string {
   return 'No lyrics found for this track.'
 }
 
+/* In the tabs the current line is a size up from the rest, as the prototypes draw it. The room's
+   sizes follow the stage card's width (`cqi`), which is a size container for them. */
 const lineSizeClassName = (variant: Variant, active: boolean) => {
   if (variant === 'view') return 'text-center text-[clamp(1.75rem,3.2vw,3rem)] leading-tight'
   if (variant === 'room')

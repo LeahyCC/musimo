@@ -114,6 +114,9 @@ const TONES = {
 /** Coloured bars keep their colour in both layers; what is still to play is faded. */
 const COLORED_LAYERS = { rest: 'opacity-45', played: '' } as const
 
+/** Length the seek bar assumes until the player reports one (a preview clip is 30 s). */
+export const FALLBACK_LENGTH_SECONDS = 30
+
 /**
  * Now Playing's seek bar. The range input is the whole of the control, as it always was: the
  * keyboard, the pointer, the screen reader and the disabled state are all its own. When the track's
@@ -123,9 +126,6 @@ const COLORED_LAYERS = { rest: 'opacity-45', played: '' } as const
  * theme reaches it with no drawing code. The box keeps its height in both states, so the
  * controls below it do not move.
  */
-/** Length the seek bar assumes until the player reports one (a preview clip is 30 s). */
-export const FALLBACK_LENGTH_SECONDS = 30
-
 export function SeekBar({
   trackId,
   position,

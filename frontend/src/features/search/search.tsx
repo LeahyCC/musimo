@@ -49,7 +49,6 @@ const RECENT_SETTLE_MS = 1200
 const YEARS_BATCH_SIZE = 50
 // The duration filter is typed in minutes and track durations are in seconds.
 const SECONDS_PER_MINUTE = 60
-// A compact section shows fewer track rows, or room album rows, than it does covers.
 const COMPACT_ROW_LIMIT = 5
 const COMPACT_COVER_LIMIT = 6
 
