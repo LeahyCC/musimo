@@ -1,7 +1,7 @@
 services:
   musimo:
     # The released image. To build from source instead, add compose.build.yaml (see docs/install.md).
-    image: ghcr.io/leahycc/musimo:0.5.0
+    image: ghcr.io/leahycc/musimo:0.5.1
     init: true
     ports:
       - '${MUSIMO_BIND:-127.0.0.1}:${MUSIMO_PORT:-8765}:8765'
@@ -47,7 +47,7 @@ services:
       dockerfile: beat.Dockerfile
       args:
         VARIANT: cpu
-    image: musimo-audio-worker-beat:0.5.0-cpu
+    image: musimo-audio-worker-beat:0.5.1-cpu
     profiles: [analysis]
     init: true
     user: '${PUID:-1000}:${PGID:-1000}'
@@ -80,7 +80,7 @@ services:
       dockerfile: beat.Dockerfile
       args:
         VARIANT: gpu
-    image: musimo-audio-worker-beat:0.5.0-gpu
+    image: musimo-audio-worker-beat:0.5.1-gpu
     profiles: [analysis-gpu]
     init: true
     user: '${PUID:-1000}:${PGID:-1000}'

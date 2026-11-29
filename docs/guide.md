@@ -3,7 +3,7 @@
 Everything Musimo does, screen by screen, and what it does not do yet. To install it, see [Install and run](install.md).
 
 > [!NOTE]
-> Version 0.5.0 is the current release, and the version the app reports. It has search, library indexing, download workers, queue controls, album batches, library playback from the music folders with no separate server, playlist management, a MilkDrop visualizer on Now Playing, and queues built from the library with the music bot. The database is version 15. The release is tested but still early. Known limitations are in the [changelog](../CHANGELOG.md) and [measurements](measurements.md). Read [download verification](downloads.md) before use. The original [brief](brief.md) describes future ambitions beyond shipped features.
+> Version 0.5.1 is the current release, and the version the app reports. It has search, library indexing, download workers, queue controls, album batches, library playback from the music folders with no separate server, playlist management, a MilkDrop visualizer on Now Playing, and queues built from the library with the music bot. The database is version 15. The release is tested but still early. Known limitations are in the [changelog](../CHANGELOG.md) and [measurements](measurements.md). Read [download verification](downloads.md) before use. The original [brief](brief.md) describes future ambitions beyond shipped features.
 
 ## Features and limits
 
