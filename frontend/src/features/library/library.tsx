@@ -40,14 +40,13 @@ import {
   libraryTracksSchema,
   playerCapabilitiesSchema,
 } from '../../api'
-import type { LibraryAlbum, LibraryArtist, LibraryPlaylist, LibraryTrack } from '../../api'
+import type { LibraryArtist, LibraryPlaylist } from '../../api'
 import { InfiniteScroll } from '../../components/infinite-scroll'
 import { ReviewDialog } from '../../components/review-sheet'
 import { RowMenu } from '../../components/row-menu'
 import { cx } from '../../lib/cx'
 import { formatMinutesLong } from '../../lib/format'
 import { useLayout } from '../../lib/layout'
-import { MINUTE_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import {
   Button,
@@ -66,7 +65,7 @@ import {
 import { remember, songCount, stored, usePlayer, usePlaylistSongs } from '../player/player'
 import { queueActions } from '../player/queue-actions'
 import { QUEUE_LIMIT } from '../player/shuffle-deck'
-import { albumCountLabel, type AlbumGroup, groupAlbumEditions, yearSpan } from './album-editions'
+import { albumCountLabel, groupAlbumEditions, yearSpan } from './album-editions'
 import { ArtistLetters, useArtistLetterJump } from './artist-letters'
 import { readReturnAnchor, revealBrowseItem, writeReturnAnchor } from './browse-anchor'
 import { CollectionCover, CollectionHeader } from './collection-header'
@@ -86,7 +85,23 @@ import {
 } from './collection-items'
 import { artistPageLocation, useArtistSort, useLibraryBrowse } from './library-browse'
 import { useLibraryDelete } from './library-delete'
-import { artistAlbumSorts, artistSongSorts, librarySortValues } from './library-params'
+import { artistAlbumSorts, artistSongSorts } from './library-params'
+import {
+  artistAlbumLabels,
+  artistSongLabels,
+  type Collection,
+  collectionTracks,
+  COVER_MOSAIC_TILES,
+  LIST_CACHE_MS,
+  playlistFooter,
+  playlistVisibilityLabel,
+  sortArtistAlbums,
+  sortArtistSongs,
+  sumDuration,
+  textCompare,
+  TOP_SONGS_SHOWN,
+  viewSorts,
+} from './library-sorts'
 import { LibraryHeading, LibraryToolbar, SearchField, type TabCounts } from './library-toolbar'
 import { TrackList } from './track-list'
 import { VirtualBrowse } from './virtual-browse'
@@ -95,7 +110,6 @@ export type LibraryTab = 'home' | 'albums' | 'artists' | 'tracks' | 'playlists'
 type Tab = LibraryTab
 
 type ArtistSection = 'albums' | 'songs'
-type Collection = 'album' | 'artist' | 'playlist'
 
 type LibraryPageProps = {
   view?: Tab
@@ -106,134 +120,6 @@ type LibraryPageProps = {
   artistSection?: ArtistSection
   /** A song of the open album to mark, from the About tab's "Open album" link. */
   highlightTrackId?: string
-}
-
-// Labels for librarySortValues. The value list lives in one place, so a sort the address
-// accepts is one the menu can show.
-const sortLabels = {
-  home: {
-    newest: 'Recently added',
-    title: 'Album A to Z',
-    artist: 'Artist A to Z',
-    year: 'Newest release',
-  },
-  albums: {
-    newest: 'Recently added',
-    title: 'Album A to Z',
-    artist: 'Artist A to Z',
-    year: 'Newest release',
-  },
-  artists: {
-    name: 'Artist A to Z',
-    albums: 'Most albums',
-    recent: 'Recently added',
-    scramble: 'Scramble (random)',
-  },
-  tracks: {
-    title: 'Track A to Z',
-    artist: 'Artist A to Z',
-    album: 'Album A to Z',
-    year: 'Newest release',
-    duration: 'Longest first',
-    newest: 'Recently added',
-  },
-  playlists: {
-    name: 'Playlist A to Z',
-    tracks: 'Most tracks',
-    duration: 'Longest first',
-    changed: 'Recently updated',
-  },
-} as const satisfies {
-  [K in Tab]: Record<(typeof librarySortValues)[K][number], string>
-}
-const artistAlbumLabels = {
-  year: 'Newest release',
-  oldest: 'Oldest release',
-  title: 'Album A to Z',
-  plays: 'Most played',
-} as const satisfies Record<(typeof artistAlbumSorts)[number], string>
-const artistSongLabels = {
-  album: 'Album order',
-  title: 'Track A to Z',
-  plays: 'Most played',
-  duration: 'Longest first',
-  year: 'Newest release',
-} as const satisfies Record<(typeof artistSongSorts)[number], string>
-
-const viewSorts = {
-  home: librarySortValues.home.map((value) => ({ value, label: sortLabels.home[value] })),
-  albums: librarySortValues.albums.map((value) => ({ value, label: sortLabels.albums[value] })),
-  artists: librarySortValues.artists.map((value) => ({ value, label: sortLabels.artists[value] })),
-  tracks: librarySortValues.tracks.map((value) => ({ value, label: sortLabels.tracks[value] })),
-  playlists: librarySortValues.playlists.map((value) => ({
-    value,
-    label: sortLabels.playlists[value],
-  })),
-}
-
-/** What a playlist's footer says, from what the playlist really is. */
-function playlistVisibilityLabel(isPublic: boolean, liked: boolean) {
-  if (liked) return 'LINKED TO THUMBS UP'
-  return isPublic ? 'PUBLIC' : 'PRIVATE'
-}
-
-function playlistFooter(isPublic: boolean, liked: boolean) {
-  if (liked)
-    return 'Every song you give a thumbs up lands here. Liked can be renamed but never deleted.'
-  if (isPublic)
-    return 'Public playlist. Add songs from the search below, or remove one with the cross on its row.'
-  return 'Private to you. Add songs from the search below, or remove one with the cross on its row.'
-}
-
-// Browse lists are slow to rebuild, so a closed list stays cached for a while.
-const LIST_CACHE_MINUTES = 30
-const LIST_CACHE_MS = LIST_CACHE_MINUTES * MINUTE_MS
-const TOP_SONGS_SHOWN = 5
-/** A four-cover mosaic is the most a playlist header shows. */
-const COVER_MOSAIC_TILES = 4
-
-const sumDuration = (songs: LibraryTrack[]) => songs.reduce((sum, song) => sum + song.duration, 0)
-
-const textCompare = (left = '', right = '') =>
-  left.localeCompare(right, undefined, { numeric: true })
-
-type AlbumEditions = AlbumGroup<LibraryAlbum>
-
-/** A group of editions sorts as one album: its newest or oldest year, and all its plays. */
-function sortArtistAlbums(groups: AlbumEditions[], sort: string) {
-  const years = (group: AlbumEditions) => group.editions.map((item) => item.album.year)
-  const newest = (group: AlbumEditions) => Math.max(-1, ...years(group).map((year) => year ?? -1))
-  const oldest = (group: AlbumEditions) =>
-    Math.min(Number.MAX_SAFE_INTEGER, ...years(group).map((y) => y ?? Number.MAX_SAFE_INTEGER))
-  const plays = (group: AlbumEditions) =>
-    group.editions.reduce((sum, item) => sum + item.album.playCount, 0)
-  // Both date orders push an undated album to the end rather than pretending it is oldest.
-  return [...groups].sort((a, b) => {
-    if (sort === 'title') return textCompare(a.name, b.name)
-    if (sort === 'plays') return plays(b) - plays(a) || textCompare(a.name, b.name)
-    if (sort === 'oldest') return oldest(a) - oldest(b)
-    return newest(b) - newest(a) || textCompare(a.name, b.name)
-  })
-}
-
-function sortArtistSongs(songs: LibraryTrack[], sort: string) {
-  return [...songs].sort((a, b) => {
-    if (sort === 'title') return textCompare(a.title, b.title)
-    if (sort === 'plays') return b.playCount - a.playCount || textCompare(a.title, b.title)
-    if (sort === 'duration') return b.duration - a.duration || textCompare(a.title, b.title)
-    if (sort === 'year') return (b.year ?? -1) - (a.year ?? -1) || textCompare(a.title, b.title)
-    return textCompare(a.album, b.album) || (a.track ?? 0) - (b.track ?? 0)
-  })
-}
-
-async function collectionTracks(kind: Collection, id: string) {
-  if (kind === 'album')
-    return (await api(`library/albums/${encodeURIComponent(id)}`, libraryAlbumDetailSchema)).song
-  if (kind === 'playlist')
-    return (await api(`library/playlists/${encodeURIComponent(id)}`, libraryPlaylistDetailSchema))
-      .entry
-  return (await api(`library/artists/${encodeURIComponent(id)}/tracks`, libraryArtistTracksSchema))
-    .items
 }
 
 export function LibraryPage({
