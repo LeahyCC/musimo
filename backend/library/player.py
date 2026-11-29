@@ -6,10 +6,6 @@ artist name is a new id, and a favourite on the old name is left behind.
 """
 
 import asyncio
-import base64
-import binascii
-import hashlib
-import json
 import os
 import random
 import re
@@ -19,21 +15,17 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from http import HTTPStatus
 from pathlib import Path
 
 import httpx
 import mutagen
-from mutagen.flac import Picture
-from mutagen.id3 import ID3
-from mutagen.mp4 import MP4Cover
 
 from backend.core.listener import current as current_listener
 from backend.core.store import Store
-from backend.jobs.account_listen import remembered_tracks, track_number
+from backend.jobs.account_listen import remembered_tracks
 from backend.library.browse import (
-    ArtistSummary,
     CatalogSnapshot,
     artist_facets,
     artist_letters,
@@ -48,8 +40,75 @@ from backend.library.browse import (
     track_facets,
     track_text,
 )
+from backend.library.embedded_media import (
+    IMAGE_TYPES as IMAGE_TYPES,
+)
+from backend.library.embedded_media import (
+    is_cover_image as is_cover_image,
+)
+from backend.library.embedded_media import (
+    lyric_payload,
+    plain_lyrics,
+    synced_lyrics,
+)
+from backend.library.embedded_media import (
+    pick_picture as pick_picture,
+)
+from backend.library.embedded_media import (
+    pictures_in as pictures_in,
+)
+from backend.library.embedded_media import (
+    ranked_cover_names as ranked_cover_names,
+)
 from backend.library.lyrics import lyric_lines
-from backend.library.tags import CONTENT_TYPES, track_length
+from backend.library.songs import (
+    ArtSource,
+    CoverBytes,
+    album_identity,
+    album_recency,
+    cover_beside,
+    cover_etag,
+    cover_version,
+    linked_artist,
+    missing_track,
+    owner_of,
+    relative_path,
+    row_number,
+    song_row,
+    track_dict,
+    unique_names,
+)
+from backend.library.songs import (
+    FolderCover as FolderCover,
+)
+from backend.library.songs import (
+    LibraryView as LibraryView,
+)
+from backend.library.songs import (
+    PlayerError as PlayerError,
+)
+from backend.library.songs import (
+    PlaylistProtected as PlaylistProtected,
+)
+from backend.library.songs import (
+    ShuffleExpired as ShuffleExpired,
+)
+from backend.library.songs import (
+    SongMissing as SongMissing,
+)
+from backend.library.songs import (
+    StoredSong as StoredSong,
+)
+from backend.library.songs import (
+    frozen_id as frozen_id,
+)
+from backend.library.songs import (
+    playlist_number as playlist_number,
+)
+from backend.library.songs import (
+    song_list as song_list,
+)
+from backend.library.tags import CONTENT_TYPES
 from backend.version import VERSION
 
 MIN_FTS_TOKEN_CHARS = 3  # The trigram index cannot match anything shorter.
@@ -69,262 +128,6 @@ LIKED_PLAYLIST_KEY = "liked"
 LIKED_PLAYLIST_NAME = "Liked"
 PLAYING = "Playing from your music folders"
 UNMOUNTED = "No music folder is mounted"
-# Spaced separators only, so "AC/DC" stays one name.
-ARTIST_SPLIT = re.compile(r" / | feat\. | & ", re.IGNORECASE)
-DISC_FOLDER = re.compile(r"^(?:cd|disc)\s*\d+$", re.IGNORECASE)
-IMAGE_NAMES = ("cover", "folder", "front", "album")
-IMAGE_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-}
-FRONT_COVER = 3
-LYRIC_TUPLE_LEN = 2  # (text, start milliseconds)
-
-
-def is_cover_image(path: Path) -> bool:
-    """A cover the art route will serve: cover, folder, front, or album."""
-    if path.suffix.casefold() not in IMAGE_TYPES:
-        return False
-    stem = path.stem.casefold()
-    return any(stem == name or stem.startswith(name + ".") for name in IMAGE_NAMES)
-
-
-def ranked_cover_names(names: list[str]) -> list[str]:
-    """Cover filenames, preferred first. `cover.jpg` comes before `cover.1.jpg`."""
-    ranked: list[tuple[tuple[int, int, str], str]] = []
-    for name in names:
-        if not is_cover_image(Path(name)):
-            continue
-        stem = Path(name).stem.casefold()
-        for index, image_name in enumerate(IMAGE_NAMES):
-            if stem == image_name or stem.startswith(image_name + "."):
-                ranked.append(((index, 0 if stem == image_name else 1, stem), name))
-                break
-    ranked.sort(key=lambda item: item[0])
-    return [name for _rank, name in ranked]
-
-
-class PlayerError(RuntimeError):
-    """The player cannot complete the request. The route answers 503."""
-
-
-class SongMissing(Exception):
-    """No such song, album, artist or playlist. The route answers 404."""
-
-
-class ShuffleExpired(Exception):
-    """The server no longer has this shuffle's order. The queued window can still play."""
-
-
-class PlaylistProtected(RuntimeError):
-    pass
-
-
-@dataclass(frozen=True)
-class StoredSong:
-    song_id: str
-    path: str
-    root: str
-    size: int
-    mtime_ns: int
-    title: str
-    artist: str
-    album: str
-    duration: float
-    track: int
-    disc: int
-    year: int
-    genre: str
-    genres: tuple[str, ...]
-    album_artist: str
-    compilation: bool
-    track_gain: float | None
-    album_gain: float | None
-    track_peak: float | None
-    album_peak: float | None
-    suffix: str
-    content_type: str
-    bitrate: int
-    sample_rate: int
-    bit_depth: int | None
-    channels: int
-    has_art: bool
-    labels: tuple[str, ...]
-    play_count: int
-    last_played: str | None
-    added_at: str
-    codec: str
-    flac_id3: bool
-
-    @property
-    def playback_warning(self) -> str:
-        if self.codec == "alac":
-            return "ALAC may not play in this browser"
-        if self.suffix in {"wma", "aiff"}:
-            return f"{self.suffix.upper()} may not play in this browser"
-        if self.flac_id3:
-            return "FLAC with ID3 tags may not play in this browser"
-        return ""
-
-
-@dataclass(frozen=True)
-class ArtSource:
-    """Where a cover's bytes are, and the size and time that version the URL."""
-
-    path: Path
-    embedded: bool
-    size: int
-    mtime_ns: int
-
-
-@dataclass(frozen=True)
-class CoverBytes:
-    body: bytes
-    media_type: str
-    etag: str
-
-
-@dataclass(frozen=True)
-class FolderCover:
-    path: str
-    size: int
-    mtime_ns: int
-
-
-@dataclass
-class LibraryView:
-    revision: int
-    token: int
-    tracks: list[dict[str, object]]
-    albums: list[dict[str, object]]
-    artists: list[dict[str, object]]
-    summaries: dict[str, ArtistSummary]
-    facets: dict[str, object]
-    by_song: dict[str, dict[str, object]]
-    stored: dict[str, StoredSong]
-    album_songs: dict[str, list[StoredSong]]
-    artist_albums: dict[str, list[dict[str, object]]]
-    covers: dict[str, FolderCover]
-    # Filled on first use. The dicts inside are the track rows, so a play count still shows.
-    track_orders: dict[str, list[dict[str, object]]]
-    track_facets: dict[str, object] | None
-    album_orders: dict[str, list[dict[str, object]]] = field(default_factory=dict)
-    artist_orders: dict[str, list[dict[str, object]]] = field(default_factory=dict)
-
-
-def frozen_id(kind: str, *parts: str) -> str:
-    """`al-` or `ar-` plus 16 hex characters. The prefix is part of the frozen input."""
-    blob = b"\0".join(part.encode("utf-8") for part in (kind, *parts))
-    digest = hashlib.sha256(b"musimo-id-v1\0" + blob).hexdigest()[:16]
-    return f"{kind}-{digest}"
-
-
-def artist_pieces(name: str) -> list[str]:
-    return [part.strip() for part in ARTIST_SPLIT.split(name) if part.strip()]
-
-
-def album_artist_name(song: StoredSong) -> str:
-    """Compilation with no album artist is Various Artists. Otherwise the album artist,
-    then the track artist."""
-    if song.compilation and not song.album_artist.strip():
-        return "Various Artists"
-    if song.album_artist.strip():
-        return song.album_artist.strip()
-    if song.artist.strip():
-        return song.artist.strip()
-    return "Unknown artist"
-
-
-def linked_artist(track_artist: str, album_artist: str, names_with_albums: set[str]) -> str:
-    """The artist page a song should open.
-
-    The song's own artist, when that name has albums. Otherwise the first piece split
-    off on a spaced separator that has albums. Otherwise the album artist. "AC/DC" is
-    never split, because the separators all contain spaces.
-    """
-    own = track_artist.strip()
-    if own and own in names_with_albums:
-        return own
-    for part in artist_pieces(own):
-        if part != own and part in names_with_albums:
-            return part
-    return album_artist
-
-
-def json_strings(raw: object) -> tuple[str, ...]:
-    if not isinstance(raw, str) or not raw:
-        return ()
-    try:
-        parsed: object = json.loads(raw)
-    except ValueError:
-        return ()
-    if not isinstance(parsed, list):
-        return ()
-    return tuple(item.strip() for item in parsed if isinstance(item, str) and item.strip())
-
-
-def optional_float(value: object) -> float | None:
-    """Zero is a real ReplayGain value. Only a missing column is absent."""
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    return None
-
-
-def optional_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
-
-
-def cover_version(size: int, mtime_ns: int) -> str:
-    return hashlib.sha256(f"{size}:{mtime_ns}".encode()).hexdigest()[:8]
-
-
-def cover_etag(size: int, mtime_ns: int) -> str:
-    return f'"{hashlib.sha256(f"{size}:{mtime_ns}".encode()).hexdigest()[:16]}"'
-
-
-def cover_beside(covers: Mapping[str, FolderCover], folder: Path) -> FolderCover | None:
-    """The image in this folder, or in the parent of a disc folder (`CD1`, `Disc 2`)."""
-    found = covers.get(str(folder))
-    if found is not None or not DISC_FOLDER.fullmatch(folder.name):
-        return found
-    parent = folder.parent
-    if parent == folder:
-        return None
-    return covers.get(str(parent))
-
-
-def unique_names(names: list[str]) -> list[str]:
-    found: dict[str, str] = {}
-    for name in names:
-        text = name.strip()
-        if text:
-            found.setdefault(text.casefold(), text)
-    return list(found.values())
-
-
-def playlist_number(value: str) -> int | None:
-    if not value.startswith("pl-"):
-        return None
-    rest = value[3:]
-    if not rest.isdigit():
-        return None
-    return int(rest)
-
-
-def owner_of(cover_id: str) -> str:
-    """A cover id is the owner's id plus `_` and a version. The owner has no underscore."""
-    if "_" not in cover_id:
-        return cover_id
-    owner, _version = cover_id.rsplit("_", 1)
-    if owner.startswith(("tr-", "al-", "ar-")):
-        return owner
-    return cover_id
 
 
 def _fts_usable(text: str) -> bool:
@@ -333,236 +136,6 @@ def _fts_usable(text: str) -> bool:
     return bool(tokens) and all(
         len(token) >= MIN_FTS_TOKEN_CHARS and token.isalnum() for token in tokens
     )
-
-
-def song_row(row: sqlite3.Row) -> StoredSong:
-    depth = optional_int(row["bit_depth"])
-    played = row["last_played"]
-    return StoredSong(
-        song_id=str(row["song_id"]),
-        path=str(row["path"]),
-        root=str(row["root"]),
-        size=int(row["size"]),
-        mtime_ns=int(row["mtime_ns"]),
-        title=str(row["title"]),
-        artist=str(row["artist"]),
-        album=str(row["album"]),
-        # Rows scanned before lengths were clamped can still hold inf.
-        duration=track_length(row["duration"]),
-        track=int(row["track"]),
-        disc=int(row["disc"]),
-        year=int(row["year"]),
-        genre=str(row["genre"]),
-        genres=json_strings(row["genres"]),
-        album_artist=str(row["album_artist"]),
-        compilation=bool(row["compilation"]),
-        track_gain=optional_float(row["replaygain_track_gain"]),
-        album_gain=optional_float(row["replaygain_album_gain"]),
-        track_peak=optional_float(row["replaygain_track_peak"]),
-        album_peak=optional_float(row["replaygain_album_peak"]),
-        suffix=str(row["suffix"]),
-        content_type=str(row["content_type"]),
-        bitrate=int(row["bitrate"]),
-        sample_rate=int(row["sample_rate"]),
-        bit_depth=depth,
-        channels=int(row["channels"]),
-        has_art=bool(row["has_art"]),
-        labels=json_strings(row["record_labels"]),
-        play_count=int(row["play_count"]),
-        last_played=str(played) if isinstance(played, str) and played else None,
-        added_at=str(row["added_at"]),
-        codec=str(row["codec"]),
-        flac_id3=bool(row["flac_id3"]),
-    )
-
-
-def folder_identity(song: StoredSong) -> tuple[str, str]:
-    """Untagged albums group per folder. The id uses the path; the screen uses the name."""
-    parent = Path(song.path).parent
-    try:
-        relative = parent.relative_to(Path(song.root)).as_posix()
-    except ValueError:
-        relative = parent.as_posix()
-    return "folder:" + relative, parent.name or "Unknown album"
-
-
-def album_identity(song: StoredSong) -> tuple[str, str, str]:
-    """Album artist, the frozen identity, and the name to show.
-
-    A tagged album ignores its folder, so two copies of one album stay one album.
-    """
-    artist = album_artist_name(song)
-    titled = song.album.strip()
-    if titled:
-        return artist, titled, titled
-    identity, name = folder_identity(song)
-    return artist, identity, name
-
-
-def replay_fields(song: StoredSong) -> dict[str, float]:
-    found: dict[str, float] = {}
-    if song.track_gain is not None:
-        found["trackGain"] = song.track_gain
-    if song.album_gain is not None:
-        found["albumGain"] = song.album_gain
-    if song.track_peak is not None:
-        found["trackPeak"] = song.track_peak
-    if song.album_peak is not None:
-        found["albumPeak"] = song.album_peak
-    return found
-
-
-def track_dict(
-    song: StoredSong, album_name: str, album_id: str, artist_id: str, cover: str
-) -> dict[str, object]:
-    item: dict[str, object] = {
-        "id": song.song_id,
-        "title": song.title.strip() or "Unknown track",
-        "artist": song.artist.strip() or "Unknown artist",
-        "artistId": artist_id,
-        "album": album_name,
-        "albumId": album_id,
-        "duration": song.duration,
-        "created": song.added_at,
-        "playCount": song.play_count,
-        "codec": song.codec,
-        "playbackWarning": song.playback_warning,
-    }
-    if song.track:
-        item["track"] = song.track
-    if song.disc:
-        item["discNumber"] = song.disc
-    if song.year:
-        item["year"] = song.year
-    if song.genre:
-        item["genre"] = song.genre
-    if cover:
-        item["coverArt"] = cover
-    gain = replay_fields(song)
-    if gain:
-        item["replayGain"] = gain
-    return item
-
-
-def pictures_in(path: Path) -> list[tuple[int, str, bytes]]:
-    try:
-        audio = mutagen.File(path)
-    except (OSError, mutagen.MutagenError):
-        return []
-    if audio is None:
-        return []
-    found: list[tuple[int, str, bytes]] = []
-    tags = getattr(audio, "tags", None)
-    if tags is not None and hasattr(tags, "getall"):
-        for frame in tags.getall("APIC"):
-            data = getattr(frame, "data", b"")
-            if isinstance(data, bytes) and data:
-                mime = str(getattr(frame, "mime", "") or "image/jpeg")
-                kind = getattr(frame, "type", 0)
-                found.append((kind if isinstance(kind, int) else 0, mime, data))
-    pictures = getattr(audio, "pictures", None)
-    if isinstance(pictures, list):
-        for picture in pictures:
-            data = getattr(picture, "data", b"")
-            if isinstance(data, bytes) and data:
-                mime = str(getattr(picture, "mime", "") or "image/jpeg")
-                kind = getattr(picture, "type", 0)
-                found.append((kind if isinstance(kind, int) else 0, mime, data))
-    if tags is not None and hasattr(tags, "get"):
-        # Opus and Vorbis store FLAC picture blocks inside base64-encoded comments.
-        blocks = tags.get("metadata_block_picture", [])
-        if isinstance(blocks, list):
-            for block in blocks:
-                if not isinstance(block, str):
-                    continue
-                try:
-                    picture = Picture(base64.b64decode(block, validate=True))
-                except (ValueError, binascii.Error, mutagen.MutagenError):
-                    continue
-                if picture.data:
-                    found.append((picture.type, picture.mime, picture.data))
-        covers = tags.get("covr")
-        if isinstance(covers, list):
-            for cover in covers:
-                if isinstance(cover, bytes) and cover:
-                    imageformat = getattr(cover, "imageformat", None)
-                    mime = "image/png" if imageformat == MP4Cover.FORMAT_PNG else "image/jpeg"
-                    found.append((FRONT_COVER, mime, bytes(cover)))
-    return found
-
-
-def pick_picture(pictures: list[tuple[int, str, bytes]]) -> tuple[str, bytes] | None:
-    """Front cover (type 3) wins. Otherwise the first picture."""
-    for kind, mime, data in pictures:
-        if kind == FRONT_COVER and data:
-            return mime or "image/jpeg", data
-    for _kind, mime, data in pictures:
-        if data:
-            return mime or "image/jpeg", data
-    return None
-
-
-def plain_lyrics(audio: object) -> str:
-    tags = getattr(audio, "tags", None)
-    if isinstance(tags, ID3):
-        for frame in tags.getall("USLT"):
-            text = getattr(frame, "text", "")
-            if isinstance(text, str) and text.strip():
-                return text
-        return ""
-    if tags is not None and hasattr(tags, "get"):
-        lyr = tags.get("\xa9lyr")
-        if isinstance(lyr, list):
-            for item in lyr:
-                if isinstance(item, str) and item.strip():
-                    return item
-    getter = getattr(audio, "get", None)
-    if getter is None:
-        return ""
-    for key in ("lyrics", "unsyncedlyrics", "LYRICS", "UNSYNCEDLYRICS"):
-        try:
-            values = getter(key)
-        except (KeyError, TypeError):
-            continue
-        if isinstance(values, list):
-            for item in values:
-                if str(item).strip():
-                    return str(item)
-        elif isinstance(values, str) and values.strip():
-            return values
-    return ""
-
-
-def synced_lyrics(audio: object) -> list[dict[str, object]]:
-    tags = getattr(audio, "tags", None)
-    if not isinstance(tags, ID3):
-        return []
-    for frame in tags.getall("SYLT"):
-        text = getattr(frame, "text", None)
-        if not isinstance(text, list):
-            continue
-        lines: list[dict[str, object]] = []
-        for item in text:
-            if (
-                isinstance(item, tuple)
-                and len(item) >= LYRIC_TUPLE_LEN
-                and isinstance(item[1], int)
-            ):
-                lines.append({"start": item[1], "value": str(item[0]).strip()})
-        if lines:
-            return lines
-    return []
-
-
-def lyric_payload(
-    artist: str, title: str, lines: list[dict[str, object]], synced: bool
-) -> dict[str, object]:
-    return {
-        "displayArtist": artist,
-        "displayTitle": title,
-        "synced": synced,
-        "line": lines,
-    }
 
 
 class Player:
@@ -1804,58 +1377,3 @@ class Player:
             return None
         mime = IMAGE_TYPES.get(safe.suffix.casefold(), "application/octet-stream")
         return CoverBytes(body, mime, cover_etag(stat.st_size, stat.st_mtime_ns))
-
-
-def row_number(row: Mapping[str, object]) -> int | None:
-    value = row.get("id")
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    return None
-
-
-def song_list(detail: Mapping[str, object] | None) -> list[str]:
-    if detail is None:
-        return []
-    raw = detail.get("song_ids")
-    if not isinstance(raw, list):
-        return []
-    return [str(item) for item in raw]
-
-
-def album_recency(row: dict[str, object]) -> tuple[int, str]:
-    year = row.get("year")
-    created = row.get("created")
-    return (
-        year if isinstance(year, int) and not isinstance(year, bool) else 0,
-        created if isinstance(created, str) else "",
-    )
-
-
-def missing_track(song_id: str) -> dict[str, object]:
-    """Keeps a playlist index stable when a saved id is not in the library.
-
-    A dz- id is still an account song. Playing it through the library stream would
-    look up a file that was never saved.
-    """
-    item: dict[str, object] = {
-        "id": song_id,
-        "title": "Unknown track",
-        "artist": "Unknown artist",
-        "album": "",
-        "duration": 0,
-        "playCount": 0,
-    }
-    number = track_number(song_id)
-    if number is not None:
-        item["origin"] = "deezer"
-        item["deezerId"] = number
-    return item
-
-
-def relative_path(song: StoredSong) -> str:
-    path = Path(song.path)
-    root = Path(song.root)
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.name
