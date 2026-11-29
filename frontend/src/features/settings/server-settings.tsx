@@ -26,6 +26,7 @@ import type { SettingKey, Settings } from '../../api'
 import { PageTitle } from '../../components/page-title'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
+import { SECOND_MS } from '../../lib/time'
 import { Button, ErrorBanner, Field, FieldSelect, Switch, Tag } from '../../ui'
 import { systemIsReady } from '../diagnostics/readiness'
 import { RecentActivity } from '../diagnostics/recent-activity'
@@ -360,7 +361,7 @@ export function SettingsPage() {
   // nothing while still taking room at the foot of the page.
   useEffect(() => {
     if (!saved) return
-    const timer = setTimeout(() => setSaved(false), 6000)
+    const timer = setTimeout(() => setSaved(false), 6 * SECOND_MS)
     return () => clearTimeout(timer)
   }, [saved])
 

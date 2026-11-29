@@ -9,6 +9,7 @@ import {
   libraryTracksSchema,
   playerCapabilitiesSchema,
 } from '../../api'
+import { SECOND_MS } from '../../lib/time'
 
 export const FRESH_COUNT = 8
 
@@ -27,7 +28,8 @@ export function useDiagnostics() {
     queryKey: ['diagnostics'],
     queryFn: ({ signal }) => api('diagnostics', diagnosticsSchema, { signal }),
     // A scan changes the counts while the first-run page is open.
-    refetchInterval: (query) => (query.state.data?.library.status === 'scanning' ? 2000 : false),
+    refetchInterval: (query) =>
+      query.state.data?.library.status === 'scanning' ? 2 * SECOND_MS : false,
   })
 }
 

@@ -31,6 +31,7 @@ import { useNowPlayingPopout } from '../features/now-playing/now-playing-popout'
 import { artUrl, usePlayer } from '../features/player/player'
 import { cx } from '../lib/cx'
 import { getLayout, setLayout, useLayout } from '../lib/layout'
+import { SECOND_MS } from '../lib/time'
 import { Kbd, useToast } from '../ui'
 
 type Command = {
@@ -100,7 +101,7 @@ export function CommandPalette() {
         { signal },
       ),
     enabled: Boolean(lookup),
-    staleTime: 30_000,
+    staleTime: 30 * SECOND_MS,
   })
 
   const rescan = useMutation({

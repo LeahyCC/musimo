@@ -25,6 +25,7 @@ import {
 
 import { cx } from '../../lib/cx'
 import type { Layout } from '../../lib/layout'
+import { SECOND_MS } from '../../lib/time'
 import { useCoarsePointer } from '../../lib/use-coarse'
 import { IconButton, Select } from '../../ui'
 import type { IconButtonProps } from '../../ui'
@@ -68,9 +69,9 @@ type OverlayProps = {
   artLabel: string
 }
 
-const IDLE_MS = 2500
+const IDLE_MS = 2.5 * SECOND_MS
 /** A finger has no pointer to rest on a control, so a tap gets longer to find the next one. */
-const TOUCH_IDLE_MS = 4000
+const TOUCH_IDLE_MS = 4 * SECOND_MS
 
 /* The overlay's controls sit on artwork or the visualizer, not on the page, so they take the
    on-media color. `compact` is the 32 by 36 box they had, and still 44px on a touch screen. */

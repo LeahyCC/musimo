@@ -15,6 +15,7 @@ import type { MusicResult } from '../../api'
 import { InfiniteScroll } from '../../components/infinite-scroll'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
+import { DAY_MS, MINUTE_MS } from '../../lib/time'
 import {
   Button,
   EmptyPanel,
@@ -72,7 +73,7 @@ const searchResultsQuery = (q: string | undefined, kind: ResultKind) =>
       ),
     getNextPageParam: (page) => page.next_index ?? undefined,
     placeholderData: keepPreviousData,
-    staleTime: 60_000,
+    staleTime: MINUTE_MS,
     retry: false,
   })
 
@@ -104,7 +105,7 @@ function ResultsSection({
           state.until !== undefined ||
           state.sort === 'year',
         ),
-      staleTime: 60_000,
+      staleTime: MINUTE_MS,
       retry: false,
     })),
   })
@@ -124,7 +125,7 @@ function ResultsSection({
         )
       return result
     },
-    staleTime: 86_400_000,
+    staleTime: DAY_MS,
     retry: false,
   })
   // Track filter state separately from search query for deliberate scroll reset

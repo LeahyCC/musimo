@@ -21,6 +21,7 @@ import type { DownloadJob, MusicResult } from '../../api'
 import { RowMenu } from '../../components/row-menu'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
+import { MINUTE_MS } from '../../lib/time'
 import { Ownership, textLinkClassName } from '../../ui'
 import { AlbumDownloadButton } from '../downloads/album-download'
 import { DownloadButton } from '../downloads/download-button'
@@ -280,7 +281,7 @@ function MusicCard({ item }: { item: MusicResult }) {
     queryKey: ['album', item.id],
     queryFn: ({ signal }) => api(`albums/${item.id}?background=true`, albumSchema, { signal }),
     enabled: item.kind === 'album',
-    staleTime: 60_000,
+    staleTime: MINUTE_MS,
     retry: false,
   })
   const display = item.kind === 'album' ? (detail.data?.album ?? item) : item
@@ -535,7 +536,7 @@ function AlbumRow({ item }: { item: MusicResult }) {
   const detail = useQuery({
     queryKey: ['album', item.id],
     queryFn: ({ signal }) => api(`albums/${item.id}?background=true`, albumSchema, { signal }),
-    staleTime: 60_000,
+    staleTime: MINUTE_MS,
     retry: false,
   })
   const display = detail.data?.album ?? item
