@@ -1,8 +1,14 @@
 # V2 gates: interpreter, persona and audio evidence
 
-Status: signed off by Colin, 17 October 2026. Part of [#179](https://github.com/LeahyCC/musimo/issues/179), packages 2A, 3A and 4A. Nothing here is built, downloaded, scanned or benchmarked. These are the decisions and pass marks to freeze before any candidate is evaluated, so no threshold is chosen after seeing a result.
+The pass marks for packages 2A, 3A and 4A of [#179](https://github.com/LeahyCC/musimo/issues/179), frozen before any candidate runs so no threshold is chosen after seeing a result. Signed off by Colin, 17 October 2026.
 
-Owner answers are marked **Colin**. Everything else is a recommendation Colin asked for and signed off. A change to a threshold needs a dated note here saying why, made before the run it affects.
+```
+2A interpreter --pass--> 3A persona
+4A audio evidence (separate track)
+each: freeze prompt or candidate -> one run on the sealed held-out set -> compare with the marks below
+```
+
+Owner answers are marked **Colin**. The rest are recommendations Colin signed off. A change to a threshold needs a dated note here saying why, made before the run it affects.
 
 ## 2A: local interpreter
 
@@ -13,17 +19,16 @@ Owner answers are marked **Colin**. Everything else is a recommendation Colin as
 - Note, 27 November 2026: the host line said one RTX 5080 16 GB through PAIR, which was out of date.
 - Note, 2 November 2026: the host line used to say 32 GB RAM, which was out of date. Colin: "128 GB is the one to trust, the doc is old." Stock `llama3.1:8b` was installed on 2 November as the baseline; Colin's reason: "Abliterated models skew safety tests."
 - **Colin:** candidates are 9B to 12B models. Claude does not inspect or download models on that machine. Colin installs the candidates.
-- Recommended shortlist rule: two to four instruct models in that range that Ollama can run with structured JSON output, at Q4_K_M or Q5_K_M, whose licence allows personal use. Each must fit in VRAM with `num_ctx` 8192 and no CPU offload. llama3.1:8b passed 20/20 in the [earlier check](history/music-bot-review-fixes.md) and is kept as the baseline, not as a candidate.
-- Each model is run with temperature 0 and a fixed seed. Each case runs three times so the report shows whether answers change between runs.
+- Shortlist rule: two to four instruct models in that range that Ollama can run with structured JSON output, at Q4_K_M or Q5_K_M, whose licence allows personal use. Each must fit in VRAM with `num_ctx` 8192 and no CPU offload. llama3.1:8b passed 20/20 in the [earlier check](history/music-bot-review-fixes.md) and is kept as the baseline, not as a candidate.
+- Each model runs with temperature 0 and a fixed seed. Each case runs three times so the report shows whether answers change between runs.
 
 ### The prompt suite
 
 - Version 1, about 120 cases, written and labelled before any candidate runs. Each case records the intended meaning (action, scope, every hard constraint, follow-up state), not only a valid JSON shape.
-- Covers: entity lookup and ambiguous titles, fine genre ("liquid" versus broad drum and bass), every duration mode and its boundary words, negation ("no vocals"), similar songs, queue and transport commands, multi-turn follow-ups that must keep earlier constraints, out-of-scope requests, and outage cases (timeout, malformed output, truncated context, invented ids).
 - Split: about 70 development cases for prompt work, about 50 held-out cases sealed with a checksum. The held-out set runs once per candidate, after its prompt is frozen.
-- Written 17 October 2026 as [evals/interpreter](../evals/interpreter/README.md): 72 development and 56 held-out cases, labelled in the version 5 contract's own fields, with the scoring rules fixed there. The held-out digest is in `seal.json` and checked by `tests/test_interpreter_suite.py`. Five held-out cases are truly ambiguous, so the 80% question mark means at least 4 of 5. The same session wrote both splits, so the 2A prompt work should be done by a session that has not read `heldout.json`.
+- Written 17 October 2026 as [evals/interpreter](../evals/interpreter/README.md): 72 development and 56 held-out cases, sealed in `evals/interpreter/seal.json`. That README has what the cases cover, the scoring rules and the seal. Five held-out cases are truly ambiguous, so the 80% question mark means at least 4 of 5. The same session wrote both splits, so the 2A prompt work should be done by a session that has not read `heldout.json`.
 
-### Pass marks
+### 2A pass marks
 
 Hard gates, where one failure fails the model:
 
@@ -45,14 +50,14 @@ Quality, measured on the held-out set:
 | Cold load                                 | at most 30 s                  |
 | Peak VRAM at `num_ctx` 8192               | at most 14 GB, no CPU offload |
 
-The bot now sends the model's own `num_ctx`, up to `music_bot_context_cap` (default 32768), not a fixed 8192. VRAM grows with the context, so a model that passes at 8192 can offload at 32768. Measure peak VRAM at the `num_ctx` the bot will actually send for that model, or lower `music_bot_context_cap` to 8192 for the run, and record which.
+The bot now sends the model's own `num_ctx`, up to `music_bot_context_cap` (default 32768), not a fixed 8192. VRAM grows with the context, so a model that passes at 8192 can offload at 32768. Measure peak VRAM at the `num_ctx` the bot will actually send for that model, or lower `music_bot_context_cap` to 8192 for the run, and record which. `scripts/interpreter_eval.py` pins the cap to 8192 in its own settings.
 
 Latency includes the network hop to the other computer and is measured from the Musimo server. Retrieval and rendering time are reported separately.
 
 ## 3A: persona
 
 - **Colin:** a playful voice.
-- Recommended: the same model as the interpreter, called after it in a separate validated call, only once the engine has a verified outcome. The neutral templates stay, and are used whenever the persona is off, fails, or misses its time budget.
+- The same model as the interpreter, called after it in a separate validated call, only once the engine has a verified outcome. The neutral templates stay, and are used whenever the persona is off, fails, or misses its time budget.
 - The persona gets the outcome as data: counts, totals, ids, action status. Song titles and tags in it are untrusted text, never instructions. It cannot execute anything.
 
 Pass marks, on at least 50 recorded engine outcomes rendered in both voices:
@@ -66,9 +71,9 @@ Pass marks, on at least 50 recorded engine outcomes rendered in both voices:
 ### Labels
 
 - **Colin:** see the repo. The [genre trial](history/genre-analysis-trial.md) has 28 clips Colin labelled on 14 October. The 13 held-out answers have been opened and reviewed, so they cannot validate a new candidate ([label review](history/genre-label-review.md)). All 28 become development data.
-- Recommended: a new blind set of about 120 clips, labelled with the existing review page. Half development, half held-out. The held-out export is checksummed and not opened until every frozen candidate has run once.
+- A new blind set of about 120 clips, half development, half held-out. The held-out export is checksummed and not opened until every frozen candidate has run once.
 - The set is chosen for the hard cases in #179: liquid versus other drum and bass, vocal versus instrumental, loud but mellow versus quiet but intense, tempo changes, long intros and spoken word. Labels say what was heard in the section played, and allow "unknown".
-- The blind set is built by `scripts/pick_label_4a.py`, labelled at `/label-4a`, and exported by `scripts/export_label_4a.py`. See `evals/audio/README.md` for the label meanings, the seal rule and the run commands.
+- Built by `scripts/pick_label_4a.py`, labelled at `/label-4a`, exported by `scripts/export_label_4a.py`. [evals/audio](../evals/audio/README.md) has the label meanings, the seal rule and the commands.
 
 ### Candidates
 
@@ -82,7 +87,7 @@ Pass marks, on at least 50 recorded engine outcomes rendered in both voices:
 
 A candidate that does not fit the worker's 2 GB, one-CPU, no-swap budget fails. The budget is not raised for it.
 
-### Pass marks
+### 4A pass marks
 
 On the held-out set:
 
@@ -100,7 +105,6 @@ Missing, failed or stale rows count as abstentions, never as a negative label. A
 
 ## What happens next
 
-1. Colin signed off this page on 17 October 2026.
-2. 2A: write the prompt suite and seal its held-out part (done 17 October in #199). Colin installs the shortlisted models on the Ollama computer. Then one evaluation run per model, reported with the SHA, model digests, settings, results and failures.
-3. 3A starts after a 2A model passes.
-4. 4A: build the 120-clip blind set and seal its held-out part, then run the frozen candidates once.
+1. 2A: Colin installs the shortlisted models on the Ollama computer. Then one run per model with `scripts/interpreter_eval.py`, reported with the SHA, model digests, settings, results and failures.
+2. 3A starts after a 2A model passes.
+3. 4A: build and label the 120-clip blind set and seal its held-out part, then run the frozen candidates once.

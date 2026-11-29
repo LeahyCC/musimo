@@ -10,13 +10,29 @@ Major components include React, TanStack Query/Router/Virtual, Vite, TypeScript,
 
 ## Audio worker image
 
-The optional analysis worker (`worker/`, Compose profile `analysis`) is a separate image with its own lock, `worker/uv.lock` and `worker/requirements.lock`. It installs librosa (ISC) for the `tempo-energy-v1` recipe, and with it librosa's dependencies as pinned there, among them NumPy, SciPy, scikit-learn, joblib and soundfile (BSD-3-Clause), numba and llvmlite (BSD-2-Clause), audioread (MIT) and python-soxr (LGPL-2.1-or-later, used as a shared library). It also installs Debian's FFmpeg package, to which the FFmpeg licence note under Software inventory applies. No model weights are downloaded or shipped. AudioMuse-AI (AGPL-3.0) is the source of the behaviour described in [song characteristics](docs/audio-profile-spec.md); none of its code, exports or weights is included.
+The optional analysis worker (`worker/`) is separate from the web image, with its own lock, `worker/uv.lock` and `worker/requirements.lock`. The Compose profiles `analysis` and `analysis-gpu` both build `worker/beat.Dockerfile` for the `tempo-beat-v1` recipe: Beat This! and torch (see Song analysis licences below), with the `final0` checkpoint downloaded at image build, not committed. `worker/Dockerfile` installs librosa (ISC) for the `tempo-energy-v1` recipe, and with it librosa's dependencies as pinned there, among them NumPy, SciPy, scikit-learn, joblib and soundfile (BSD-3-Clause), numba and llvmlite (BSD-2-Clause), audioread (MIT) and python-soxr (LGPL-2.1-or-later, used as a shared library). It also installs Debian's FFmpeg package, to which the FFmpeg licence note under Software inventory applies. That image downloads no model weights. AudioMuse-AI (AGPL-3.0) is the source of the behaviour described in [song characteristics](docs/audio-profile-spec.md); none of its code, exports or weights is included.
 
 Keep upstream copyright and licence files when redistributing packages. Python distributions contain their metadata/licence files; npm packages contain their own licence metadata; Debian packages generally place copyright information under `/usr/share/doc/<package>/copyright`. Inspect the exact build you ship, including transitive dependencies and executables.
 
 FFmpeg's applicable licence depends on its build configuration. The project's [licensing page](https://ffmpeg.org/legal.html) explains the LGPL/GPL distinction. Do not label a bundled FFmpeg build MIT or assume every build has identical obligations. Publishing an image or binary can require corresponding source and notices beyond linking to upstream projects.
 
 Before publishing binary/container releases, complete the dependency and source-distribution steps in [Releasing](docs/releasing.md). A source repository and a redistributed container are different distribution artifacts.
+
+## Song analysis licences
+
+What each piece of [song characteristics](docs/audio-profile-spec.md) is licensed under, and whether Musimo uses it.
+
+| Piece                                                                     | Terms                                                     | Use here                                                                                           |
+| ------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| AudioMuse-AI, its ONNX exports, and its distilled CLAP (DCLAP) repository | AGPL-3.0                                                  | Behaviour only. The DCLAP student weights and training code stay out.                              |
+| Essentia, and the MTG Essentia models AudioMuse replaced in v0.9.0        | Essentia is AGPL. Those models are CC BY-NC-SA 4.0.       | Out.                                                                                               |
+| Original MusiCNN, as described in the AudioMuse v0.9.0 release note       | The note calls the model ISC.                             | Not a Musimo dependency. Any later use has to confirm the weight file's own licence before a scan. |
+| `laion/clap-htsat-unfused` at `8fa0f1c`                                   | Apache-2.0                                                | Candidate for the embedding listen. Not selected.                                                  |
+| librosa, for `tempo-energy-v1`                                            | ISC                                                       | The first scalar recipe.                                                                           |
+| Beat This! 1.1.0 code and the `final0` checkpoint                         | MIT (the README warns some training audio is copyrighted) | `tempo-beat-v1`. The checkpoint is downloaded at image build, not committed.                       |
+| torch, torchaudio, einops, rotary-embedding-torch                         | BSD, BSD, MIT, MIT                                        | `tempo-beat-v1` worker images.                                                                     |
+| soxr (Beat This! resampler)                                               | LGPL-2.1-or-later                                         | `tempo-beat-v1` worker images, as an unmodified shared library.                                    |
+| NVIDIA CUDA libraries in the torch cu128 wheels                           | NVIDIA's redistributable licence                          | The GPU worker image only. Built by the operator, not published.                                   |
 
 ## Fonts
 
