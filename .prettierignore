@@ -18,8 +18,6 @@ htmlcov
 coverage.xml
 # Eval run reports, git ignored. Leave them as the scripts wrote them.
 evals/*/reports
-# Working notes for in-progress branches. Formatting them is optional.
-todo
 # Claude Design prototypes, kept as exported.
 docs/design
 # The site's design tokens, copied unchanged from the design handoff.

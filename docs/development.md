@@ -15,7 +15,7 @@ git push    ->  scripts/check.sh full
 ## Tools
 
 - Python 3.14. `.python-version` says 3.14, so uv picks it. `pyproject.toml` allows 3.12 and up.
-- CI tests Python 3.12 and 3.14. The Docker image runs Python 3.15, which CI does not test.
+- CI tests Python 3.12, 3.14 and 3.15. The Docker image runs Python 3.15.
 - Node 26 and uv.
 - Native Windows: follow [the Windows setup guide](windows.md) first.
 
