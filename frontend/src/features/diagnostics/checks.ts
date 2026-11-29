@@ -1,11 +1,68 @@
 import type { z } from 'zod'
 
 import type { diagnosticsSchema } from '../../api'
+import { SECOND_MS } from '../../lib/time'
 import { lastDownloadMark, lastDownloadSummary, rootIsReady, scanIsReady } from './readiness'
 import { sourceProblems } from './source-status'
 
 type Diagnostics = z.infer<typeof diagnosticsSchema>
 type Disk = Diagnostics['disks'][number]
+type Library = Diagnostics['library']
+
+const MARK_TONE: Record<ReturnType<typeof lastDownloadMark>['tone'], Tone> = {
+  'ready': 'good',
+  'not-ready': 'danger',
+  'not-tested': 'idle',
+}
+
+function scanDetail(library: Library): string {
+  if (library.status === 'idle') return `${library.total_files} files indexed`
+  if (library.status === 'scanning') return `Scanning (${library.indexed} files)`
+  return library.detail
+}
+
+/** A player that is not configured is simply absent, so it reads as idle rather than a fault. */
+function playerTone(available: boolean, configured: boolean): Tone {
+  if (available) return 'good'
+  return configured ? 'danger' : 'idle'
+}
+
+function playerState(available: boolean, configured: boolean): string {
+  if (available) return 'Ready'
+  return configured ? 'Not ready' : 'Not configured'
+}
+
+function catalogTone(catalog: Diagnostics['sources'][number] | undefined): Tone {
+  if (!catalog) return 'idle'
+  return catalog.status === 'healthy' ? 'good' : 'danger'
+}
+
+function playerDetail(player: Diagnostics['player']): string {
+  if (!player) return 'Not reported'
+  if (player.available) return 'ready'
+  return player.configured ? 'not ready' : 'not configured'
+}
+
+function catalogDetail(catalog: Diagnostics['sources'][number] | undefined): string {
+  if (!catalog) return 'Not reported'
+  if (catalog.status !== 'healthy') return catalog.detail || catalog.status
+  return catalog.latency_ms === null ? 'Deezer' : `Deezer · ${catalog.latency_ms} ms`
+}
+
+function sourcesTone(listedCount: number, troubleCount: number): Tone {
+  if (listedCount === 0) return 'idle'
+  return troubleCount === 0 ? 'good' : 'warn'
+}
+
+function workerDetail(queuePaused: boolean, pausedSources: number): string {
+  if (queuePaused) return 'queue paused'
+  return pausedSources > 0 ? `${pausedSources} source paused` : 'queue running'
+}
+
+function libraryDetail(rootsReady: boolean, scanReady: boolean, library: Library): string {
+  if (!rootsReady) return 'folder not ready'
+  return scanReady ? `${library.total_files.toLocaleString()} files` : library.detail
+}
 
 /* What the Diagnostics page draws, worked out once. Both layouts show the same checks and the same
    five pipeline steps; they only lay them out differently. The yes-or-no answer for the whole
@@ -90,12 +147,7 @@ export function buildChecks(
     name: 'Library scan',
     state: scanReady ? 'Ready' : 'Not ready',
     tone: toneOf(scanReady),
-    detail:
-      data.library.status === 'idle'
-        ? `${data.library.total_files} files indexed`
-        : data.library.status === 'scanning'
-          ? `Scanning (${data.library.indexed} files)`
-          : data.library.detail,
+    detail: scanDetail(data.library),
   })
 
   if (data.player) {
@@ -103,8 +155,8 @@ export function buildChecks(
     checks.push({
       id: 'player',
       name: 'Player',
-      state: available ? 'Ready' : configured ? 'Not ready' : 'Not configured',
-      tone: available ? 'good' : configured ? 'danger' : 'idle',
+      state: playerState(available, configured),
+      tone: playerTone(available, configured),
       detail: available ? data.player.version : data.player.detail,
     })
   }
@@ -141,8 +193,8 @@ export function buildChecks(
       id: 'last-download',
       name: 'Last download',
       state: mark.word,
-      tone: mark.tone === 'ready' ? 'good' : mark.tone === 'not-ready' ? 'danger' : 'idle',
-      detail: `${lastDownloadSummary(last.stage, last.error_code)} · ${new Date(last.created_at * 1000).toLocaleString()}`,
+      tone: MARK_TONE[mark.tone],
+      detail: `${lastDownloadSummary(last.stage, last.error_code)} · ${new Date(last.created_at * SECOND_MS).toLocaleString()}`,
     })
   } else {
     checks.push({
@@ -189,57 +241,32 @@ export function buildPipeline(
     {
       id: 'catalog',
       name: 'Catalog',
-      tone: !catalog ? 'idle' : catalog.status === 'healthy' ? 'good' : 'danger',
-      detail: !catalog
-        ? 'Not reported'
-        : catalog.status !== 'healthy'
-          ? catalog.detail || catalog.status
-          : catalog.latency_ms === null
-            ? 'Deezer'
-            : `Deezer · ${catalog.latency_ms} ms`,
+      tone: catalogTone(catalog),
+      detail: catalogDetail(catalog),
     },
     {
       id: 'sources',
       name: 'Sources',
-      tone: listed.length === 0 ? 'idle' : trouble.size === 0 ? 'good' : 'warn',
+      tone: sourcesTone(listed.length, trouble.size),
       detail: listed.length === 0 ? 'None reported' : `${working} of ${listed.length} ready`,
     },
     {
       id: 'worker',
       name: 'Worker',
       tone: queuePaused ? 'warn' : 'good',
-      detail: data.queue.paused
-        ? 'queue paused'
-        : paused.length > 0
-          ? `${paused.length} source paused`
-          : 'queue running',
+      detail: workerDetail(data.queue.paused, paused.length),
     },
     {
       id: 'library',
       name: 'Library',
       tone: toneOf(rootsReady && scanReady),
-      detail: !rootsReady
-        ? 'folder not ready'
-        : !scanReady
-          ? data.library.detail
-          : `${data.library.total_files.toLocaleString()} files`,
+      detail: libraryDetail(rootsReady, scanReady, data.library),
     },
     {
       id: 'player',
       name: 'Player',
-      tone:
-        !data.player || !data.player.configured
-          ? 'idle'
-          : data.player.available
-            ? 'good'
-            : 'danger',
-      detail: !data.player
-        ? 'Not reported'
-        : data.player.available
-          ? 'ready'
-          : data.player.configured
-            ? 'not ready'
-            : 'not configured',
+      tone: data.player ? playerTone(data.player.available, data.player.configured) : 'idle',
+      detail: playerDetail(data.player),
     },
   ]
 }

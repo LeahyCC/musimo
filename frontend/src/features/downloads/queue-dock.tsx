@@ -10,6 +10,9 @@ import { JobList } from './job-list'
 import { activeJob, useJobs } from './jobs'
 import { QueueControls } from './queue-controls'
 
+// Gap between the pill and the toasts stacked above it.
+const PILL_GAP_PX = 8
+
 export function QueueDock() {
   const dialog = useRef<HTMLDialogElement>(null)
   const pill = useRef<HTMLButtonElement>(null)
@@ -26,7 +29,7 @@ export function QueueDock() {
     const root = document.documentElement
     const publish = () => {
       const height = button.offsetHeight
-      root.style.setProperty('--dock-height', height ? `${height + 8}px` : '0px')
+      root.style.setProperty('--dock-height', height ? `${height + PILL_GAP_PX}px` : '0px')
     }
     publish()
     const observer = new ResizeObserver(publish)

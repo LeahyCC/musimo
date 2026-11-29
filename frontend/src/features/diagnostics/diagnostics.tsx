@@ -89,6 +89,14 @@ const pipelineIcons: Record<PipelineStep['id'], LucideIcon> = {
   player: Play,
 }
 
+function bannerText(ready: boolean, checks: ReadinessCheck[]): string {
+  if (!ready) return `Some components need attention. ${checkSummary(checks)}.`
+  if (checks.every((check) => check.tone === 'good')) {
+    return `All systems ready. ${checkSummary(checks)}.`
+  }
+  return `Ready to download. ${checkSummary(checks)}; the rest are notes, not faults.`
+}
+
 function writeTestFeedback(success: boolean) {
   return cx(
     'rounded-md border p-[12px] text-tiny',
@@ -272,11 +280,7 @@ export function DiagnosticsPage() {
     <div>
       <h2 className="text-strong">Ready to download?</h2>
       <p className={cx('mt-[3px] text-small', ready ? 'text-good' : 'text-danger')}>
-        {!ready
-          ? `Some components need attention. ${checkSummary(checks)}.`
-          : checks.every((check) => check.tone === 'good')
-            ? `All systems ready. ${checkSummary(checks)}.`
-            : `Ready to download. ${checkSummary(checks)}; the rest are notes, not faults.`}
+        {bannerText(ready, checks)}
       </p>
     </div>
   )

@@ -82,25 +82,48 @@ function queueLine(jobs: DownloadTabs['lists']['queue']) {
   return `${moving.length} downloading · ${waiting} queued`
 }
 
+function tileBackground(pressed: boolean, alarm: boolean) {
+  if (alarm) return 'bg-danger-bg'
+  return pressed ? 'bg-active' : 'bg-raised'
+}
+
+function tileBorder(pressed: boolean, alarm: boolean) {
+  if (pressed) return alarm ? 'border-danger' : 'border-accent'
+  return alarm ? 'border-danger-line' : 'border-transparent'
+}
+
+function tileLabelColor(tab: Tab, alarm: boolean) {
+  if (tab === 'queue') return 'text-accent'
+  return alarm ? 'text-danger' : 'text-muted'
+}
+
 function TabContent({ tab, data }: { tab: Tab; data: DownloadTabs }) {
   const layout = useLayout()
   if (tab === 'history') return <History />
   const jobs = data.lists[tab]
-  const body =
-    tab === 'unmatched' ? (
-      <NoMatchPanel jobs={jobs} count={data.counts.unmatched} reasons={data.reasons.unmatched} />
-    ) : tab === 'errors' ? (
-      <ErrorsPanel jobs={jobs} count={data.counts.errors} reasons={data.reasons.errors} />
-    ) : !jobs.length ? null : tab === 'done' ? (
-      <DonePanel jobs={jobs} />
-    ) : layout === 'room' ? (
-      <BatchQueue jobs={data.all} />
-    ) : (
+
+  function pickBody() {
+    if (tab === 'unmatched') {
+      return (
+        <NoMatchPanel jobs={jobs} count={data.counts.unmatched} reasons={data.reasons.unmatched} />
+      )
+    }
+
+    if (tab === 'errors') {
+      return <ErrorsPanel jobs={jobs} count={data.counts.errors} reasons={data.reasons.errors} />
+    }
+    if (!jobs.length) return null
+    if (tab === 'done') return <DonePanel jobs={jobs} />
+    if (layout === 'room') return <BatchQueue jobs={data.all} />
+    return (
       <>
         <BatchSummaries jobs={data.all} />
         <JobList jobs={jobs} />
       </>
     )
+  }
+
+  const body = pickBody()
   return (
     <>
       {body}
@@ -191,20 +214,14 @@ function RoomHeader({
               onClick={() => setTab(tile.tab)}
               className={cx(
                 'rounded-[16px] border px-[16px] py-[14px] text-left text-text',
-                alarm ? 'bg-danger-bg' : pressed ? 'bg-active' : 'bg-raised',
-                pressed
-                  ? alarm
-                    ? 'border-danger'
-                    : 'border-accent'
-                  : alarm
-                    ? 'border-danger-line'
-                    : 'border-transparent',
+                tileBackground(pressed, alarm),
+                tileBorder(pressed, alarm),
               )}
             >
               <span
                 className={cx(
                   'block font-mono text-[10.5px] tracking-[0.6px] uppercase',
-                  tile.tab === 'queue' ? 'text-accent' : alarm ? 'text-danger' : 'text-muted',
+                  tileLabelColor(tile.tab, alarm),
                 )}
               >
                 {tile.label}

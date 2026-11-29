@@ -15,19 +15,26 @@ import { api, jobSchema, podcastDetailSchema, podcastsSchema } from '../../api'
 import type { DownloadJob, Episode, Podcast } from '../../api'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
-import { MINUTE_MS } from '../../lib/time'
+import { MINUTE_MS, SECOND_MS } from '../../lib/time'
 import { Button, ErrorBanner, Field, IconButton, Ownership } from '../../ui'
 import { DownloadTarget } from '../downloads/download-target'
 import { activeJob, failureMessage, updateJob, useJobs } from '../downloads/jobs'
 import { CatalogHero, HeroDestination } from '../search/catalog-hero'
 import { BackToSearch } from '../search/results'
 
+const SECONDS_PER_MINUTE = MINUTE_MS / SECOND_MS
+const MINUTES_PER_HOUR = 60
+/** How long a fetched podcast page stays fresh; episode lists change rarely. */
+const PODCAST_STALE_MINUTES = 10
+const PODCAST_STALE_MS = PODCAST_STALE_MINUTES * MINUTE_MS
+
 /** "58 min" or "4 h 1 min": episodes run long enough that m:ss reads badly. */
 export function episodeLength(seconds: number): string {
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min`
-  const rest = minutes % 60
-  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`
+  const minutes = Math.round(seconds / SECONDS_PER_MINUTE)
+  if (minutes < MINUTES_PER_HOUR) return `${minutes} min`
+  const rest = minutes % MINUTES_PER_HOUR
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR)
+  return rest ? `${hours} h ${rest} min` : `${hours} h`
 }
 
 function episodeDate(date: string): string {
@@ -119,11 +126,42 @@ export function PodcastResults({ q }: { q: string }) {
 }
 
 function jobLabel(job: DownloadJob): string {
-  return job.stage === 'done'
-    ? 'Downloaded'
-    : job.stage === 'failed'
-      ? 'Download failed'
-      : job.stage.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase())
+  if (job.stage === 'done') return 'Downloaded'
+  if (job.stage === 'failed') return 'Download failed'
+  return job.stage.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase())
+}
+
+type Ownership = 'failed' | 'owned' | 'missing'
+
+const OWNERSHIP_TEXT: Record<Ownership, string> = {
+  failed: 'text-danger',
+  owned: 'text-accent',
+  missing: 'text-muted',
+}
+const OWNERSHIP_DOT: Record<Ownership, string> = {
+  failed: 'bg-danger',
+  owned: 'bg-accent',
+  missing: 'bg-faint',
+}
+
+function ownershipOf(failed: DownloadJob | undefined, done: boolean): Ownership {
+  if (failed) return 'failed'
+  return done ? 'owned' : 'missing'
+}
+
+/** Failed has no icon: the danger color and the title carry it. */
+function statusIcon(job: DownloadJob | undefined) {
+  if (job?.stage === 'done') return Check
+  if (job?.stage === 'failed') return null
+  return job ? Clock : CircleDashed
+}
+
+/** The row button's icon: done, in flight, failed (retry), or a fresh download. */
+function actionIcon(done: boolean, busy: boolean, failed: boolean) {
+  if (done) return <Check size={17} />
+  if (busy) return <Clock size={17} />
+  if (failed) return <RotateCcw size={17} />
+  return <ArrowDownToLine size={17} />
 }
 
 /** How many of the newest episodes the hero's "Download latest" queues at once. */
@@ -133,10 +171,10 @@ function EpisodeStatus({ job }: { job?: DownloadJob }) {
   const room = useLayout() === 'room'
   const failed = job?.stage === 'failed' ? job : undefined
   const done = job?.stage === 'done'
-  const variant = failed ? 'failed' : done ? 'owned' : 'missing'
+  const variant = ownershipOf(failed, done)
   const label = job ? jobLabel(job) : 'Not in library'
   const title = failed ? failed.error_hint || failureMessage(failed) : job?.final_path
-  const Icon = done ? Check : failed ? null : job ? Clock : CircleDashed
+  const Icon = statusIcon(job)
   if (room)
     return (
       <span
@@ -145,16 +183,10 @@ function EpisodeStatus({ job }: { job?: DownloadJob }) {
         title={title}
         className={cx(
           'inline-flex items-center gap-[6px] text-small whitespace-nowrap',
-          failed ? 'text-danger' : done ? 'text-accent' : 'text-muted',
+          OWNERSHIP_TEXT[variant],
         )}
       >
-        <i
-          aria-hidden="true"
-          className={cx(
-            'size-[7px] rounded-pill',
-            failed ? 'bg-danger' : done ? 'bg-accent' : 'bg-faint',
-          )}
-        />
+        <i aria-hidden="true" className={cx('size-[7px] rounded-pill', OWNERSHIP_DOT[variant])} />
         {label}
       </span>
     )
@@ -164,6 +196,19 @@ function EpisodeStatus({ job }: { job?: DownloadJob }) {
       {label}
     </Ownership>
   )
+}
+
+function actionLabel(
+  title: string,
+  job: DownloadJob | undefined,
+  busy: boolean,
+  done: boolean,
+  failed: DownloadJob | undefined,
+): string {
+  if (busy) return `${title} is ${job?.stage.replaceAll('_', ' ')}`
+  if (done) return `${title} is downloaded`
+  if (failed) return `Retry ${title}. ${failureMessage(failed)}`
+  return `Download ${title}`
 }
 
 function EpisodeRow({
@@ -224,28 +269,12 @@ function EpisodeRow({
       </div>
       <EpisodeStatus job={job} />
       <IconButton
-        aria-label={
-          busy
-            ? `${episode.title} is ${job?.stage.replaceAll('_', ' ')}`
-            : done
-              ? `${episode.title} is downloaded`
-              : failed
-                ? `Retry ${episode.title}. ${failureMessage(failed)}`
-                : `Download ${episode.title}`
-        }
+        aria-label={actionLabel(episode.title, job, busy, done, failed)}
         title={failed ? failureMessage(failed) : undefined}
         disabled={busy || done || mutation.isPending}
         onClick={() => mutation.mutate()}
       >
-        {done ? (
-          <Check size={17} />
-        ) : busy ? (
-          <Clock size={17} />
-        ) : failed ? (
-          <RotateCcw size={17} />
-        ) : (
-          <ArrowDownToLine size={17} />
-        )}
+        {actionIcon(done, busy, failed !== undefined)}
       </IconButton>
     </li>
   )
@@ -259,7 +288,7 @@ export function PodcastPage() {
   const query = useQuery({
     queryKey: ['podcast', podcastId],
     queryFn: ({ signal }) => api(`podcasts/${podcastId}`, podcastDetailSchema, { signal }),
-    staleTime: 10 * MINUTE_MS,
+    staleTime: PODCAST_STALE_MS,
   })
   // Newest job per episode, so a retry replaces the failure it came from.
   const jobs = useJobs((data) => {

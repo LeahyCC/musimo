@@ -10,6 +10,7 @@ import {
   type LibraryTab,
   loadArtistSort,
   loadLibraryView,
+  MAX_SEED,
   saveArtistSort,
   saveLastLibraryView,
   saveLibraryView,
@@ -29,7 +30,7 @@ function sameSearch(left: LibraryListSearch, right: LibraryListSearch) {
 
 /** A fresh seed to deal a Scramble order from, in the range the server accepts. */
 function scrambleSeed() {
-  return Math.floor(Math.random() * 2_147_483_646) + 1
+  return Math.floor(Math.random() * (MAX_SEED - 1)) + 1
 }
 
 /** Navigations run in order, so a filter change still wins if it happens while a restore is in flight. */
@@ -232,12 +233,10 @@ export function useArtistSort(kind: 'albums' | 'songs' | null, artistId: string)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const raw = useRouterState({ select: (state) => state.location.search })
   // All songs and the album list are different addresses. Each one only keeps its own order.
-  const onPage =
-    kind === 'songs'
-      ? pathname === `/library/artists/${artistId}/songs`
-      : kind === 'albums' && artistId !== ''
-        ? pathname === `/library/artists/${artistId}`
-        : false
+  let onPage = false
+  if (kind === 'songs') onPage = pathname === `/library/artists/${artistId}/songs`
+  else if (kind === 'albums' && artistId !== '')
+    onPage = pathname === `/library/artists/${artistId}`
   const fromUrl = useMemo((): { sort?: string } => {
     if (!onPage) return {}
     const search = asRecord(raw)

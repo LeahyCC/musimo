@@ -1,5 +1,12 @@
+import { MINUTE_MS, SECOND_MS } from '../../lib/time'
 import { HISTORY_LIMIT } from '../player/play-history'
 import type { HistoryEntry } from '../player/play-history'
+
+const DAYS_IN_WEEK = 7
+const NOON_HOUR = 12
+const EVENING_HOUR = 18
+const SECONDS_PER_MINUTE = MINUTE_MS / SECOND_MS
+const MINUTES_PER_HOUR = 60
 
 /* Everything the Home dashboard says about listening comes from the play history the player keeps
    in this browser. The server only holds all-time play counts, with no dates, so "this week" and
@@ -33,9 +40,9 @@ export function weekStats(history: readonly HistoryEntry[], now: number): WeekSt
   const today = startOfDay(now)
   // Calendar arithmetic rather than 24h steps, so a clock change does not shift a day.
   const first = new Date(today)
-  first.setDate(first.getDate() - 6)
+  first.setDate(first.getDate() - (DAYS_IN_WEEK - 1))
   const from = first.getTime()
-  const days = Array.from({ length: 7 }, (_, index) => {
+  const days = Array.from({ length: DAYS_IN_WEEK }, (_, index) => {
     const date = new Date(from)
     date.setDate(date.getDate() + index)
     return {
@@ -121,13 +128,15 @@ export function recentArtists(history: readonly HistoryEntry[], limit: number): 
 
 export function greeting(now: number) {
   const hour = new Date(now).getHours()
-  if (hour < 12) return 'Good morning'
-  if (hour < 18) return 'Good afternoon'
+  if (hour < NOON_HOUR) return 'Good morning'
+  if (hour < EVENING_HOUR) return 'Good afternoon'
   return 'Good evening'
 }
 
 /** "3h 12m", or "42m" under an hour. */
 export function listeningTime(seconds: number) {
-  const minutes = Math.round(seconds / 60)
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
+  const minutes = Math.round(seconds / SECONDS_PER_MINUTE)
+  return minutes >= MINUTES_PER_HOUR
+    ? `${Math.floor(minutes / MINUTES_PER_HOUR)}h ${minutes % MINUTES_PER_HOUR}m`
+    : `${minutes}m`
 }

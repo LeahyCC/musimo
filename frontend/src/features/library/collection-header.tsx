@@ -4,6 +4,9 @@ import { Heart } from 'lucide-react'
 
 import { cx } from '../../lib/cx'
 
+/** A 2x2 mosaic needs this many covers. */
+const MOSAIC_TILES = 4
+
 /**
  * The artwork square of a library detail page: one cover, a 2x2 mosaic when four different covers
  * are on hand, or the fallback icon. `round` is for an artist so it never reads as an album.
@@ -20,7 +23,20 @@ export function CollectionCover({
   liked?: boolean
   fallback: ReactNode
 }) {
-  const mosaic = urls.length >= 4
+  const mosaic = urls.length >= MOSAIC_TILES
+  const coverContent = () => {
+    if (liked) return <Heart fill="currentColor" />
+    if (mosaic)
+      return (
+        <span className="grid h-full w-full grid-cols-2 grid-rows-2">
+          {urls.slice(0, MOSAIC_TILES).map((url) => (
+            <img key={url} src={url} alt="" className="h-full w-full object-cover" />
+          ))}
+        </span>
+      )
+    if (urls[0]) return <img src={urls[0]} alt="" className="h-full w-full object-cover" />
+    return fallback
+  }
   return (
     <span
       className={cx(
@@ -31,19 +47,7 @@ export function CollectionCover({
           'border-transparent bg-[linear-gradient(160deg,var(--color-accent),color-mix(in_oklab,var(--color-accent)_50%,var(--color-good-line)))] text-accent-ink',
       )}
     >
-      {liked ? (
-        <Heart fill="currentColor" />
-      ) : mosaic ? (
-        <span className="grid h-full w-full grid-cols-2 grid-rows-2">
-          {urls.slice(0, 4).map((url) => (
-            <img key={url} src={url} alt="" className="h-full w-full object-cover" />
-          ))}
-        </span>
-      ) : urls[0] ? (
-        <img src={urls[0]} alt="" className="h-full w-full object-cover" />
-      ) : (
-        fallback
-      )}
+      {coverContent()}
     </span>
   )
 }

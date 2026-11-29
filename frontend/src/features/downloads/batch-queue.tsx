@@ -44,6 +44,12 @@ function useBatchCommand() {
  * One album or artist download: its cover, name, a segment per track and the batch's own pause.
  * Albums queued track by track, and loose tracks, have no batch on the server, so no pause.
  */
+function artistSummary(artists: string[]): string {
+  if (artists.length === 1) return artists[0] ?? ''
+  if (artists.length) return `${artists.length} artists`
+  return ''
+}
+
 export function BatchHeader({ group }: { group: JobGroup }) {
   const command = useBatchCommand()
   const tally = batchTally(group.jobs)
@@ -66,7 +72,7 @@ export function BatchHeader({ group }: { group: JobGroup }) {
         <h3 className="truncate text-lead font-semibold">{group.title}</h3>
         <p className="truncate text-small text-muted">
           {[
-            artists.length === 1 ? artists[0] : artists.length ? `${artists.length} artists` : '',
+            artistSummary(artists),
             `${group.jobs.length} ${group.jobs.length === 1 ? 'track' : 'tracks'}`,
             sources.join(', '),
           ]

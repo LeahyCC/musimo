@@ -27,6 +27,22 @@ export const COMPOSE_SNIPPET = `services:
  * checked (a root is mounted and writable); the second is an instruction, and the third is done
  * once the index holds files, at which point Home stops showing this page at all.
  */
+function unmountedDetail(roots: readonly string[]): string {
+  if (roots.length === 0) return 'No music folder is set yet. List one in MUSIMO_LIBRARY_ROOTS.'
+  return `${roots.join(', ')} could not be read or written. Check the mount in compose.`
+}
+
+function scanDetail(data: Diagnostics | undefined, scanning: boolean, scanned: boolean): string {
+  if (scanning && data) {
+    return `Scanning: ${data.library.indexed.toLocaleString()} of ${data.library.walked.toLocaleString()} files read so far. You can browse while it runs.`
+  }
+
+  if (scanned) {
+    return 'The last scan found no audio files. Check that the folder holds music and is listed above.'
+  }
+  return 'Reads tags from every file once. A large library can take a while; you can browse while it runs.'
+}
+
 export function welcomeSteps(data: Diagnostics | undefined): WelcomeStep[] {
   const roots = data?.library.roots ?? []
   const mounted =
@@ -43,9 +59,7 @@ export function welcomeSteps(data: Diagnostics | undefined): WelcomeStep[] {
         ? `${roots.join(', ')} ${roots.length === 1 ? 'is' : 'are'} readable and writable${
             free ? ` · ${formatBytes(free)} free` : ''
           }.`
-        : roots.length
-          ? `${roots.join(', ')} could not be read or written. Check the mount in compose.`
-          : 'No music folder is set yet. List one in MUSIMO_LIBRARY_ROOTS.',
+        : unmountedDetail(roots),
     },
     {
       id: 'collection',
@@ -59,11 +73,7 @@ export function welcomeSteps(data: Diagnostics | undefined): WelcomeStep[] {
       // Step 2 has nothing to check, so it stays the one to do now; the scan takes over once it runs.
       state: mounted && (scanning || scanned) ? 'now' : 'next',
       title: 'Scan the library',
-      detail: scanning
-        ? `Scanning: ${data.library.indexed.toLocaleString()} of ${data.library.walked.toLocaleString()} files read so far. You can browse while it runs.`
-        : scanned
-          ? 'The last scan found no audio files. Check that the folder holds music and is listed above.'
-          : 'Reads tags from every file once. A large library can take a while; you can browse while it runs.',
+      detail: scanDetail(data, scanning, scanned),
     },
   ]
 }

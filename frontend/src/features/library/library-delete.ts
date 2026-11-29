@@ -17,14 +17,16 @@ const PATHS: Record<DeleteKind, string> = {
   artist: 'library/artists',
 }
 
+function deleteTarget(kind: DeleteKind, name: string, editions: number) {
+  if (kind === 'artist') return `“${name}” and all their albums`
+  if (kind === 'album')
+    return `the album “${name}”${editions > 1 ? ` (all ${editions} editions)` : ''}`
+  return `“${name}”`
+}
+
 /** The question asked before a delete. The file is moved, not erased, so it says where it goes. */
 export function deleteQuestion(kind: DeleteKind, name: string, editions = 1): string {
-  const what =
-    kind === 'artist'
-      ? `“${name}” and all their albums`
-      : kind === 'album'
-        ? `the album “${name}”${editions > 1 ? ` (all ${editions} editions)` : ''}`
-        : `“${name}”`
+  const what = deleteTarget(kind, name, editions)
   return `Delete ${what}? The files move to the trash. Empty it in Settings to free the space.`
 }
 

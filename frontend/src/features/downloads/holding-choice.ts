@@ -56,14 +56,15 @@ export function albumBatchStatus(
   const jobs = result?.jobs.length ?? 0
   const needs = result?.needs_choice ?? 0
   const choiceOnly = needs > 0 && queued === 0 && jobs === 0
-  const link =
-    queued > 0
-      ? `${queued} queued`
-      : jobs > 0
-        ? `${jobs} queued`
-        : choiceOnly
-          ? needsChoiceSentence(needs)
-          : 'Nothing missing'
+
+  function pickLink() {
+    if (queued > 0) return `${queued} queued`
+    if (jobs > 0) return `${jobs} queued`
+    if (choiceOnly) return needsChoiceSentence(needs)
+    return 'Nothing missing'
+  }
+
+  const link = pickLink()
   return { link, choice: needs > 0 && !choiceOnly ? needsChoiceSentence(needs) : '' }
 }
 

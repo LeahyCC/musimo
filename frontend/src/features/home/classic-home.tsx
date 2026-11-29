@@ -10,7 +10,14 @@ import { PetFace } from '../music-bot/pet-host'
 import { historyTrack } from '../player/play-history'
 import { PlayIcon } from '../player/play-icon'
 import { usePlayer } from '../player/player'
-import { Cover, OCTIVE_PROMPTS, useAskOctive, useContinue, useNow } from './home-parts'
+import {
+  Cover,
+  OCTIVE_PROMPTS,
+  playButtonLabel,
+  useAskOctive,
+  useContinue,
+  useNow,
+} from './home-parts'
 import {
   greeting,
   listeningTime,
@@ -20,6 +27,17 @@ import {
   weekStats,
 } from './listening-stats'
 import { useFreshAlbums, useLibraryCounts, usePlaylists } from './use-home-data'
+
+/** The week chart has seven bars, so today's is the last one. */
+const LAST_DAY_INDEX = 6
+/** A quiet day still draws a sliver, so the bar reads as a day with nothing, not a gap. */
+const MIN_BAR_PERCENT = 6
+/** Home shows two rows of three tiles: recent albums and playlists share them. */
+const RECENT_ALBUM_TILES = 3
+const PLAYLIST_TILES = 3
+const TILE_LIMIT = 6
+const FRESH_LIMIT = 6
+const MOST_PLAYED_COUNT = 5
 
 const cardClassName = 'min-w-0 rounded-[14px] border border-line bg-raised p-[18px]'
 const eyebrowClassName = 'font-semibold tracking-[0.6px] text-faint text-tiny'
@@ -118,7 +136,7 @@ function Continue() {
               size={15}
               filled
             />
-            {current.live ? (current.playing ? 'Pause' : 'Resume') : 'Play again'}
+            {playButtonLabel(current)}
           </button>
           {current.live && (
             <Link to="/now-playing" className={buttonClassName()}>
@@ -171,8 +189,14 @@ function Stats() {
             className="flex h-full flex-1 flex-col items-center justify-end gap-[4px]"
           >
             <div
-              className={cx('w-full rounded-[3px]', index === 6 ? 'bg-accent' : 'bg-chart-idle')}
-              style={{ height: `${Math.max(6, (bar.songs / peak) * 100)}%`, minHeight: 3 }}
+              className={cx(
+                'w-full rounded-[3px]',
+                index === LAST_DAY_INDEX ? 'bg-accent' : 'bg-chart-idle',
+              )}
+              style={{
+                height: `${Math.max(MIN_BAR_PERCENT, (bar.songs / peak) * 100)}%`,
+                minHeight: 3,
+              }}
             />
             <span className="text-caption text-faint">{bar.label}</span>
           </div>
@@ -187,7 +211,7 @@ function JumpBackIn() {
   const playlists = usePlaylists()
   const likedId = playlists.data?.liked_id ?? ''
   const tiles = [
-    ...recentAlbums(history, 3).map((album) => ({
+    ...recentAlbums(history, RECENT_ALBUM_TILES).map((album) => ({
       key: `album-${album.id}`,
       title: album.name,
       kind: `Album · ${album.artist}`,
@@ -201,7 +225,7 @@ function JumpBackIn() {
       coverArt: artist.coverArt,
       link: { to: '/library/artists/$artistId', params: { artistId: artist.id } } as const,
     })),
-    ...(playlists.data?.items ?? []).slice(0, 3).map((playlist) => ({
+    ...(playlists.data?.items ?? []).slice(0, PLAYLIST_TILES).map((playlist) => ({
       key: `playlist-${playlist.id}`,
       title: playlist.name,
       kind: `Playlist${playlist.songCount !== undefined ? ` · ${playlist.songCount} songs` : ''}`,
@@ -209,7 +233,7 @@ function JumpBackIn() {
       liked: playlist.id === likedId,
       link: { to: '/library/playlists/$playlistId', params: { playlistId: playlist.id } } as const,
     })),
-  ].slice(0, 6)
+  ].slice(0, TILE_LIMIT)
   if (!tiles.length) return null
   return (
     <section aria-labelledby="home-jump" className="mb-[32px]">
@@ -244,7 +268,7 @@ function JumpBackIn() {
 
 function Fresh() {
   const fresh = useFreshAlbums()
-  const albums = (fresh.data?.items ?? []).slice(0, 6)
+  const albums = (fresh.data?.items ?? []).slice(0, FRESH_LIMIT)
   if (!albums.length) return null
   return (
     <section aria-labelledby="home-fresh" className="mb-[32px]">
@@ -282,7 +306,7 @@ function Fresh() {
 function MostPlayed() {
   const { history, playLibrary } = usePlayer()
   const now = useNow()
-  const songs = mostPlayedThisMonth(history, now, 5)
+  const songs = mostPlayedThisMonth(history, now, MOST_PLAYED_COUNT)
   if (!songs.length) return null
   return (
     <section aria-labelledby="home-repeat" className="min-w-0 flex-[3_1_420px]">

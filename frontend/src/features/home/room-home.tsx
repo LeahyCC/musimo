@@ -9,9 +9,22 @@ import { PetFace } from '../music-bot/pet-host'
 import { historyTrack } from '../player/play-history'
 import { PlayIcon, RECONNECTING_LABEL } from '../player/play-icon'
 import { usePlayer } from '../player/player'
-import { Cover, OCTIVE_PROMPTS, useAskOctive, useContinue, useNow } from './home-parts'
+import {
+  continueStatus,
+  Cover,
+  OCTIVE_PROMPTS,
+  playButtonLabel,
+  useAskOctive,
+  useContinue,
+  useNow,
+} from './home-parts'
 import { listeningTime, mostPlayedThisMonth, weekStats } from './listening-stats'
 import { useFreshAlbums, usePlaylists } from './use-home-data'
+
+/** How many of each shelf the room shows before it would crowd the grid. */
+const MOST_PLAYED_COUNT = 5
+const PLAYLIST_COUNT = 4
+const PROMPT_COUNT = 3
 
 const monoClassName = 'font-mono'
 const cardClassName = 'min-w-0 rounded-[18px] bg-raised p-[18px]'
@@ -36,7 +49,7 @@ function Continue() {
           id="home-continue"
           className={cx(monoClassName, 'm-0 text-tiny tracking-[0.6px] text-accent')}
         >
-          {current.live ? (current.playing ? '● PLAYING' : '● PAUSED') : '● LAST PLAYED'}
+          {continueStatus(current)}
           {current.queueNumber !== null && ` · TRACK ${current.queueNumber} / ${current.queueSize}`}
         </h2>
         <div className="mt-[12px] truncate text-[28px] leading-[1.1] font-semibold tracking-[-0.8px]">
@@ -50,15 +63,7 @@ function Continue() {
         <div className="flex items-center gap-[10px]">
           <button
             type="button"
-            aria-label={
-              current.reconnecting
-                ? RECONNECTING_LABEL
-                : current.playing
-                  ? 'Pause'
-                  : current.live
-                    ? 'Resume'
-                    : 'Play again'
-            }
+            aria-label={current.reconnecting ? RECONNECTING_LABEL : playButtonLabel(current)}
             onClick={current.press}
             className="grid size-[48px] place-items-center rounded-full bg-text text-canvas coarse:size-12"
           >
@@ -187,7 +192,7 @@ function Fresh() {
 function MostPlayed() {
   const { history, playLibrary } = usePlayer()
   const now = useNow()
-  const songs = mostPlayedThisMonth(history, now, 5)
+  const songs = mostPlayedThisMonth(history, now, MOST_PLAYED_COUNT)
   if (!songs.length) return null
   const top = songs[0]?.plays ?? 1
   const month = new Date(now).toLocaleDateString(undefined, { month: 'long' })
@@ -240,7 +245,7 @@ function MostPlayed() {
 function Playlists() {
   const playlists = usePlaylists()
   const likedId = playlists.data?.liked_id ?? ''
-  const items = (playlists.data?.items ?? []).slice(0, 4)
+  const items = (playlists.data?.items ?? []).slice(0, PLAYLIST_COUNT)
   if (!items.length) return null
   return (
     <section aria-labelledby="home-jump" className={cx(cardClassName, 'flex-[1_1_280px]')}>
@@ -310,7 +315,7 @@ function Octive() {
         <span className="sr-only">Open Octive</span>
       </button>
       <div className="flex flex-wrap gap-[6px]">
-        {OCTIVE_PROMPTS.slice(0, 3).map((prompt) => (
+        {OCTIVE_PROMPTS.slice(0, PROMPT_COUNT).map((prompt) => (
           <button
             key={prompt}
             type="button"

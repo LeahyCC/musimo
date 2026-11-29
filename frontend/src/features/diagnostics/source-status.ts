@@ -61,16 +61,14 @@ export function sourceProblems(
     const pauseLabel = id === ACCOUNT_HEALTH ? byPaused.get(ACCOUNT_PAUSE) : undefined
     const label = listedRow?.label || byPaused.get(id) || pauseLabel || siteLabel(id)
     const detail = isPaused
-      ? unhealthy && row?.detail
-        ? `${PAUSED_LINE} ${row.detail}`
-        : PAUSED_LINE
+      ? pausedDetail(unhealthy ? row?.detail : undefined)
       : row?.detail || 'This source had a problem.'
     const ownName = listedRow?.kind === 'catalog' || listedRow?.kind === 'account'
     problems.push({
       id,
       label,
       title: ownName ? label : `${label} downloads`,
-      mark: isPaused ? 'Paused' : row?.status === 'blocked' ? 'Blocked' : 'Error',
+      mark: problemMark(isPaused, row?.status),
       detail,
       paused: isPaused,
     })
@@ -87,4 +85,13 @@ export function orderTrouble(problems: readonly SourceProblem[]): Record<string,
     else if (problem.id !== ACCOUNT_PAUSE) marks[problem.id] = problem.mark
   }
   return marks
+}
+
+function pausedDetail(rowDetail: string | undefined): string {
+  return rowDetail ? `${PAUSED_LINE} ${rowDetail}` : PAUSED_LINE
+}
+
+function problemMark(isPaused: boolean, status: string | undefined): SourceProblem['mark'] {
+  if (isPaused) return 'Paused'
+  return status === 'blocked' ? 'Blocked' : 'Error'
 }
