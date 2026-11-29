@@ -298,6 +298,7 @@ export function useNowPlayingTakesOver() {
 
 /** Deezer previews are 30 second clips, so that is the length of a preview before its metadata loads. */
 export const PREVIEW_SECONDS = 30
+const SECONDS_PER_MINUTE = 60
 /** Where the volume starts, and what a stored volume that is not a number falls back to. */
 const DEFAULT_VOLUME = 0.7
 /** How long a diagnostics answer counts as fresh before it is fetched again. */
