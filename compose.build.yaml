@@ -1,0 +1,7 @@
+# Builds the web image from this checkout instead of pulling the release. Use with:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
+# The local name keeps a source build from taking the ghcr.io release tag.
+services:
+  musimo:
+    build: .
+    image: musimo:local

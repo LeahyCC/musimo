@@ -15,9 +15,11 @@ Fork the repository, clone your fork, and make a focused branch such as `fix/pre
 ```sh
 uv sync --locked
 npm ci --prefix frontend
-docker compose up -d --build --wait
+docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 npm run dev --prefix frontend
 ```
+
+Naming files with `-f` turns off the automatic `compose.override.yaml`, so add `-f compose.override.yaml` at the end if you have one.
 
 Use the isolated test music folder. The README explains host mounts, the frontend proxy and direct Python development. Do not run restart, watcher or download tests against irreplaceable files.
 
