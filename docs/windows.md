@@ -21,10 +21,10 @@ PowerShell launcher --> uvicorn on 127.0.0.1:8765 --> %LOCALAPPDATA%\Musimo\data
    npm run build --prefix frontend
    ```
 
-3. Build the [bgutil helper](https://github.com/Brainicism/bgutil-ytdlp-pot-provider/tree/2.0.0) outside the checkout, then start Musimo:
+3. Build the [bgutil helper](https://github.com/Brainicism/bgutil-ytdlp-pot-provider/tree/2.0.2) outside the checkout, then start Musimo:
 
    ```powershell
-   git clone --depth 1 --branch 2.0.0 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git "$env:LOCALAPPDATA\Musimo\bgutil"
+   git clone --depth 1 --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git "$env:LOCALAPPDATA\Musimo\bgutil"
    Push-Location "$env:LOCALAPPDATA\Musimo\bgutil\server"
    npm ci
    npx tsc
@@ -32,7 +32,7 @@ PowerShell launcher --> uvicorn on 127.0.0.1:8765 --> %LOCALAPPDATA%\Musimo\data
    .\scripts\start-windows.ps1 -LibraryRoots 'C:\Music' -PotServerHome "$env:LOCALAPPDATA\Musimo\bgutil\server"
    ```
 
-   The code pins the Python plugin `bgutil-ytdlp-pot-provider` at 2.0.2 (`pyproject.toml`) and the Docker helper image at 2.0.0 (`compose.yaml`). <needs: whether the native helper checkout should use the 2.0.2 tag to match the plugin>
+   Keep the helper on the same version as the Python plugin `bgutil-ytdlp-pot-provider`. Both are 2.0.2 (`pyproject.toml`, `compose.yaml`).
 
 4. Use your real music folder. More than one is a PowerShell array: `-LibraryRoots 'C:\Music','E:\Collection'`. Pick the destination in Settings before downloading.
 

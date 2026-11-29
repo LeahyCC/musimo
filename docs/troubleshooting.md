@@ -33,7 +33,7 @@ Start the helper with `docker compose --profile youtube up -d --wait`. Then read
 - **`SOURCE_BLOCKED` or `RATE_LIMITED`:** pause that source, respect Retry-After and wait. Lower concurrency if it keeps happening.
 - **`TIMEOUT`:** check which stage timed out (lookup, match or transfer). Retry only that stage.
 
-Keep yt-dlp's default client choice. The image pins yt-dlp and bgutil, so update them through a new, tested image. The Python plugin is `bgutil-ytdlp-pot-provider` 2.0.2 (`pyproject.toml`) and the helper image is 2.0.0 (`compose.yaml`). The Docker helper has no published port.
+Keep yt-dlp's default client choice. The image pins yt-dlp and bgutil, so update them through a new, tested image. The Python plugin `bgutil-ytdlp-pot-provider` and the helper image run the same version, 2.0.2 (`pyproject.toml`, `compose.yaml`). The Docker helper has no published port.
 
 Upstream references: [EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS), [PO tokens](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide), [bgutil provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider).
 
