@@ -99,3 +99,37 @@ export function bassBands(
   }
   return { level: sum / count, flux: flux / count }
 }
+
+// Elements whose sound already reaches the graph's bus. A media element can be given to
+// `createMediaElementSource` once only, so each is remembered for good.
+const routed = new WeakSet<HTMLMediaElement>()
+// The gain stage of each library element, between its source and the bus. It carries a
+// ReplayGain boost past what an element's `volume` can hold.
+export const boosters = new WeakMap<HTMLMediaElement, GainNode>()
+
+/**
+ * Sends a library element's sound through the audio graph, where the visualizer hears it. Call it
+ * from the element's `play` event, which is also what lets a suspended context resume. Each element
+ * gets its own gain node, at 1 until `applyVolume` sets it, so the sound is unchanged until a boost
+ * is asked for. Gapless playback has two elements that swap roles, and without both wired up the
+ * stage goes flat on every other track while the music carries on. Only ever called for the library
+ * pair: a preview's cross-origin audio would be silenced for good.
+ */
+export async function routeToAnalyser(element: HTMLMediaElement) {
+  if (routed.has(element)) return
+  const graph = audioGraph()
+  // Nothing is wired up until the context runs, since a source on a suspended context is silent.
+  // The next play tries again.
+  if (!(await resumeAudio()) || routed.has(element)) return
+  routed.add(element)
+  const booster = graph.context.createGain()
+  graph.context.createMediaElementSource(element).connect(booster)
+  booster.connect(graph.bus)
+  boosters.set(element, booster)
+}
+
+/** The gain stage to boost through, or undefined where there is no running graph to boost in. */
+export const runningBooster = (element: HTMLMediaElement) => {
+  const booster = boosters.get(element)
+  return booster?.context.state === 'running' ? booster : undefined
+}

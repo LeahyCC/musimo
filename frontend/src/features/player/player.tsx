@@ -1,12 +1,4 @@
-import {
-  createContext,
-  type FormEvent,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, SyntheticEvent } from 'react'
 
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -63,8 +55,14 @@ import {
   isDeezerTrack,
   toQueueTrack,
 } from './account-play'
-import type { DeezerListen } from './account-play'
-import { audioGraph, holdPlaybackSession, resumeAudio, setPlaybackWatch } from './audio-graph'
+import {
+  boosters,
+  holdPlaybackSession,
+  resumeAudio,
+  routeToAnalyser,
+  runningBooster,
+  setPlaybackWatch,
+} from './audio-graph'
 import { crossfadeSpan } from './crossfade'
 import { useCrossfadeSeconds } from './crossfade-settings'
 import { fadeInGain, fadeOutGain, rampDown } from './fades'
@@ -80,7 +78,37 @@ import {
   writeHistory,
 } from './play-history'
 import { PlayIcon, playLabel } from './play-icon'
+import { LibraryLoadedContext, nowPlayingTakesOver, PlayerContext } from './player-context'
+import type { BotQueueAction, PreviewState, RepeatMode } from './player-context'
+import { usePlaylistSongs } from './player-hooks'
+import {
+  CONNECTION_LOST_NOTICE,
+  failureLimitNotice,
+  LIBRARY_NOTICE,
+  MAX_FAILURES,
+  QUEUE_REPLACED,
+  QUEUE_SAVE_FAILED,
+  type QueueTrouble,
+  RECONNECTING_NOTICE,
+  RESTORED_NOTICE,
+  skippedNotice,
+  SLEEP_CANCELLED_NOTICE,
+  SLEEP_ENDED_NOTICE,
+  SLEEP_QUEUE_LOST_NOTICE,
+} from './player-notices'
+import { forget, readDeck, remember, stored } from './player-storage'
 import { PlaylistPicker } from './playlist-picker'
+import {
+  decodeChosen,
+  EDITED_SOURCE,
+  encodeChosen,
+  indexAfterMove,
+  playNextPosition,
+  previewIdentity,
+  queueOverflow,
+  queueSource,
+  RESTORED_SOURCE,
+} from './queue-model'
 import { HTTP_CONFLICT, type QueueSave, QueueWriter } from './queue-writer'
 import {
   playsAlbumInOrder,
@@ -105,196 +133,39 @@ import {
   upcomingIndexes,
 } from './track-prefetch'
 
-export type RepeatMode = 'off' | 'all' | 'one'
-export type BotQueueAction = 'play' | 'next' | 'append' | 'replace'
+// Every name other files import from here keeps working; the code now lives in the modules below.
+export {
+  decodeChosen,
+  EDITED_SOURCE,
+  encodeChosen,
+  indexAfterMove,
+  playNextPosition,
+  previewIdentity,
+  QUEUE_LIMIT,
+  queueEntryKey,
+  queueHash,
+  queueOverflow,
+  queueSource,
+  RESTORED_SOURCE,
+} from './queue-model'
+export { remember, stored } from './player-storage'
+export {
+  CONNECTION_LOST_NOTICE,
+  failureLimitNotice,
+  isPassiveNotice,
+  MAX_FAILURES,
+  QUEUE_REPLACED,
+  QUEUE_SAVE_FAILED,
+  RECONNECTING_NOTICE,
+  skippedNotice,
+} from './player-notices'
+export type { QueueTrouble } from './player-notices'
+export { nowPlayingTakesOver, useNowPlayingTakesOver, usePlayer } from './player-context'
+export type { BotQueueAction, LikedControl, PreviewState, RepeatMode } from './player-context'
+export { useCollectionPlayback, usePlaylistSongs, usePreviewPlayback } from './player-hooks'
+export type { PlaylistSongChange } from './player-hooks'
+
 type ExtendResult = 'added' | 'skipped' | 'idle' | 'failed'
-export type PreviewState = 'finding' | 'none' | 'ready'
-export type LikedControl = {
-  isLiked: boolean
-  canToggle: boolean
-  busy: boolean
-  toggle: () => void
-}
-type Playback = {
-  track: MusicResult | null
-  libraryTrack: LibraryTrack | null
-  queue: LibraryTrack[]
-  /**
-   * Which collection filled the queue, so its own play button can show pause. It survives edits
-   * while the playing track is one of the collection's own, and is `queue` once it is not.
-   */
-  source: string
-  /** True once the queue has been changed by hand since it was filled from `source`. */
-  edited: boolean
-  currentIndex: number
-  playing: boolean
-  /**
-   * The playing song lost its connection and is waiting to load again. Every play button shows
-   * it, since only Now Playing and the Room dock have room for the line that says so.
-   */
-  reconnecting: boolean
-  position: number
-  length: number
-  shuffle: boolean
-  repeat: RepeatMode
-  play: (track: MusicResult) => void
-  playLibrary: (tracks: LibraryTrack[], index?: number, source?: string) => void
-  /** Play all: the list in its own order from the top, with shuffle turned off. */
-  playAll: (tracks: LibraryTrack[], source?: string) => void
-  shuffleLibrary: (tracks: LibraryTrack[], source?: string) => void
-  /**
-   * A Tracks shuffle. `items` is the first window, already in play order. When the pass is
-   * larger than the queue, `seed` names the order kept on the server and `cursor` is how far
-   * into it `items` reaches. The window is refilled as it plays.
-   */
-  playDeck: (
-    tracks: LibraryTrack[],
-    seed: string,
-    total: number,
-    cursor: number,
-    source?: string,
-  ) => void
-  /**
-   * Queue edits. Each one saves the queue. The two that add say what happened in `notice`, and
-   * refuse, adding nothing, when the queue would pass the 500 songs it keeps. Up next
-   * announces the other three itself, where the listener made them.
-   */
-  playNext: (tracks: LibraryTrack[]) => void
-  addToQueue: (tracks: LibraryTrack[]) => void
-  removeFromQueue: (index: number) => void
-  moveInQueue: (from: number, to: number) => void
-  /** Empties the queue but for the track that is playing. */
-  clearQueue: () => void
-  botStamp: () => string
-  applyBotQueue: (tracks: LibraryTrack[], action: BotQueueAction, expected: string) => void
-  undoBotQueue: () => void
-  canUndoBotQueue: boolean
-  /** Library tracks that played, newest first. Kept in this browser only. */
-  history: readonly HistoryEntry[]
-  clearHistory: () => void
-  toggle: () => void
-  next: () => void
-  previous: () => void
-  // Transport for the Now Playing popout. It reads the element's clock and
-  // drives it through these; the element itself stays here.
-  ready: boolean
-  volume: number
-  muted: boolean
-  audio: () => HTMLAudioElement | null
-  seek: (seconds: number) => void
-  setVolume: (value: number) => void
-  toggleMute: () => void
-  toggleShuffle: () => void
-  cycleRepeat: () => void
-  liked: LikedControl
-  previewState: (trackId: number, spotifyId?: string) => PreviewState | undefined
-  /** Deezer catalog Play. A Spotify row stays on its preview. */
-  playCatalog: (item: MusicResult) => void
-  /** Album Play, or play from here. Each track falls back on its own. */
-  playCatalogFrom: (tracks: MusicResult[], index: number, source?: string) => void
-  /** The Deezer id whose account file is being fetched, if any. */
-  fetchingId: number | null
-  cancelFetch: () => void
-  listen: DeezerListen | undefined
-  /** Opens the add-to-playlist sheet; a phone's mini player has no button of its own for it. */
-  openPlaylistPicker: () => void
-  /** The footer's status line. Now Playing hides the footer, so the page repeats it. */
-  notice: string
-  /** Empties the player, the footer's close button. Now Playing has one of its own. */
-  stop: () => void
-  /** The sleep timer while one runs, else null. It is not saved: a reload clears it. */
-  sleep: SleepStatus | null
-  /** Starts a sleep timer, replacing any running one. Null cancels it. */
-  setSleep: (choice: SleepChoice | null) => void
-  /** Saves the queue again after a failed save. One that lands takes the failure notice away. */
-  retryQueueSave: () => void
-  /**
-   * Why the queue is not saved, until a save goes through: 'failed' for a save that did not land,
-   * 'replaced' when another browser took the queue over. Up next's strip shows it.
-   */
-  queueTrouble: QueueTrouble
-  /** A Retry is out and has not answered yet, so its button reads "Saving…" and waits. */
-  queueSaving: boolean
-}
-const PlayerContext = createContext<Playback>({
-  track: null,
-  libraryTrack: null,
-  queue: [],
-  source: '',
-  edited: false,
-  currentIndex: -1,
-  playing: false,
-  reconnecting: false,
-  position: 0,
-  length: 0,
-  shuffle: false,
-  repeat: 'off',
-  play: () => undefined,
-  playLibrary: () => undefined,
-  playAll: () => undefined,
-  shuffleLibrary: () => undefined,
-  playDeck: () => undefined,
-  playNext: () => undefined,
-  addToQueue: () => undefined,
-  removeFromQueue: () => undefined,
-  moveInQueue: () => undefined,
-  clearQueue: () => undefined,
-  botStamp: () => '',
-  applyBotQueue: () => undefined,
-  undoBotQueue: () => undefined,
-  canUndoBotQueue: false,
-  history: [],
-  clearHistory: () => undefined,
-  toggle: () => undefined,
-  next: () => undefined,
-  previous: () => undefined,
-  ready: false,
-  volume: 0.7,
-  muted: false,
-  audio: () => null,
-  seek: () => undefined,
-  setVolume: () => undefined,
-  toggleMute: () => undefined,
-  toggleShuffle: () => undefined,
-  cycleRepeat: () => undefined,
-  liked: { isLiked: false, canToggle: false, busy: false, toggle: () => undefined },
-  previewState: () => undefined,
-  playCatalog: () => undefined,
-  playCatalogFrom: () => undefined,
-  fetchingId: null,
-  cancelFetch: () => undefined,
-  listen: undefined,
-  openPlaylistPicker: () => undefined,
-  notice: '',
-  stop: () => undefined,
-  sleep: null,
-  setSleep: () => undefined,
-  retryQueueSave: () => undefined,
-  queueTrouble: null,
-  queueSaving: false,
-})
-export const usePlayer = () => useContext(PlayerContext)
-
-/* Whether a library track is loaded, on its own. The player's context changes on every tick of the
-   clock; this one only when a track loads or the player empties, so the shell can read it without
-   drawing itself again four times a second. */
-const LibraryLoadedContext = createContext(false)
-
-/**
- * Whether Now Playing has the screen: its route, with a library track loaded. The page then has
- * every control the footer, the room's dock and its mini player carry, so they stand down, and on
- * a phone the top bar and tab bar too (`app/shell/phone-stage.ts`). Without a library track the
- * page is empty, and a preview's only controls are the player's, so it keeps them.
- */
-export const nowPlayingTakesOver = (pathname: string, libraryLoaded: boolean) =>
-  pathname === '/now-playing' && libraryLoaded
-
-/** `nowPlayingTakesOver` for the current address, from a component inside the player. */
-export function useNowPlayingTakesOver() {
-  const loaded = useContext(LibraryLoadedContext)
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
-  return nowPlayingTakesOver(pathname, loaded)
-}
 
 /** Deezer previews are 30 second clips, so that is the length of a preview before its metadata loads. */
 export const PREVIEW_SECONDS = 30
@@ -313,209 +184,8 @@ const RESTART_AFTER_SECONDS = 4
 const QUEUE_SAVE_INTERVAL_SECONDS = 10
 /** The longest a new playlist name may be. */
 const PLAYLIST_NAME_MAX_LENGTH = 200
-/** FNV-1a 32 bit constants: the start value and the multiplier of each step. */
-const FNV_OFFSET_BASIS = 0x811c9dc5
-const FNV_PRIME = 0x01000193
-const HEX_RADIX = 16
 /** What one press of the repeat button moves to. */
 const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' }
-
-const LIBRARY_NOTICE = 'Your music library'
-const RESTORED_NOTICE = 'Queue restored. Press play to continue.'
-/** Why the queue is not saved: a save that did not land, or another browser took it over. */
-export type QueueTrouble = 'failed' | 'replaced' | null
-/** The notices a failed queue save leaves, so the Listening room can show them in Up next too. */
-export const QUEUE_SAVE_FAILED = "Couldn't save the queue to the server."
-export const QUEUE_REPLACED =
-  'Another browser saved the queue. Refresh to restore it before saving more changes.'
-const SLEEP_ENDED_NOTICE = 'Sleep timer ended. Playback paused.'
-const SLEEP_CANCELLED_NOTICE = 'Sleep timer cancelled.'
-const SLEEP_QUEUE_LOST_NOTICE =
-  'Sleep timer cancelled. Shuffle and repeat never reach the end of the queue.'
-
-export { QUEUE_LIMIT }
-/** The queue's source when it is no longer any one collection: the listener's own. */
-export const EDITED_SOURCE = 'queue'
-/** The source of a queue brought back after a reload, which does not remember where it began. */
-export const RESTORED_SOURCE = 'restored'
-
-/**
- * What the queue counts as coming from. An edit does not take the collection away: it is still the
- * album while the playing track is one of the album's own. It is the listener's queue once the
- * playing track is one they added, and for a queue whose collection was never known.
- */
-export function queueSource(origin: string, edited: boolean, playingAdded: boolean) {
-  if (playingAdded) return EDITED_SOURCE
-  if (edited && (origin === '' || origin === RESTORED_SOURCE)) return EDITED_SOURCE
-  return origin
-}
-
-/** A fingerprint of the songs in the queue and their order, so saved positions know what they fit. */
-export function queueHash(ids: readonly string[]) {
-  // FNV-1a over the joined ids. Not secure, only a cheap way to notice that the queue changed.
-  let hash = FNV_OFFSET_BASIS
-  const text = ids.join('\n')
-  for (let at = 0; at < text.length; at += 1) {
-    hash = Math.imul(hash ^ text.charCodeAt(at), FNV_PRIME)
-  }
-  return `${ids.length}:${(hash >>> 0).toString(HEX_RADIX)}`
-}
-
-/**
- * The entries queued by hand, as text to keep. The saved queue holds ids only, so the
- * places of these entries are kept beside a fingerprint of the queue they belong to. Empty text
- * when nothing was chosen, which is nothing to keep.
- */
-export function encodeChosen(queue: readonly LibraryTrack[], chosen: ReadonlySet<LibraryTrack>) {
-  const at = queue.flatMap((item, place) => (chosen.has(item) ? [place] : []))
-  if (!at.length) return ''
-  return JSON.stringify({ hash: queueHash(queue.map((item) => item.id)), at })
-}
-
-/**
- * The entries of `queue` that `saved` (from `encodeChosen`) marks as chosen. Nothing is chosen when
- * the text is unreadable or was written for a different queue: places that no longer point at the
- * same songs would put the wrong ones first.
- */
-export function decodeChosen(queue: readonly LibraryTrack[], saved: string) {
-  const chosen = new Set<LibraryTrack>()
-  let value: unknown
-  try {
-    value = JSON.parse(saved)
-  } catch {
-    return chosen
-  }
-  if (value === null || typeof value !== 'object') return chosen
-  const { hash, at } = value as Record<string, unknown>
-  if (hash !== queueHash(queue.map((item) => item.id)) || !Array.isArray(at)) return chosen
-  for (const place of at) {
-    const item = typeof place === 'number' ? queue[place] : undefined
-    if (item) chosen.add(item)
-  }
-  return chosen
-}
-
-/** Empty when `adding` more songs fit beside `size` already queued, else the reason they do not. */
-export function queueOverflow(size: number, adding: number) {
-  if (size + adding <= QUEUE_LIMIT) return ''
-  return `The queue is full. It holds ${QUEUE_LIMIT} songs and this would make ${size + adding}. Nothing was added.`
-}
-
-/** Where the playing track sits after `from` moves to `to`, so a reorder never loses its place. */
-export function indexAfterMove(current: number, from: number, to: number) {
-  if (current === from) return to
-  if (from < current && to >= current) return current - 1
-  if (from > current && to <= current) return current + 1
-  return current
-}
-
-/**
- * Where a Play next goes: straight after the playing track, but behind any songs already queued
- * that way, so two Play nexts play in the order they were chosen.
- */
-export function playNextPosition(
-  queue: readonly LibraryTrack[],
-  current: number,
-  chosen: ReadonlySet<LibraryTrack>,
-) {
-  let at = current + 1
-  for (let item = queue[at]; item && chosen.has(item); item = queue[at]) at += 1
-  return at
-}
-
-// A queue entry is its own object, so a song queued twice is two rows with two keys. The key
-// stays with the entry when it moves, which keeps focus and drag state on the right row.
-const entryKeys = new WeakMap<LibraryTrack, number>()
-let entryCount = 0
-export function queueEntryKey(track: LibraryTrack) {
-  let key = entryKeys.get(track)
-  if (key === undefined) {
-    entryCount += 1
-    key = entryCount
-    entryKeys.set(track, key)
-  }
-  return `${track.id}-${key}`
-}
-
-/**
- * The status lines that only say where the sound comes from or how the player woke up. The
- * footer shows them; Now Playing has the title, the source and a play button on screen already,
- * so it repeats only what is left: errors and confirmations.
- */
-export const isPassiveNotice = (text: string) =>
-  text === LIBRARY_NOTICE || text === RESTORED_NOTICE || text === 'Deezer account'
-
-/** True while this exact collection owns the queue, so Play can become Pause. */
-export function useCollectionPlayback(source: string) {
-  const player = usePlayer()
-  const active = Boolean(source) && player.source === source && Boolean(player.libraryTrack)
-  return { active, playing: active && player.playing, toggle: player.toggle }
-}
-
-/**
- * Which catalog row a preview belongs to. A Spotify id is its own key, so it is never compared
- * with a Deezer track id, including when that Spotify id is only digits.
- */
-export function previewIdentity(item: { id: number; spotify_id?: string }) {
-  return item.spotify_id ? `spotify:${item.spotify_id}` : `deezer:${item.id}`
-}
-
-/** The same derived state for a catalog preview, which has no collection behind it. */
-export function usePreviewPlayback(id: number, spotifyId = '') {
-  const player = usePlayer()
-  const active =
-    !player.libraryTrack &&
-    player.track !== null &&
-    previewIdentity(player.track) === previewIdentity({ id, spotify_id: spotifyId })
-  return { active, playing: active && player.playing }
-}
-
-export type PlaylistSongChange = { playlistId: string; songId?: string; index?: number }
-
-/**
- * Adding and removing playlist songs, shared by the footer picker and the playlist page so
- * the cache writes that keep them in step cannot drift apart.
- *
- * Removal is positional, so a control must stay disabled while any change to its playlist is
- * in flight: a second click would send an index measured against the pre-change list and
- * delete the wrong song. One mutation serves every row, and its own `variables` only ever
- * describe the newest call, so in-flight playlists are counted here instead.
- */
-export function usePlaylistSongs() {
-  const client = useQueryClient()
-  const [inFlight, setInFlight] = useState<Record<string, number>>({})
-  const count = (playlistId: string, delta: number) =>
-    setInFlight((counts) => ({
-      ...counts,
-      [playlistId]: Math.max(0, (counts[playlistId] ?? 0) + delta),
-    }))
-  const mutation = useMutation({
-    mutationFn: ({ playlistId, songId, index }: PlaylistSongChange) =>
-      api(
-        `library/playlists/${encodeURIComponent(playlistId)}/songs`,
-        libraryPlaylistDetailSchema,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            songId === undefined ? { song_index_to_remove: index } : { song_id_to_add: songId },
-          ),
-        },
-      ),
-    onMutate: (change) => count(change.playlistId, 1),
-    onSettled: (_playlist, _error, change) => count(change.playlistId, -1),
-    onSuccess: (playlist) => {
-      client.setQueryData(['library-playlist', playlist.id], playlist)
-      // The liked playlist is also read under its own key. Write both, or the thumbs up
-      // re-enables against a stale list and its next click removes a different song.
-      if (client.getQueryData<LibraryPlaylist>(['library-playlist-liked'])?.id === playlist.id)
-        client.setQueryData(['library-playlist-liked'], playlist)
-      void client.invalidateQueries({ queryKey: ['library-playlists'] })
-      void client.invalidateQueries({ queryKey: ['library-playlist-liked'] })
-    },
-  })
-  return { mutation, busy: (playlistId: string) => (inFlight[playlistId] ?? 0) > 0 }
-}
 
 export const durationText = formatMinutesSeconds
 
@@ -542,40 +212,6 @@ export const artUrl = (track: LibraryTrack) => {
   return `/api/player/art/${encodeURIComponent(track.coverArt)}`
 }
 
-// Elements whose sound already reaches the graph's bus. A media element can be given to
-// `createMediaElementSource` once only, so each is remembered for good.
-const routed = new WeakSet<HTMLMediaElement>()
-// The gain stage of each library element, between its source and the bus. It carries a
-// ReplayGain boost past what an element's `volume` can hold.
-const boosters = new WeakMap<HTMLMediaElement, GainNode>()
-
-/**
- * Sends a library element's sound through the audio graph, where the visualizer hears it. Call it
- * from the element's `play` event, which is also what lets a suspended context resume. Each element
- * gets its own gain node, at 1 until `applyVolume` sets it, so the sound is unchanged until a boost
- * is asked for. Gapless playback has two elements that swap roles, and without both wired up the
- * stage goes flat on every other track while the music carries on. Only ever called for the library
- * pair: a preview's cross-origin audio would be silenced for good.
- */
-async function routeToAnalyser(element: HTMLMediaElement) {
-  if (routed.has(element)) return
-  const graph = audioGraph()
-  // Nothing is wired up until the context runs, since a source on a suspended context is silent.
-  // The next play tries again.
-  if (!(await resumeAudio()) || routed.has(element)) return
-  routed.add(element)
-  const booster = graph.context.createGain()
-  graph.context.createMediaElementSource(element).connect(booster)
-  booster.connect(graph.bus)
-  boosters.set(element, booster)
-}
-
-/** The gain stage to boost through, or undefined where there is no running graph to boost in. */
-const runningBooster = (element: HTMLMediaElement) => {
-  const booster = boosters.get(element)
-  return booster?.context.state === 'running' ? booster : undefined
-}
-
 /** How long before a track ends the next one starts loading. A shorter track loads it at once. */
 export const PRELOAD_LEAD_SECONDS = 15
 type NetworkRetries = {
@@ -593,16 +229,9 @@ const noNetworkRetries = (): NetworkRetries => ({
   reloading: false,
   resume: false,
 })
-export const RECONNECTING_NOTICE = 'Lost the connection to the server. Trying again…'
-export const CONNECTION_LOST_NOTICE = 'Lost the connection to the server. Press play to try again.'
-/** Tracks that may fail one after another before playback stops, rather than racing the queue. */
-export const MAX_FAILURES = 3
 /** True once the next track should be loading: the last seconds of a track, all of a short one. */
 export const preloadDue = (length: number, time: number) =>
   length > 0 && length - time <= PRELOAD_LEAD_SECONDS
-
-export const skippedNotice = (title: string) => `Skipped ${title}, it could not be played`
-export const failureLimitNotice = `Stopped after ${MAX_FAILURES} tracks in a row could not be played. Check that the music folder is mounted.`
 
 // The prefetch key prefix of a Deezer prepare, which `loadAccount` waits on.
 const ACCOUNT_PREFETCH = 'account:'
@@ -650,54 +279,6 @@ type SleepTimer = { choice: SleepChoice; endsAt: number }
 const ENVELOPE_TICK_MS = 100
 // A fading-out element with this little left is done: it is paused rather than left to its end.
 const FADE_DONE_SECONDS = 0.05
-
-export function stored(key: string, fallback: string) {
-  try {
-    return localStorage.getItem(key) ?? fallback
-  } catch {
-    return fallback
-  }
-}
-
-export function remember(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    /* Browser storage is optional. */
-  }
-}
-
-function forget(key: string) {
-  try {
-    localStorage.removeItem(key)
-  } catch {
-    /* Browser storage is optional. */
-  }
-}
-
-function strings(value: unknown): string[] | null {
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) return null
-  return value
-}
-
-/** The saved deck only belongs to the queue it was written with. */
-function readDeck(queueIds: string[]): Deck | null {
-  try {
-    const raw: unknown = JSON.parse(stored(placeKey(DECK_KEY), ''))
-    if (!raw || typeof raw !== 'object') return null
-    const body = raw as { seed?: unknown; cursor?: unknown; total?: unknown; queue?: unknown }
-    const queue = strings(body.queue)
-    if (typeof body.seed !== 'string' || !queue) return null
-    if (typeof body.cursor !== 'number' || typeof body.total !== 'number') return null
-    if (!Number.isInteger(body.cursor) || !Number.isInteger(body.total)) return null
-    if (body.cursor < 0 || body.total < 0) return null
-    if (queue.length !== queueIds.length || queue.some((id, index) => id !== queueIds[index]))
-      return null
-    return { seed: body.seed, cursor: body.cursor, total: body.total }
-  } catch {
-    return null
-  }
-}
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   // One element for previews and two for the library. Previews stream from the provider's CDN
