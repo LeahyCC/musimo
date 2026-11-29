@@ -1,19 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { z } from 'zod'
 
-import {
-  api,
-  botModelsSchema,
-  botReplySchema,
-  botSelectionSchema,
-  librarySchema,
-  settingsSchema,
-} from '../../api'
+import { api, botReplySchema, botSelectionSchema, librarySchema, settingsSchema } from '../../api'
 import type { BotReply, BotScope, LibraryTrack } from '../../api'
-import { SECOND_MS } from '../../lib/time'
 import {
   BOT_RESET,
   BOT_HISTORY_KEY as HISTORY_KEY,
@@ -23,6 +14,42 @@ import {
 } from '../listener/identity'
 import { usePlayer } from '../player/player'
 import type { BotQueueAction } from '../player/player'
+import type { BotChat } from './bot-chat-context'
+import { BotChatContext, useModelsQuery, useSettingsQuery } from './bot-chat-context'
+import {
+  COMMIT_TIMEOUT,
+  DIRECT_DONE,
+  EDIT_TIMEOUT,
+  HISTORY_LIMIT,
+  historySchema,
+  LEGACY_SHOWN_KEY,
+  LOG_LIMIT,
+  logSchema,
+  MAX_PROMPT,
+  MEMORY_KEY,
+  previewOf,
+  previewSchema,
+  QUEUE_MOVED,
+  readSession,
+  RECONCILE_DELAY,
+  RECORDED,
+  REVISION_GONE,
+  shownReply,
+  trackLabel,
+  WARM_MS,
+} from './bot-chat-state'
+import type {
+  Applied,
+  Attempt,
+  Command,
+  EditAttempt,
+  LogEntry,
+  Message,
+  NewEntry,
+  Preview,
+  Problem,
+  Reference,
+} from './bot-chat-state'
 import {
   cardLine,
   COMMAND_HELP,
@@ -45,7 +72,6 @@ import {
   intentFromReply,
   intentSchema,
   newOperationId,
-  overviewSchema,
   presentResult,
   ProposalError,
   readMemory,
@@ -67,8 +93,11 @@ import type {
   IntentContext,
   ProposalEdit,
   ProposalReply,
-  ShownMemory,
 } from './proposals'
+
+export { useBotChat } from './bot-chat-context'
+export { MAX_PROMPT } from './bot-chat-state'
+export type { LogEntry, Preview } from './bot-chat-state'
 
 /* The music bot's conversation, shared by every place it opens: the pet's popover, the phone
    sheet and the /music-bot page. One provider means a chat started on the pet carries on in the
@@ -78,273 +107,6 @@ import type {
    revision of a proposal. Save and queue commit that revision by id, so a confirmation never runs
    the search again, and the player refuses a queue that changed underneath. Nothing here decides
    what plays. */
-
-/** Where an older build kept the shown songs in this tab. The server holds them now; the leftover
- *  is removed so the two cannot disagree. */
-const LEGACY_SHOWN_KEY = 'musimo.music-bot.shown'
-const MEMORY_KEY = ['bot-memory'] as const
-/** The stored revision the card shows. Its songs are `BotReply.tracks`; this is the rest. */
-const previewSchema = z.object({
-  id: z.string(),
-  revision: z.number().int(),
-  intent: intentSchema,
-  overview: overviewSchema,
-  /** About six songs standing for a long list. All of it when `complete`. */
-  sampleIds: z.array(z.string()),
-  complete: z.boolean(),
-  /** Songs the revision lists that the library no longer has (the server's `missing_ids`). */
-  missing: z.number().int().default(0),
-  /** Which songs those are, so a refresh can leave them out of the request. */
-  missingIds: z.array(z.string()).default([]),
-})
-export type Preview = z.infer<typeof previewSchema>
-
-/** Why the last confirmation did not go through, and what the card offers next. */
-export type Problem =
-  /** `gone` are the songs it says left the library. */
-  | { kind: 'stale'; changes: string[]; gone: string[] }
-  | { kind: 'unknown'; what: 'save' | 'queue' }
-  /** The edit that got no answer travels with the problem, so Check again sends its id even after
-   *  a cancelled check, and the hold ends only with a definite answer. */
-  | { kind: 'unknown'; what: 'edit'; attempt: EditAttempt }
-  | { kind: 'repeat'; what: 'save' | 'queue' }
-  /** The server recorded a queue confirmation, but the card cannot apply it as recorded. */
-  | { kind: 'recorded' }
-  /** The open revision was refined elsewhere or is gone, so an edit of it was not made. */
-  | { kind: 'changed' }
-  /** Kept songs whose files cannot be played now. They stay in the preview, never dropped quietly,
-   *  and each can be taken out. */
-  | { kind: 'unavailable'; songs: string[] }
-
-type Command = { kind: 'playlist'; name: string } | { kind: 'queue'; action: BotQueueAction }
-/** A confirmation sent but not yet answered. Its operation id is sent again, never replaced. */
-type Attempt = { command: Command; preview: Preview; operationId: string; repeat: boolean }
-/** An edit sent but not yet answered, kept the same way. */
-type EditAttempt = { edit: ProposalEdit; preview: Preview; operationId: string }
-
-/** How long to wait before asking again with the same operation id after a dropped answer. */
-export const RECONCILE_DELAY = 800
-const COMMIT_TIMEOUT = 20_000
-const EDIT_TIMEOUT = 20_000
-const QUEUE_MOVED = 'The queue changed. Ask again before applying.'
-/** Said whenever something fails after the server accepted a confirmation. */
-const RECORDED = 'The server recorded this confirmation, but your queue was not changed.'
-
-/** The model is told about this many recent messages. */
-export const HISTORY_LIMIT = 8
-/** What the chat shows. Older entries scroll away. */
-const LOG_LIMIT = 40
-/** Ollama keeps a model loaded this long after a reply (`keep_alive` in music_bot.py). */
-const WARM_MS = 60_000
-export const MAX_PROMPT = 2000
-/* Length caps on what is read back from the saved log, so a corrupt entry cannot flood the chat. */
-const MAX_REPLY_TEXT = 2000
-const MAX_ERROR_TEXT = 1000
-const MAX_COMMAND_TEXT = 400
-const MAX_NOTE_TEXT = 400
-const MAX_CARD_TEXT = 300
-const MAX_ASIDE = 200
-const MAX_SUGGESTION = 60
-const MAX_SUGGESTIONS = 3
-/** How often the model list is asked for again while the model server is unreachable. */
-const MODELS_RETRY_MS = 30 * SECOND_MS
-
-const historySchema = z
-  .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(MAX_PROMPT) }))
-  .max(HISTORY_LIMIT)
-type Message = z.infer<typeof historySchema>[number]
-
-const logEntrySchema = z.discriminatedUnion('kind', [
-  z.object({
-    id: z.number(),
-    kind: z.literal('user'),
-    text: z.string().max(MAX_PROMPT),
-    about: z.string().max(MAX_CARD_TEXT).optional(),
-  }),
-  z.object({
-    id: z.number(),
-    kind: z.literal('reply'),
-    text: z.string().max(MAX_REPLY_TEXT),
-    mood: z.enum(['talking', 'happy', 'confused', 'sorry']),
-    suggestions: z.array(z.string().max(MAX_SUGGESTION)).max(MAX_SUGGESTIONS).default([]),
-    // Set on a search result. The newest one renders as the live card; older ones as this line.
-    card: z.string().max(MAX_CARD_TEXT).optional(),
-    note: z.string().max(MAX_ASIDE).optional(),
-  }),
-  z.object({
-    id: z.number(),
-    kind: z.literal('command'),
-    icon: z.enum(['pause', 'play', 'skip']),
-    text: z.string().max(MAX_COMMAND_TEXT),
-  }),
-  z.object({ id: z.number(), kind: z.literal('note'), text: z.string().max(MAX_NOTE_TEXT) }),
-  z.object({
-    id: z.number(),
-    kind: z.literal('error'),
-    aside: z.string().max(MAX_ASIDE),
-    text: z.string().max(MAX_ERROR_TEXT),
-    tone: z.enum(['danger', 'warn']),
-    next: z.enum(['retry', 'send-again', 'replace']).nullable(),
-    prompt: z.string().max(MAX_PROMPT).optional(),
-  }),
-])
-export type LogEntry = z.infer<typeof logEntrySchema>
-/** An entry before it has an id. Omit spread over the union, so each kind keeps its own fields. */
-type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never
-type NewEntry = WithoutId<LogEntry>
-const logSchema = z.object({
-  entries: z.array(logEntrySchema).max(LOG_LIMIT),
-  cardId: z.number().nullable(),
-})
-
-function readSession<T>(key: string, schema: z.ZodType<T>, fallback: T): T {
-  try {
-    const raw = sessionStorage.getItem(key)
-    if (raw === null) return fallback
-    const parsed = schema.safeParse(JSON.parse(raw))
-    return parsed.success ? parsed.data : fallback
-  } catch {
-    return fallback
-  }
-}
-
-export type Reference = { id: string; label: string }
-export type Applied = { action: BotQueueAction; count: number; undo: 'ready' | 'refused' | 'done' }
-
-type BotChat = {
-  name: string
-  settings: ReturnType<typeof useSettingsQuery>
-  models: ReturnType<typeof useModelsQuery>
-  model: string
-  chooseModel: (name: string) => void
-  choosingModel: boolean
-  /** Why the chat cannot take a request right now, if it cannot. */
-  locked: 'busy' | 'offline' | 'nomodel' | null
-  scan: z.infer<typeof librarySchema> | undefined
-  log: readonly LogEntry[]
-  /** The entry whose result is live, with actions. */
-  cardId: number | null
-  reply: BotReply | null
-  /** The stored revision behind `reply`, or null before one exists. */
-  preview: Preview | null
-  /** Why the last confirmation did not go through. Set until it is dealt with. */
-  problem: Problem | null
-  /** Playlists saved from this preview, so the card can say so. */
-  savedAs: readonly string[]
-  /** Does what the problem offers: refresh the preview, or ask again with the same id. */
-  resolveProblem: () => void
-  /** Runs the same request again as the next revision of the open proposal. */
-  refreshPreview: () => void
-  dismissProblem: () => void
-  applied: Applied | null
-  /** The selection was restored after a reload, so the queue check needs a fresh request. */
-  stale: boolean
-  reference: Reference | null
-  setReference: (reference: Reference | null) => void
-  /** A scope the person picked for the next request, or null to let the model read the words. */
-  scope: BotScope | null
-  setScope: (scope: BotScope | null) => void
-  /** What the radio shows: the pick, or what the last answer used. */
-  shownScope: BotScope
-  /** How far library searches reach from what the person knows. Balanced is the plain search. */
-  discovery: Discovery
-  setDiscovery: (discovery: Discovery) => void
-  thinking: boolean
-  startedAt: number | null
-  cold: boolean
-  applying: boolean
-  /** A confirmation is out. It cannot be cancelled, since the server may already have recorded it. */
-  confirming: boolean
-  send: (text: string) => Promise<void>
-  cancel: () => void
-  apply: (action: BotQueueAction, singleId?: string) => Promise<void>
-  save: (name: string) => Promise<boolean>
-  undo: () => void
-  removeSong: (id: string) => Promise<void>
-  /** An edit's answer never came, so nothing else can start until it is asked again or ended. */
-  holding: boolean
-  /** The songs pinned on the card. Seeded from the revision, and sent with Another set. */
-  pins: readonly string[]
-  togglePin: (id: string) => void
-  /** Another set: the pinned songs stay and the rest are drawn again, as the next revision. */
-  anotherSet: () => Promise<void>
-  /** One more song that fits the same filters, as the next revision. */
-  addSong: () => Promise<void>
-  /** Clears the conversation in this browser. The server's memory of shown songs is kept. */
-  clear: () => void
-  /** What the server remembers of the results already shown, for every device. */
-  memory: ShownMemory | undefined
-  /** Forgets those songs on every device. Play history, likes and playlists stay. */
-  forget: () => void
-  forgetting: boolean
-  forgetFailed: boolean
-  retry: (entry: Extract<LogEntry, { kind: 'error' }>) => void
-  /** For the pet: the last result of a request, and when. */
-  outcome: { mood: ChatOutcome; at: number } | null
-  unread: boolean
-  latestReply: string
-  open: boolean
-  setOpen: (open: boolean) => void
-  /** When the track last changed, and when playback paused, for the pet's poses. */
-  trackChangedAt: number | null
-  pausedAt: number | null
-}
-
-const BotChatContext = createContext<BotChat | null>(null)
-
-export function useBotChat(): BotChat {
-  const chat = useContext(BotChatContext)
-  if (!chat) throw new Error('useBotChat needs MusicBotProvider')
-  return chat
-}
-
-const useSettingsQuery = () =>
-  useQuery({
-    queryKey: ['settings'],
-    queryFn: ({ signal }) => api('settings', settingsSchema, { signal }),
-  })
-
-const useModelsQuery = (url: string | undefined) =>
-  useQuery({
-    queryKey: ['bot-models', url],
-    enabled: url !== undefined,
-    queryFn: ({ signal }) => api('music-bot/models', botModelsSchema, { signal }),
-    retry: false,
-    // A model server that comes up later is noticed without a reload.
-    refetchInterval: (query) => (query.state.status === 'error' ? MODELS_RETRY_MS : false),
-  })
-
-/** What a direct player command says and shows once it has run. */
-const DIRECT_DONE = {
-  pause: { text: 'Paused', icon: 'pause' },
-  resume: { text: 'Playing', icon: 'play' },
-  skip: { text: 'Skipped', icon: 'skip' },
-} as const
-
-const trackLabel = (track: LibraryTrack) => `${track.title} · ${track.artist}`
-
-/** The chat's answer with the stored revision's songs, length and sentence in place of its own. */
-const shownReply = (answer: BotReply, made: ProposalReply): BotReply => ({
-  ...answer,
-  tracks: made.tracks,
-  total_seconds: made.proposal.total_seconds,
-  shortfall_seconds: made.proposal.shortfall_seconds,
-  summary: made.proposal.summary,
-})
-
-const previewOf = (made: ProposalReply): Preview => ({
-  id: made.proposal.id,
-  revision: made.proposal.revision,
-  intent: made.proposal.intent,
-  overview: made.proposal.overview,
-  sampleIds: made.proposal.sample.ids,
-  complete: made.proposal.sample.complete,
-  missing: made.missing_ids.length,
-  missingIds: made.missing_ids,
-})
-
-/** What a refinement says when its proposal is gone or already refined elsewhere. */
-const REVISION_GONE = ['revision_superseded', 'proposal_not_found', 'revision_not_found']
 
 export function MusicBotProvider({ children }: { children: ReactNode }) {
   const { name } = usePetSettings()
