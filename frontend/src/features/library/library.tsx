@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import {
@@ -64,6 +65,7 @@ import {
 } from '../../ui'
 import { remember, songCount, stored, usePlayer, usePlaylistSongs } from '../player/player'
 import { queueActions } from '../player/queue-actions'
+import { QUEUE_LIMIT } from '../player/shuffle-deck'
 import { albumCountLabel, type AlbumGroup, groupAlbumEditions, yearSpan } from './album-editions'
 import { ArtistLetters, useArtistLetterJump } from './artist-letters'
 import { readReturnAnchor, revealBrowseItem, writeReturnAnchor } from './browse-anchor'
@@ -170,12 +172,25 @@ const viewSorts = {
 }
 
 /** What a playlist's footer says, from what the playlist really is. */
-const playlistFooter = (isPublic: boolean, liked: boolean) =>
-  liked
-    ? 'Every song you give a thumbs up lands here. Liked can be renamed but never deleted.'
-    : isPublic
-      ? 'Public playlist. Add songs from the search below, or remove one with the cross on its row.'
-      : 'Private to you. Add songs from the search below, or remove one with the cross on its row.'
+function playlistVisibilityLabel(isPublic: boolean, liked: boolean) {
+  if (liked) return 'LINKED TO THUMBS UP'
+  return isPublic ? 'PUBLIC' : 'PRIVATE'
+}
+
+function playlistFooter(isPublic: boolean, liked: boolean) {
+  if (liked)
+    return 'Every song you give a thumbs up lands here. Liked can be renamed but never deleted.'
+  if (isPublic)
+    return 'Public playlist. Add songs from the search below, or remove one with the cross on its row.'
+  return 'Private to you. Add songs from the search below, or remove one with the cross on its row.'
+}
+
+// Browse lists are slow to rebuild, so a closed list stays cached for a while.
+const LIST_CACHE_MINUTES = 30
+const LIST_CACHE_MS = LIST_CACHE_MINUTES * MINUTE_MS
+const TOP_SONGS_SHOWN = 5
+/** A four-cover mosaic is the most a playlist header shows. */
+const COVER_MOSAIC_TILES = 4
 
 const sumDuration = (songs: LibraryTrack[]) => songs.reduce((sum, song) => sum + song.duration, 0)
 
@@ -251,10 +266,8 @@ export function LibraryPage({
   const showBrowser = !albumId && !artistId && !playlistId
   const artistSongsMode = artistSection === 'songs'
   const browse = useLibraryBrowse(tab, showBrowser)
-  const artistOrdering = useArtistSort(
-    artistId && !albumId ? (artistSongsMode ? 'songs' : 'albums') : null,
-    artistId,
-  )
+  const artistSortKind = artistSongsMode ? 'songs' : 'albums'
+  const artistOrdering = useArtistSort(artistId && !albumId ? artistSortKind : null, artistId)
   const { deferredQuery } = browse
   const sort = browse.sort
   const selectedGenres = browse.genres
@@ -292,7 +305,7 @@ export function LibraryPage({
     enabled: ready && (tab === 'home' || tab === 'albums'),
     // Half an hour, not the default five minutes: coming back from an album after a long
     // listen should find the pages already scrolled through, not just the first one.
-    gcTime: 30 * MINUTE_MS,
+    gcTime: LIST_CACHE_MS,
   })
   const artistSearch = useMemo(() => {
     const params = new URLSearchParams({ q: deferredQuery, sort })
@@ -311,7 +324,7 @@ export function LibraryPage({
     initialPageParam: 0,
     getNextPageParam: (page) => page.next_offset ?? undefined,
     enabled: ready && tab === 'artists',
-    gcTime: 30 * MINUTE_MS,
+    gcTime: LIST_CACHE_MS,
   })
   const { jumping, jump } = useArtistLetterJump(
     {
@@ -338,7 +351,7 @@ export function LibraryPage({
     initialPageParam: 0,
     getNextPageParam: (page) => page.next_offset ?? undefined,
     enabled: ready && tab === 'tracks',
-    gcTime: 30 * MINUTE_MS,
+    gcTime: LIST_CACHE_MS,
     // Without this a filter change empties the filter menus and disables Play all until the
     // new page lands, which on a large library is seconds.
     placeholderData: keepPreviousData,
@@ -551,7 +564,9 @@ export function LibraryPage({
   // The five most played songs, whatever order the song list below is sorted in.
   const topSongs = useMemo(
     () =>
-      [...(artistTracks.data?.items ?? [])].sort((a, b) => b.playCount - a.playCount).slice(0, 5),
+      [...(artistTracks.data?.items ?? [])]
+        .sort((a, b) => b.playCount - a.playCount)
+        .slice(0, TOP_SONGS_SHOWN),
     [artistTracks.data],
   )
   const artistSongs = useMemo(
@@ -560,46 +575,36 @@ export function LibraryPage({
   )
 
   // Each tab's first page carries the whole library's filter choices.
-  const facets =
-    tab === 'tracks'
-      ? tracks.data?.pages[0]
-      : tab === 'artists'
-        ? artists.data?.pages[0]
-        : albums.data?.pages[0]
+  // Home and anything unlisted read the album list, as the tab chain this replaces did.
+  const byTab = <A, B, C, D>(values: { artists: A; tracks: B; playlists: C; albums: D }) =>
+    values[tab === 'home' ? 'albums' : tab]
+  const facets = byTab({
+    tracks: tracks.data?.pages[0],
+    artists: artists.data?.pages[0],
+    playlists: albums.data?.pages[0],
+    albums: albums.data?.pages[0],
+  })
   const genres = facets?.genres ?? []
   const years = (facets?.years ?? []).map(String)
-  const currentItems =
-    tab === 'artists'
-      ? artistItems
-      : tab === 'tracks'
-        ? trackItems
-        : tab === 'playlists'
-          ? playlistItems
-          : albumItems
-  const activeQuery =
-    tab === 'artists'
-      ? artists
-      : tab === 'tracks'
-        ? tracks
-        : tab === 'playlists'
-          ? playlists
-          : albums
-  const hasMore =
-    tab === 'artists'
-      ? artists.hasNextPage
-      : tab === 'tracks'
-        ? tracks.hasNextPage
-        : tab === 'playlists'
-          ? false
-          : albums.hasNextPage
-  const loadingMore =
-    tab === 'artists'
-      ? artists.isFetchingNextPage
-      : tab === 'tracks'
-        ? tracks.isFetchingNextPage
-        : tab === 'playlists'
-          ? false
-          : albums.isFetchingNextPage
+  const currentItems = byTab({
+    artists: artistItems,
+    tracks: trackItems,
+    playlists: playlistItems,
+    albums: albumItems,
+  })
+  const activeQuery = byTab({ artists, tracks, playlists, albums })
+  const hasMore = byTab({
+    artists: artists.hasNextPage,
+    tracks: tracks.hasNextPage,
+    playlists: false,
+    albums: albums.hasNextPage,
+  })
+  const loadingMore = byTab({
+    artists: artists.isFetchingNextPage,
+    tracks: tracks.isFetchingNextPage,
+    playlists: false,
+    albums: albums.isFetchingNextPage,
+  })
   const facetsShown = tab === 'home' || tab === 'albums' || tab === 'artists' || tab === 'tracks'
   // The phone's Filter button wears this number, so a filter chosen in the sheet is not invisible
   // once the sheet closes.
@@ -608,14 +613,12 @@ export function LibraryPage({
     selectedYears.length +
     (artistShow ? 1 : 0) +
     (visibility !== 'all' ? 1 : 0)
-  const loadedText =
-    tab === 'tracks'
-      ? `${trackItems.length} of ${trackTotal} loaded`
-      : tab === 'artists'
-        ? `${artistItems.length} of ${artistTotal} loaded`
-        : tab === 'playlists'
-          ? `${currentItems.length} loaded`
-          : `${albumItems.length} of ${albumTotal} loaded`
+  const loadedText = byTab({
+    tracks: `${trackItems.length} of ${trackTotal} loaded`,
+    artists: `${artistItems.length} of ${artistTotal} loaded`,
+    playlists: `${currentItems.length} loaded`,
+    albums: `${albumItems.length} of ${albumTotal} loaded`,
+  })
   const albumParent = parentArtistId
     ? { id: parentArtistId, name: albumDetail.data?.artist || 'artist' }
     : null
@@ -628,7 +631,7 @@ export function LibraryPage({
   const playlistCovers = [
     ...new Set((playlist?.entry ?? []).flatMap((song) => (song.coverArt ? [song.coverArt] : []))),
   ]
-    .slice(0, 4)
+    .slice(0, COVER_MOSAIC_TILES)
     .map(cover)
   if (!playlistCovers.length && playlist?.coverArt) playlistCovers.push(cover(playlist.coverArt))
   const detailTitle = playlist?.name ?? albumDetail.data?.name ?? ''
@@ -638,7 +641,28 @@ export function LibraryPage({
     ? playlistFooter(playlist.public, playlistLiked)
     : [album?.year ? `Released ${album.year}` : '', album?.genre].filter(Boolean).join(' · ')
   const detailSource = playlist ? `playlist:${playlist.id}` : `album:${albumId}`
-  const detailError = playlistId ? playlistDetail.error : albumId ? albumDetail.error : null
+  let detailError = null
+  if (playlistId) detailError = playlistDetail.error
+  else if (albumId) detailError = albumDetail.error
+  let detailCoverUrls: string[] = []
+  if (playlist) detailCoverUrls = playlistCovers
+  else if (album?.coverArt) detailCoverUrls = [cover(album.coverArt)]
+  let detailByline: ReactNode
+  if (playlist) {
+    if (playlist.owner) detailByline = <span className="text-body">By {playlist.owner}</span>
+  } else if (album?.artistId) {
+    detailByline = (
+      <Link
+        className="inline-flex w-fit items-center text-body text-accent hover:underline coarse:min-h-11"
+        to="/library/artists/$artistId"
+        params={{ artistId: album.artistId }}
+      >
+        {album.artist}
+      </Link>
+    )
+  } else {
+    detailByline = <span className="text-body">{album?.artist}</span>
+  }
   const busy =
     playCollection.isPending ||
     queueCollection.isPending ||
@@ -733,27 +757,28 @@ export function LibraryPage({
     )
 
   // A detail page starts with its own header, so it gets a slim row that carries the way back.
-  const backLabel = albumParent?.name ?? (playlistId ? 'playlists' : albumId ? 'albums' : 'artists')
+  let backTab: 'playlists' | 'albums' | 'artists' = 'artists'
+  if (playlistId) backTab = 'playlists'
+  else if (albumId) backTab = 'albums'
+  const backLabel = albumParent?.name ?? backTab
   const browsing = tab === 'home' ? 'albums' : tab
   // Classic prints the count of what the active view matches. The Listening room prints every
   // view's whole-library count in its strip: `viewCounts`, plus the playlist list's length.
-  const activeTotal =
-    browsing === 'artists'
-      ? artistTotal
-      : browsing === 'tracks'
-        ? trackTotal
-        : browsing === 'playlists'
-          ? playlistItems.length
-          : albumTotal
+  const activeTotal = {
+    artists: artistTotal,
+    tracks: trackTotal,
+    playlists: playlistItems.length,
+    albums: albumTotal,
+  }[browsing]
   const activeLoaded = !activeQuery.isLoading && !activeQuery.isError
+  const tabCountsFor = (loaded: boolean): TabCounts => (loaded ? { [browsing]: activeTotal } : {})
   const tabCounts: TabCounts =
     shell === 'room'
       ? { ...viewCounts.data, playlists: playlists.data?.items.length }
-      : activeLoaded
-        ? { [browsing]: activeTotal }
-        : {}
-  const headingActions =
-    tab === 'tracks' ? (
+      : tabCountsFor(activeLoaded)
+  let headingActions: ReactNode
+  if (tab === 'tracks') {
+    headingActions = (
       <>
         <CollectionPlayButton
           source={trackSource}
@@ -770,11 +795,14 @@ export function LibraryPage({
           <Shuffle size={15} /> Shuffle
         </Button>
       </>
-    ) : tab === 'playlists' && shell === 'classic' && !phone ? (
+    )
+  } else if (tab === 'playlists' && shell === 'classic' && !phone) {
+    headingActions = (
       <Button variant="primary" onClick={() => setShowPlaylistForm(true)}>
         <Plus size={16} /> New playlist
       </Button>
-    ) : undefined
+    )
+  }
 
   // What the sort, filter and view controls are, in one column. A phone keeps them here rather than
   // in a toolbar, so the first album is on the first screen.
@@ -883,7 +911,7 @@ export function LibraryPage({
             )}
             onClick={() => {
               if (albumParent) void navigate(artistPageLocation('albums', albumParent.id))
-              else changeTab(playlistId ? 'playlists' : albumId ? 'albums' : 'artists')
+              else changeTab(backTab)
             }}
           >
             <ChevronLeft size={16} />
@@ -1012,13 +1040,13 @@ export function LibraryPage({
               cover={
                 <CollectionCover
                   liked={playlistLiked}
-                  urls={playlist ? playlistCovers : album?.coverArt ? [cover(album.coverArt)] : []}
+                  urls={detailCoverUrls}
                   fallback={playlist ? <ListMusic /> : <Disc3 />}
                 />
               }
               eyebrow={
                 playlist
-                  ? `PLAYLIST · ${playlistLiked ? 'LINKED TO THUMBS UP' : playlist.public ? 'PUBLIC' : 'PRIVATE'}`
+                  ? `PLAYLIST · ${playlistVisibilityLabel(playlist.public, playlistLiked)}`
                   : ['ALBUM', album?.year].filter(Boolean).join(' · ')
               }
               title={detailTitle}
@@ -1036,23 +1064,7 @@ export function LibraryPage({
                   </IconButton>
                 ) : undefined
               }
-              byline={
-                playlist ? (
-                  playlist.owner ? (
-                    <span className="text-body">By {playlist.owner}</span>
-                  ) : undefined
-                ) : album?.artistId ? (
-                  <Link
-                    className="inline-flex w-fit items-center text-body text-accent hover:underline coarse:min-h-11"
-                    to="/library/artists/$artistId"
-                    params={{ artistId: album.artistId }}
-                  >
-                    {album.artist}
-                  </Link>
-                ) : (
-                  <span className="text-body">{album?.artist}</span>
-                )
-              }
+              byline={detailByline}
               meta={(playlist
                 ? [
                     songCount(detailTracks.length),
@@ -1602,9 +1614,11 @@ export function LibraryPage({
           {/* Play all and Shuffle sit in the heading. This note covers both when the whole
               selection fits; past 500 songs, Play all is capped by the saved queue and Shuffle
               keeps going, so each gets its own. */}
-          {trackTotal > 500 ? (
+          {trackTotal > QUEUE_LIMIT ? (
             <div className="grid gap-[2px] text-small text-muted">
-              <small>Plays the first 500 of {trackTotal.toLocaleString()} matching songs.</small>
+              <small>
+                Plays the first {QUEUE_LIMIT} of {trackTotal.toLocaleString()} matching songs.
+              </small>
               <small>
                 Shuffles all {trackTotal.toLocaleString()} matching songs. Each plays once before
                 any repeat.

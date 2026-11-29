@@ -26,13 +26,20 @@ import type { JobStep } from './job-steps'
 import { activeJob, failureMessage, listenHref, updateJob } from './jobs'
 import type { QueueData } from './jobs'
 
+const SETTINGS_FIX_PREFIX = 'settings:'
+const BITS_PER_KILOBIT = 1000
+// Roughly the shortest a card gets. Lists up to VIRTUALIZE_ABOVE jobs render every card instead,
+// where measuring and recycling would cost more than it saves.
+const ESTIMATED_CARD_HEIGHT_PX = 66
+const VIRTUALIZE_ABOVE = 6
+
 export function errorLink(fix: string): { href: string; text: string } | null {
   if (!fix) return null
   if (fix === 'retry') return null
   if (fix === 'card:pick') return null
   if (fix === 'report') return null
-  if (fix.startsWith('settings:')) {
-    const field = fix.slice(9)
+  if (fix.startsWith(SETTINGS_FIX_PREFIX)) {
+    const field = fix.slice(SETTINGS_FIX_PREFIX.length)
 
     return { href: `/settings#${field}`, text: 'Open Settings' }
   }
@@ -173,7 +180,7 @@ export function jobFacts(job: DownloadJob, queuedLabel: QueuedLabel) {
       : '',
     // The done line counts warnings only. A note is not a problem and is shown as text below.
     job.stage === 'done' && job.codec
-      ? `${job.codec} · ${Math.round(job.actual_bitrate / 1000)} kbps${warningCount}`
+      ? `${job.codec} · ${Math.round(job.actual_bitrate / BITS_PER_KILOBIT)} kbps${warningCount}`
       : '',
   ].filter(Boolean)
 }
@@ -623,7 +630,7 @@ export function JobList({
     getScrollElement: () => parent.current,
     // A first guess for cards not yet measured. Roughly the shortest a card gets, so the
     // scrollbar grows into place rather than shrinking back.
-    estimateSize: () => 66,
+    estimateSize: () => ESTIMATED_CARD_HEIGHT_PX,
     overscan: 3,
     // Cards differ in height and the queue reorders as jobs finish. Keying the measurement
     // cache by job keeps each height with its own card instead of with a list position.
@@ -650,7 +657,7 @@ export function JobList({
       return
     }
     setFocusedIndex(newIndex)
-    if (jobs.length > 6) {
+    if (jobs.length > VIRTUALIZE_ABOVE) {
       virtual.scrollToIndex(newIndex, { align: 'center' })
     }
     requestAnimationFrame(() => {
@@ -658,7 +665,7 @@ export function JobList({
     })
   }
 
-  if (jobs.length <= 6)
+  if (jobs.length <= VIRTUALIZE_ABOVE)
     return (
       // A bare 1fr track has a min-content floor, so one long title widened the page.
       <div className="grid grid-cols-[minmax(0,1fr)] gap-[8px]" onKeyDown={handleKeyDown}>

@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { api, jobsSchema } from '../../api'
 import type { Controls, DownloadJob } from '../../api'
+import { SECOND_MS } from '../../lib/time'
 
 export type QueueData = {
   jobs: DownloadJob[]
@@ -38,8 +39,8 @@ export function listenHref(candidate: { url: string; id: string; source: string 
 
 /** The queue line while a pause between groups of tracks is still ahead. `now` is milliseconds. */
 export function paceWaitText(paceUntil: number, now: number): string {
-  if (!(paceUntil > 0) || paceUntil * 1000 <= now) return ''
-  const time = new Date(paceUntil * 1000).toLocaleTimeString([], {
+  if (!(paceUntil > 0) || paceUntil * SECOND_MS <= now) return ''
+  const time = new Date(paceUntil * SECOND_MS).toLocaleTimeString([], {
     hour: 'numeric',
     minute: '2-digit',
   })

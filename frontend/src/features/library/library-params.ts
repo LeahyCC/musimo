@@ -58,20 +58,30 @@ export function defaultLibrarySort(tab: LibraryTab) {
   return librarySortValues[tab][0]
 }
 
+/** Largest seed the server accepts (a signed 32-bit integer). */
+export const MAX_SEED = 2_147_483_647
+// Caps that keep a hand-edited address from sending the server an unbounded filter.
+const MAX_FILTER_LENGTH = 80
+const MAX_FILTER_VALUES = 40
+const MAX_QUERY_LENGTH = 200
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
 /** One query value, or a repeated one, as a short list of text. Numbers are years. */
 function textList(value: unknown) {
-  const raw = Array.isArray(value) ? value : value === undefined || value === '' ? [] : [value]
+  const missing = value === undefined || value === ''
+  let raw: unknown[] = []
+  if (Array.isArray(value)) raw = value
+  else if (!missing) raw = [value]
   const items = raw.map((item) => {
     if (typeof item === 'string') return item.trim()
     if (typeof item === 'number' && Number.isFinite(item)) return String(item)
     return ''
   })
-  const unique = [...new Set(items.filter(Boolean).map((item) => item.slice(0, 80)))]
-  return unique.length ? unique.slice(0, 40) : undefined
+  const unique = [...new Set(items.filter(Boolean).map((item) => item.slice(0, MAX_FILTER_LENGTH)))]
+  return unique.length ? unique.slice(0, MAX_FILTER_VALUES) : undefined
 }
 
 export function validateLibrarySearch(tab: LibraryTab, search: Record<string, unknown>) {
@@ -79,7 +89,7 @@ export function validateLibrarySearch(tab: LibraryTab, search: Record<string, un
   const sort = allowed.find((item) => item === search.sort)
   const show = artistShows.find((item) => item === search.show)
   const visibility = playlistVisibility.find((item) => item === search.visibility)
-  const q = typeof search.q === 'string' ? search.q.trim().slice(0, 200) : ''
+  const q = typeof search.q === 'string' ? search.q.trim().slice(0, MAX_QUERY_LENGTH) : ''
   const result: LibraryListSearch = {}
   if (q) result.q = q
   if (sort && sort !== defaultLibrarySort(tab)) result.sort = sort
@@ -91,7 +101,7 @@ export function validateLibrarySearch(tab: LibraryTab, search: Record<string, un
     sort === 'scramble' &&
     Number.isSafeInteger(seed) &&
     seed > 0 &&
-    seed <= 2_147_483_647
+    seed <= MAX_SEED
   )
     result.seed = seed
   const genre = textList(search.genre)

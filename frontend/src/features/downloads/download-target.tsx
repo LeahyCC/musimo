@@ -7,13 +7,10 @@ import type { Controls } from '../../api'
 import { cx } from '../../lib/cx'
 
 export function formatLabel(format: string): string {
-  return format === 'original'
-    ? 'Original source quality'
-    : format === 'm4a'
-      ? 'M4A / AAC'
-      : format === 'opus'
-        ? 'Opus'
-        : 'MP3 · converted'
+  if (format === 'original') return 'Original source quality'
+  if (format === 'm4a') return 'M4A / AAC'
+  if (format === 'opus') return 'Opus'
+  return 'MP3 · converted'
 }
 
 /**

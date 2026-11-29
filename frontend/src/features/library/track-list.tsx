@@ -32,8 +32,19 @@ const tableColumns = {
     'grid-cols-[minmax(170px,2fr)_minmax(100px,1.3fr)_var(--plays-width,56px)_52px_24px] max-phone:grid-cols-[minmax(0,1fr)_24px]',
 }
 
+/** Classes for the table's column-title row, which looks different in a detail page, the room and classic. */
+function headerClass(detail: boolean, room: boolean) {
+  if (detail)
+    return 'mb-[4px] border-b border-line pb-[8px] font-mono text-caption tracking-[0.6px]'
+  if (room) return 'pb-[8px] font-mono text-caption tracking-[0.6px]'
+  return 'bg-sunken py-[10px] text-tiny font-semibold tracking-[0.5px]'
+}
+
 /** A wider plays column, for the bar drawn beside each count. */
 const PLAY_BARS_WIDTH = '[--plays-width:96px]'
+
+/** Fetch the next page once the rendered range is this many rows from the loaded end. */
+const NEAR_END_TRACKS = 15
 
 export function TrackList({
   tracks,
@@ -92,7 +103,7 @@ export function TrackList({
   })
   const virtualEnd = browseVirtual.virtual.range?.endIndex ?? -1
   useEffect(() => {
-    if (virtualize && onNearEnd && virtualEnd >= tracks.length - 15) onNearEnd()
+    if (virtualize && onNearEnd && virtualEnd >= tracks.length - NEAR_END_TRACKS) onNearEnd()
   }, [onNearEnd, tracks.length, virtualEnd, virtualize])
   const renderRow = (track: LibraryTrack, index: number) => {
     // A playlist may hold the same song twice, and the same song appears in several
@@ -126,7 +137,7 @@ export function TrackList({
               (numbering === 'none'
                 ? 'grid-cols-[minmax(170px,2fr)_minmax(100px,1fr)_52px_24px] max-phone:grid-cols-[minmax(0,1fr)_24px]'
                 : 'grid-cols-[34px_minmax(170px,2fr)_minmax(100px,1fr)_52px_24px] max-phone:grid-cols-[24px_minmax(0,1fr)_24px]'),
-            table && marked ? 'bg-transparent' : marked ? 'bg-hover' : 'bg-transparent',
+            marked && !table ? 'bg-hover' : 'bg-transparent',
           )}
           onClick={() => (current ? player.toggle() : player.playLibrary(tracks, index, source))}
         >
@@ -263,11 +274,7 @@ export function TrackList({
             // Room for the row menu, and on a playlist the remove button beside it (38px + 5px).
             'flex items-center text-faint max-phone:hidden',
             onRemove ? 'pr-[89px]' : 'pr-[46px]',
-            detail
-              ? 'mb-[4px] border-b border-line pb-[8px] font-mono text-caption tracking-[0.6px]'
-              : room
-                ? 'pb-[8px] font-mono text-caption tracking-[0.6px]'
-                : 'bg-sunken py-[10px] text-tiny font-semibold tracking-[0.5px]',
+            headerClass(detail, room),
           )}
         >
           <span className={cx('grid w-full items-center gap-[12px] px-[12px]', columns)}>

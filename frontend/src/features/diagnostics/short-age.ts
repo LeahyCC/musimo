@@ -1,3 +1,10 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../lib/time'
+
+const SECONDS_PER_MINUTE = MINUTE_MS / SECOND_MS
+const MINUTES_PER_HOUR = HOUR_MS / MINUTE_MS
+const HOURS_PER_DAY = DAY_MS / HOUR_MS
+const DAYS_PER_WEEK = 7
+
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 
 /**
@@ -6,14 +13,14 @@ const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', '
  * ran backwards reads as now.
  */
 export function shortAge(then: Date, now: Date): string {
-  const seconds = Math.floor((now.getTime() - then.getTime()) / 1000)
-  if (seconds < 60) return 'NOW'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}M`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}H`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}D`
+  const seconds = Math.floor((now.getTime() - then.getTime()) / SECOND_MS)
+  if (seconds < SECONDS_PER_MINUTE) return 'NOW'
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE)
+  if (minutes < MINUTES_PER_HOUR) return `${minutes}M`
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR)
+  if (hours < HOURS_PER_DAY) return `${hours}H`
+  const days = Math.floor(hours / HOURS_PER_DAY)
+  if (days < DAYS_PER_WEEK) return `${days}D`
 
   return `${MONTHS[then.getMonth()]} ${then.getDate()}`
 }

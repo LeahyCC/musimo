@@ -63,12 +63,13 @@ export function LibraryHeading({
   actions?: ReactNode
 }) {
   const count = counts[tab]
-  const countText =
-    count === undefined
-      ? ''
-      : tab === 'playlists'
+  let countText = ''
+  if (count !== undefined) {
+    countText =
+      tab === 'playlists'
         ? `${count.toLocaleString()} ${count === 1 ? 'playlist' : 'playlists'} · Liked always comes first`
         : `${count.toLocaleString()} ${countNouns[tab]}`
+  }
 
   if (shell === 'room')
     return (

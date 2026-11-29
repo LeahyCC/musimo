@@ -64,30 +64,36 @@ export function AlbumDownloadButton({
   const result = download.data
   const batchStatus = albumBatchStatus(queued, result ?? null)
   const disabled = complete || checkingCoverage || download.isPending
-  const iconLabel = complete
-    ? `Nothing to download for ${item.title}`
-    : checkingCoverage
-      ? `Checking coverage for ${item.title}`
-      : missingOnly
-        ? `Download missing tracks from ${item.title}`
-        : `Download ${item.title}`
+
+  function pickIconLabel() {
+    if (complete) return `Nothing to download for ${item.title}`
+    if (checkingCoverage) return `Checking coverage for ${item.title}`
+    if (missingOnly) return `Download missing tracks from ${item.title}`
+    return `Download ${item.title}`
+  }
+
+  const iconLabel = pickIconLabel()
   // With visible text the name starts with that text, so a voice command that says what the button
   // shows finds it, and the album follows to tell this button from the others on the page.
   const ariaLabel = label
     ? `${label}: ${complete || checkingCoverage ? iconLabel : item.title}`
     : iconLabel
-  const title = complete
-    ? 'Already in your library'
-    : missingOnly
-      ? 'Download album, skipping tracks in your library'
-      : 'Download every track on this album'
-  const icon = download.isPending ? (
-    <LoaderCircle size={18} className="animate-spin" />
-  ) : complete ? (
-    <Check size={18} />
-  ) : (
-    <ArrowDownToLine size={18} />
-  )
+
+  function pickTitle() {
+    if (complete) return 'Already in your library'
+    if (missingOnly) return 'Download album, skipping tracks in your library'
+    return 'Download every track on this album'
+  }
+
+  const title = pickTitle()
+
+  function pickIcon() {
+    if (download.isPending) return <LoaderCircle size={18} className="animate-spin" />
+    if (complete) return <Check size={18} />
+    return <ArrowDownToLine size={18} />
+  }
+
+  const icon = pickIcon()
   return (
     <div
       className={cx(

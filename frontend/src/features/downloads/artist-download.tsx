@@ -22,6 +22,13 @@ import { DESTINATION_PROBLEM, destinationBroken, formatLabel } from './download-
 import { artistQueueBucket, needsChoiceSentence } from './holding-choice'
 import { activeJob, updateJob, useJobs } from './jobs'
 
+// Rough size estimate only: the real bitrate depends on the source, so every target except MP3
+// (including `original`) is assumed to land near 160 kbps.
+const MP3_KBPS = 320
+const LOSSY_ESTIMATE_KBPS = 160
+const BITS_PER_BYTE = 8
+const KILOBYTES_PER_MEGABYTE = 1024
+
 const planSchema = z.object({
   albums: z.array(
     z.object({
@@ -126,8 +133,9 @@ export function ArtistDownloadButton({
     seconds += length
   }
   const albumCount = [...counts.values()].filter((count) => count > 0).length
-  const kbps = chosenFormat === 'mp3' ? 320 : 160
-  const toMegabytes = (length: number) => Math.ceil((length * kbps) / 8 / 1024)
+  const kbps = chosenFormat === 'mp3' ? MP3_KBPS : LOSSY_ESTIMATE_KBPS
+  const toMegabytes = (length: number) =>
+    Math.ceil((length * kbps) / BITS_PER_BYTE / KILOBYTES_PER_MEGABYTE)
   const megabytes = toMegabytes(seconds)
   const download = useMutation({
     mutationFn: () =>

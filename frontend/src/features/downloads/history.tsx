@@ -7,6 +7,7 @@ import { api, historySchema } from '../../api'
 import type { DownloadJob } from '../../api'
 import { InfiniteScroll } from '../../components/infinite-scroll'
 import { cx } from '../../lib/cx'
+import { SECOND_MS } from '../../lib/time'
 import { useDebounced } from '../../lib/use-debounced'
 import { EmptyPanel, ErrorBanner, Field } from '../../ui'
 import { JobDetails, useJobActions } from './job-list'
@@ -45,11 +46,16 @@ const toneDot: Record<string, string> = {
   muted: 'bg-muted',
 }
 
+// The search request waits this long after the last keystroke.
+const SEARCH_DEBOUNCE_MS = 250
+// An "until" bound far past any real timestamp, so an empty date field matches every job.
+const NO_UPPER_BOUND = '1000000000000'
+
 /** One finished job. It opens to the same details a card has: the path, matches and tool output. */
 function HistoryRow({ job }: { job: DownloadJob }) {
   const actions = useJobActions(job)
   const result = outcome(job)
-  const time = new Date(job.created_at * 1000).toLocaleTimeString([], {
+  const time = new Date(job.created_at * SECOND_MS).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
@@ -93,13 +99,13 @@ export function History() {
     [until, setUntil] = useState('')
   // The box stays immediate. The request waits for a pause in typing: a typed search reads the
   // text of every finished job while it holds the database, about a quarter second at 52k jobs.
-  const deferredQ = useDebounced(q, 250)
+  const deferredQ = useDebounced(q, SEARCH_DEBOUNCE_MS)
   const query = useInfiniteQuery({
     queryKey: ['history', deferredQ, from, until],
     initialPageParam: 0,
     queryFn: ({ signal, pageParam }) =>
       api(
-        `history?${new URLSearchParams({ q: deferredQ, since: from ? String(new Date(from).getTime() / 1000) : '0', until: until ? String(new Date(until + 'T23:59:59').getTime() / 1000) : '1000000000000', offset: String(pageParam) })}`,
+        `history?${new URLSearchParams({ q: deferredQ, since: from ? String(new Date(from).getTime() / SECOND_MS) : '0', until: until ? String(new Date(until + 'T23:59:59').getTime() / SECOND_MS) : NO_UPPER_BOUND, offset: String(pageParam) })}`,
         historySchema,
         { signal },
       ),

@@ -1,4 +1,5 @@
 import type { DownloadJob } from '../../api'
+import { SECOND_MS } from '../../lib/time'
 import type { PipelineStep, PipelineTone } from '../../ui'
 import { siteLabel } from './download-target'
 import { activeJob, errorJob, unmatchedJob } from './jobs'
@@ -61,24 +62,27 @@ const STEP_WORDS: Record<PipelineStep, string> = {
   move: 'move',
 }
 
+/** The five steps the bar fills across, in order. */
+const FRACTION_STEPS = ['match', 'download', 'convert', 'tag', 'move']
+
 /** The step a failed job stopped at, when its error code says. */
 export const failedStep = (code: string): PipelineStep | undefined => FAILED_STEP[code]
 
 const clock = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  new Date(seconds * SECOND_MS).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+function runningLabel(job: StepJob): string {
+  if (job.stage === 'downloading') {
+    return job.total ? `Downloading · ${Math.round(job.progress * 100)}%` : 'Downloading'
+  }
+  if (job.stage === 'scanning') return 'Adding to library'
+  return job.stage.charAt(0).toUpperCase() + job.stage.slice(1)
+}
 
 export function jobStep(job: StepJob): JobStep {
   const running = RUNNING_STEP[job.stage]
   if (running) {
-    const label =
-      job.stage === 'downloading'
-        ? job.total
-          ? `Downloading · ${Math.round(job.progress * 100)}%`
-          : 'Downloading'
-        : job.stage === 'scanning'
-          ? 'Adding to library'
-          : job.stage.charAt(0).toUpperCase() + job.stage.slice(1)
-    return { current: running, tone: 'good', label }
+    return { current: running, tone: 'good', label: runningLabel(job) }
   }
   if (job.stage === 'done') return { current: 'done', tone: 'good', label: 'Done' }
   if (job.stage === 'failed') {
@@ -112,9 +116,9 @@ export function jobFraction(job: StepJob): number {
   if (job.stage === 'done' || job.stage === 'failed') return 1
   const step = RUNNING_STEP[job.stage]
   if (!step) return 0
-  const index = ['match', 'download', 'convert', 'tag', 'move'].indexOf(step)
+  const index = FRACTION_STEPS.indexOf(step)
   const within = step === 'download' && job.total ? job.progress : 0
-  return (index + within) / 5
+  return (index + within) / FRACTION_STEPS.length
 }
 
 export type JobGroup = {
@@ -153,15 +157,11 @@ export type SegmentState = 'done' | 'running' | 'failed' | 'waiting'
 
 /** One segment per track for a batch's bar. A missing recording counts as failed here too. */
 export function batchSegments(jobs: readonly DownloadJob[]): SegmentState[] {
-  return jobs.map((job) =>
-    job.stage === 'done'
-      ? 'done'
-      : job.stage === 'failed'
-        ? 'failed'
-        : RUNNING_STEP[job.stage]
-          ? 'running'
-          : 'waiting',
-  )
+  return jobs.map((job): SegmentState => {
+    if (job.stage === 'done') return 'done'
+    if (job.stage === 'failed') return 'failed'
+    return RUNNING_STEP[job.stage] ? 'running' : 'waiting'
+  })
 }
 
 export function batchTally(jobs: readonly DownloadJob[]) {
@@ -258,6 +258,9 @@ export function sourcesTried(job: Pick<DownloadJob, 'candidates'>) {
 
 export type MatchConfidence = { tone: 'good' | 'warn'; text: string }
 
+/** From this score up a chosen candidate reads as a confident match rather than one to check. */
+const GOOD_MATCH_SCORE = 0.75
+
 /**
  * What a finished job knows about how good its match was: the check-match flag, else the chosen
  * candidate's score. Podcasts, links and older jobs carry neither, and get no badge.
@@ -269,12 +272,12 @@ export function matchConfidence(
   const chosen = job.candidates.find((candidate) => candidate.id === job.selected)
   if (!chosen) return null
   const percent = Math.round(chosen.score * 100)
-  return { tone: chosen.score >= 0.75 ? 'good' : 'warn', text: `${percent}% match` }
+  return { tone: chosen.score >= GOOD_MATCH_SCORE ? 'good' : 'warn', text: `${percent}% match` }
 }
 
 /** Midnight before `seconds`, as a key two jobs on the same local day share. */
 const dayStart = (seconds: number) => {
-  const date = new Date(seconds * 1000)
+  const date = new Date(seconds * SECOND_MS)
   date.setHours(0, 0, 0, 0)
   return date.getTime()
 }
@@ -282,8 +285,8 @@ const dayStart = (seconds: number) => {
 /** "TODAY · SAT 17 OCT", "YESTERDAY", "THU 15 OCT". `now` is milliseconds. */
 export function dayLabel(seconds: number, now: number): string {
   const day = dayStart(seconds)
-  const today = dayStart(now / 1000)
-  const date = new Date(seconds * 1000)
+  const today = dayStart(now / SECOND_MS)
+  const date = new Date(seconds * SECOND_MS)
   const named = date
     .toLocaleDateString([], {
       weekday: 'short',
@@ -317,4 +320,4 @@ export function withDays<T extends { created_at: number }>(rows: readonly T[], n
 
 /** Finished on or after midnight today, local time. `now` is milliseconds. */
 export const finishedToday = (job: Pick<DownloadJob, 'updated_at'>, now: number) =>
-  job.updated_at * 1000 >= dayStart(now / 1000)
+  job.updated_at * SECOND_MS >= dayStart(now / SECOND_MS)

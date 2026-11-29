@@ -176,6 +176,26 @@ export function DownloadButton({ item, className }: { item: MusicResult; classNa
     houseButton.current?.focus()
   }, [asking])
   const editionNote = editionSentence(item.ownership, item.matched_album)
+  const destinationText = `${target || settings.data?.destination.value || '(not set)'} · ${formatLabel(selected)}`
+
+  function pressLabel() {
+    if (existing) return `${item.title} is ${existing.stage}`
+    if (failed) return `Retry ${item.title}. ${failureMessage(failed)}`
+    return `Download ${item.title} to ${destinationText}`
+  }
+
+  function pressTitle() {
+    if (existing?.stage) return existing.stage
+    if (failed) return failureMessage(failed)
+    return `to ${destinationText}`
+  }
+
+  function pressIcon() {
+    if (existing) return <Clock size={17} />
+    if (failed) return <RotateCcw size={17} />
+    return <ArrowDownToLine size={17} />
+  }
+
   return (
     // The native option list takes the select's transparent background otherwise, which some
     // engines paint white under light text.
@@ -185,33 +205,15 @@ export function DownloadButton({ item, className }: { item: MusicResult; classNa
           match keeps the arrow and asks first. The format lives in the options popover. */}
       {press !== 'hide' && (
         <IconButton
-          aria-label={
-            existing
-              ? `${item.title} is ${existing.stage}`
-              : failed
-                ? `Retry ${item.title}. ${failureMessage(failed)}`
-                : `Download ${item.title} to ${target || settings.data?.destination.value || '(not set)'} · ${formatLabel(selected)}`
-          }
-          title={
-            existing?.stage
-              ? existing.stage
-              : failed
-                ? failureMessage(failed)
-                : `to ${target || settings.data?.destination.value || '(not set)'} · ${formatLabel(selected)}`
-          }
+          aria-label={pressLabel()}
+          title={pressTitle()}
           disabled={Boolean(existing) || mutation.isPending || hold.isPending}
           onClick={() => {
             if (press === 'ask') setAsking(true)
             else mutation.mutate()
           }}
         >
-          {existing ? (
-            <Clock size={17} />
-          ) : failed ? (
-            <RotateCcw size={17} />
-          ) : (
-            <ArrowDownToLine size={17} />
-          )}
+          {pressIcon()}
         </IconButton>
       )}
       <IconButton

@@ -4,6 +4,9 @@ import { createPortal } from 'react-dom'
 
 import { cx } from '../../lib/cx'
 
+/** How long the letter bubble lingers after the pointer leaves, so a quick re-entry does not flicker. */
+const LETTER_HIDE_DELAY_MS = 350
+
 export type ArtistLetter = { letter: string; offset: number }
 
 type JumpPage = { items: { id: string }[] }
@@ -181,7 +184,7 @@ function LetterRail({
   const end = () => {
     showing.current = null
     window.clearTimeout(hide.current)
-    hide.current = window.setTimeout(() => setActive(null), 350)
+    hide.current = window.setTimeout(() => setActive(null), LETTER_HIDE_DELAY_MS)
   }
 
   const strip = (

@@ -8,6 +8,44 @@ import { usePhone } from '../../lib/use-phone'
 import { revealBrowseItem } from './browse-anchor'
 import type { ViewMode } from './collection-items'
 
+// Browse layout sizes in px. The Listening room is the denser layout, hence the tighter cards and wider list gap.
+/** Width assumed for the first pass, before the container has been measured. */
+const FALLBACK_WIDTH_PX = 1024
+/** Row height guess before measuring; measured rows replace it. */
+const ESTIMATE_ROW_PX = 200
+const LIST_ROW_PX = 56
+/** Height of the two lines of copy under a square cover. */
+const CARD_COPY_PX = 54
+/** Rows rendered beyond the visible window. */
+const OVERSCAN_ROWS = 3
+/** Fetch the next page once the rendered range is this many rows from the loaded end. */
+const NEAR_END_ROWS = 3
+const REVEAL_MAX_ATTEMPTS = 10
+const REVEAL_RETRY_MS = 100
+
+const GRID_GAP_PX = { room: 14, classic: 18 }
+const LIST_GAP_PX = { room: 2, classic: 0 }
+const MIN_COLUMN_PX = {
+  album: { room: 150, classic: 156 },
+  artist: { room: 130, classic: 140 },
+}
+/** Space under each grid row. */
+const ROW_PAD_PX = { room: 22, classic: 24 }
+
+const density = (room: boolean) => (room ? 'room' : 'classic')
+
+function rowGap(layout: ViewMode, room: boolean) {
+  return (layout === 'list' ? LIST_GAP_PX : GRID_GAP_PX)[density(room)]
+}
+
+function minColumnWidth(kind: 'album' | 'artist', room: boolean) {
+  return MIN_COLUMN_PX[kind][density(room)]
+}
+
+function rowPad(room: boolean) {
+  return ROW_PAD_PX[density(room)]
+}
+
 /**
  * The virtualizer for a browse list, on whichever scroller the shell uses: the
  * Listening room's `#main` pane on a wide window, the window everywhere else.
@@ -111,23 +149,25 @@ export function VirtualBrowse<T extends { id: string }>({
   cacheKey?: string
   renderItem: (item: T) => ReactNode
 }) {
-  const gap = layout === 'list' ? (room ? 2 : 0) : room ? 14 : 18
-  const minColumn = kind === 'album' ? (room ? 150 : 156) : room ? 130 : 140
+  const gap = rowGap(layout, room)
+  const minColumn = minColumnWidth(kind, room)
   // A first pass at the column count, before the container has been measured.
   const columnsFor = (measured: number) =>
-    layout === 'list' ? 1 : Math.max(1, Math.floor(((measured || 1024) + gap) / (minColumn + gap)))
+    layout === 'list'
+      ? 1
+      : Math.max(1, Math.floor(((measured || FALLBACK_WIDTH_PX) + gap) / (minColumn + gap)))
   const { container, width, useElement, scrollMargin, virtual } = useBrowseVirtual({
     countFor: (measured) => Math.ceil(items.length / columnsFor(measured)),
-    estimate: 200,
+    estimate: ESTIMATE_ROW_PX,
     // A row is a square cover, its two lines of copy and the gap under it, so the first
     // layout is already the right height and rows do not jump as they are measured.
     estimateFor: (measured) => {
-      if (layout === 'list') return 56 + gap
+      if (layout === 'list') return LIST_ROW_PX + gap
       const cols = columnsFor(measured)
       const itemWidth = measured ? (measured - (cols - 1) * gap) / cols : minColumn
-      return itemWidth + 54 + (room ? 22 : 24)
+      return itemWidth + CARD_COPY_PX + rowPad(room)
     },
-    overscan: 3,
+    overscan: OVERSCAN_ROWS,
     room,
   })
   const columns = columnsFor(width)
@@ -157,7 +197,7 @@ export function VirtualBrowse<T extends { id: string }>({
 
   const rangeEnd = virtual.range?.endIndex ?? -1
   useEffect(() => {
-    if (onNearEnd && rangeEnd >= rows - 3) onNearEnd()
+    if (onNearEnd && rangeEnd >= rows - NEAR_END_ROWS) onNearEnd()
   }, [onNearEnd, rangeEnd, rows])
 
   useEffect(() => {
@@ -171,13 +211,13 @@ export function VirtualBrowse<T extends { id: string }>({
     const timer = setInterval(() => {
       attempts += 1
       const revealed = revealBrowseItem(revealId)
-      if (revealed || attempts >= 10) {
+      if (revealed || attempts >= REVEAL_MAX_ATTEMPTS) {
         clearInterval(timer)
         // Done either way: after ~1s the row is not coming, and leaving the request
         // open would re-yank the scroll on every later render.
         onRevealDone(revealId)
       }
-    }, 100)
+    }, REVEAL_RETRY_MS)
     return () => clearInterval(timer)
     // `virtual` is a new object on every render, so it stays out of the dependencies.
   }, [columns, items, onRevealDone, revealId])
@@ -203,7 +243,7 @@ export function VirtualBrowse<T extends { id: string }>({
           )}
           style={{
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-            paddingBottom: layout === 'list' ? gap : room ? 22 : 24,
+            paddingBottom: layout === 'list' ? gap : rowPad(room),
             transform: `translateY(${row.start - (useElement ? 0 : scrollMargin)}px)`,
           }}
         >

@@ -36,6 +36,9 @@ export function browseAnchorElement(id: string) {
   return document.querySelector(`[data-browse-anchor="${CSS.escape(id)}"]`)
 }
 
+/** How close to a pane edge an item may sit before it is scrolled to the middle. */
+const EDGE_MARGIN_PX = 24
+
 /**
  * Puts a card back on screen and gives it the focus it had when it was opened, if it is
  * not already in view. Returns false when the card is not rendered (yet, or any more).
@@ -51,7 +54,8 @@ export function revealBrowseItem(id: string) {
   const paneIsScroller = Boolean(paneRect && pane && pane.scrollHeight > pane.clientHeight)
   const top = paneIsScroller && paneRect ? paneRect.top : 0
   const bottom = paneIsScroller && paneRect ? paneRect.bottom : window.innerHeight
-  if (rect.bottom < top + 24 || rect.top > bottom - 24) element.scrollIntoView({ block: 'center' })
+  if (rect.bottom < top + EDGE_MARGIN_PX || rect.top > bottom - EDGE_MARGIN_PX)
+    element.scrollIntoView({ block: 'center' })
   const opener =
     element.querySelector<HTMLElement>('button[aria-label^="Open "]') ??
     element.querySelector<HTMLElement>('button')

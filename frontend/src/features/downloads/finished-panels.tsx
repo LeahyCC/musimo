@@ -135,14 +135,16 @@ export function NoMatchPanel({
   )
 }
 
-const causeIcon = (code: string) =>
-  ['COOKIES_EXPIRED', 'AGE_RESTRICTED', 'POT_MISSING'].includes(code) ? (
-    <KeyRound size={16} aria-hidden="true" />
-  ) : ['DEST_UNWRITABLE', 'DISK_FULL', 'MOVE_FAILED'].includes(code) ? (
-    <HardDrive size={16} aria-hidden="true" />
-  ) : (
-    <TriangleAlert size={16} aria-hidden="true" />
-  )
+function causeIcon(code: string) {
+  if (['COOKIES_EXPIRED', 'AGE_RESTRICTED', 'POT_MISSING'].includes(code)) {
+    return <KeyRound size={16} aria-hidden="true" />
+  }
+
+  if (['DEST_UNWRITABLE', 'DISK_FULL', 'MOVE_FAILED'].includes(code)) {
+    return <HardDrive size={16} aria-hidden="true" />
+  }
+  return <TriangleAlert size={16} aria-hidden="true" />
+}
 
 /** Failures grouped by what went wrong, each group with its hint and the fix that clears it. */
 export function ErrorsPanel({

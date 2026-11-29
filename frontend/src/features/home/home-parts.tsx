@@ -42,6 +42,18 @@ export function Cover({
   )
 }
 
+/** What the main play button does next: pause, resume a paused live track, or replay a finished one. */
+export function playButtonLabel(current: { live: boolean; playing: boolean }): string {
+  if (current.playing) return 'Pause'
+  return current.live ? 'Resume' : 'Play again'
+}
+
+/** The eyebrow over the Continue card. Only a live player can be playing or paused. */
+export function continueStatus(current: { live: boolean; playing: boolean }): string {
+  if (!current.live) return '● LAST PLAYED'
+  return current.playing ? '● PLAYING' : '● PAUSED'
+}
+
 /** The time of render, kept for the life of the page so a dashboard does not shift under the pointer. */
 export const useNow = () => useState(Date.now)[0]
 
