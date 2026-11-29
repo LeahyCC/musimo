@@ -4,7 +4,7 @@ Now Playing is a stage that can go full screen in the tab or pop out into a floa
 
 ## Two layouts
 
-The page follows the layout chosen in Settings › Yours (`musimo.layout`, see [the UI refactor plan](ui-refactor-plan.md)). Both have every control below; they place them differently. The prototypes are `design/ui-refactor/Musimo A.dc.html` (Classic) and `Musimo B.dc.html` (Listening room).
+The page follows the layout chosen in Settings › Yours (`musimo.layout`, see [the UI refactor plan](history/ui-refactor-plan.md)). Both have every control below; they place them differently. The prototypes are `design/ui-refactor/Musimo A.dc.html` (Classic) and `Musimo B.dc.html` (Listening room).
 
 ```
 Classic                                        Listening room

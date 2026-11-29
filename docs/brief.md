@@ -1,3 +1,5 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Build a self-hosted music search and download app (replacement for musikat)
 
 You are the lead engineer on a new project. Read all of this before you write anything. Where this document says "decide", I want your own research and your own recommendation, with reasons. Where it says "fixed", do not argue, just build it.

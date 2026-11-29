@@ -17,7 +17,7 @@ genre: the genre itself keep the file tags                    the model never ov
 
 - **Tempo is much better than librosa, but half or double time remains.** On the songs the method was built on, Beat This! matches Deezer within 2 BPM on 63 of 84, against librosa's 43. On [100 fresh songs](#fresh-songs-on-the-graphics-card) it matched 66 of 99, with 19 at half or double and 14 other. The confidence rule does not catch half or double: 13 of the 79 songs it calls sure are at half or double Deezer's value. Several of those look like Deezer doubling hip-hop, so the true error is lower, but only a listen can say which one is right. Octive's "faster" and "slower" should allow for half or double.
 - **The graphics card makes a full scan practical.** 0.61 s a song on the RTX 5080 against 5.6 s on one CPU core, with 165 MB of graphics memory.
-- **Genre: the check can replace a full listen, the tags stay.** The model agrees with the tag's broad genre (in its top 3) on 267 of 279 songs. The 7 it flags are a short review list. It cannot judge speech clips, and Colin's own labels on 14 October had it tied with the tags ([genre label review](genre-label-review.md)).
+- **Genre: the check can replace a full listen, the tags stay.** The model agrees with the tag's broad genre (in its top 3) on 267 of 279 songs. The 7 it flags are a short review list. It cannot judge speech clips, and Colin's own labels on 14 October had it tied with the tags ([genre label review](history/genre-label-review.md)).
 - **Licence:** Beat This! is MIT, code and weights, and can ship. Essentia's models are non-commercial and the Essentia library is AGPL. Fine on Colin's own server, not something Musimo's MIT release can bundle.
 
 ## Tempo

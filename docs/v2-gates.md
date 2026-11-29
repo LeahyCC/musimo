@@ -13,7 +13,7 @@ Owner answers are marked **Colin**. Everything else is a recommendation Colin as
 - Note, 27 November 2026: the host line said one RTX 5080 16 GB through PAIR, which was out of date.
 - Note, 2 November 2026: the host line used to say 32 GB RAM, which was out of date. Colin: "128 GB is the one to trust, the doc is old." Stock `llama3.1:8b` was installed on 2 November as the baseline; Colin's reason: "Abliterated models skew safety tests."
 - **Colin:** candidates are 9B to 12B models. Claude does not inspect or download models on that machine. Colin installs the candidates.
-- Recommended shortlist rule: two to four instruct models in that range that Ollama can run with structured JSON output, at Q4_K_M or Q5_K_M, whose licence allows personal use. Each must fit in VRAM with `num_ctx` 8192 and no CPU offload. llama3.1:8b passed 20/20 in the [earlier check](music-bot-review-fixes.md) and is kept as the baseline, not as a candidate.
+- Recommended shortlist rule: two to four instruct models in that range that Ollama can run with structured JSON output, at Q4_K_M or Q5_K_M, whose licence allows personal use. Each must fit in VRAM with `num_ctx` 8192 and no CPU offload. llama3.1:8b passed 20/20 in the [earlier check](history/music-bot-review-fixes.md) and is kept as the baseline, not as a candidate.
 - Each model is run with temperature 0 and a fixed seed. Each case runs three times so the report shows whether answers change between runs.
 
 ### The prompt suite
@@ -65,7 +65,7 @@ Pass marks, on at least 50 recorded engine outcomes rendered in both voices:
 
 ### Labels
 
-- **Colin:** see the repo. The [genre trial](genre-analysis-trial.md) has 28 clips Colin labelled on 14 October. The 13 held-out answers have been opened and reviewed, so they cannot validate a new candidate ([label review](genre-label-review.md)). All 28 become development data.
+- **Colin:** see the repo. The [genre trial](history/genre-analysis-trial.md) has 28 clips Colin labelled on 14 October. The 13 held-out answers have been opened and reviewed, so they cannot validate a new candidate ([label review](history/genre-label-review.md)). All 28 become development data.
 - Recommended: a new blind set of about 120 clips, labelled with the existing review page. Half development, half held-out. The held-out export is checksummed and not opened until every frozen candidate has run once.
 - The set is chosen for the hard cases in #179: liquid versus other drum and bass, vocal versus instrumental, loud but mellow versus quiet but intense, tempo changes, long intros and spoken word. Labels say what was heard in the section played, and allow "unknown".
 - The blind set is built by `scripts/pick_label_4a.py`, labelled at `/label-4a`, and exported by `scripts/export_label_4a.py`. See `evals/audio/README.md` for the label meanings, the seal rule and the run commands.

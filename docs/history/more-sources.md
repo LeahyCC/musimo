@@ -1,6 +1,8 @@
+> History. Kept for the why; it does not describe the app today.
+
 # More sources: what shipped
 
-This began as a plan for five things yt-dlp makes possible beyond the Deezer to YouTube road: pasted links, a second match source, indie sites, mixes and radio, and the Internet Archive. All five are built. This file is now the record: what each phase shipped, what was tried against real sites and what was not, and what is still open. [Downloads](downloads.md) says how each part behaves today, and the [brief](brief.md) (sections 3, 4.2 and 7) holds the original scope.
+This began as a plan for five things yt-dlp makes possible beyond the Deezer to YouTube road: pasted links, a second match source, indie sites, mixes and radio, and the Internet Archive. All five are built. This file is now the record: what each phase shipped, what was tried against real sites and what was not, and what is still open. [Downloads](../downloads.md) says how each part behaves today, and the [brief](../brief.md) (sections 3, 4.2 and 7) holds the original scope.
 
 ```text
 before   Deezer result ----> YouTube search ----> file
@@ -108,7 +110,7 @@ Shipped:
 
 Checked: tests, and `frontend/e2e/links.spec.ts` in a browser at desktop and phone width (keyboard, axe, touch sizes, cancelling a lookup). That spec stubs the server for most cases and uses the real one for the refusal of an unlisted site and a Spotify link. Real downloads from the Internet Archive, Bandcamp and SoundCloud went through the sheet or the smoke test (see What was checked). The lookup on a real SoundCloud track found no catalog match, and no record here shows a confident hit on a real link.
 
-Checked for real on 19 September 2026 with yt-dlp 2026.8.19, on Windows without Docker: `https://www.youtube.com/watch?v=aqz-KE-bpKQ` (Blender Foundation, CC BY) resolved in about 5 seconds, queued, downloaded, and landed as Opus at 126 kbps with the note "Tagged from YouTube, no catalog match". One attempt. Not checked: a YouTube playlist or channel link, and a confident Deezer hit on a real link. The sheet's results are not written up in [UI verification](ui-verification.md).
+Checked for real on 19 September 2026 with yt-dlp 2026.8.19, on Windows without Docker: `https://www.youtube.com/watch?v=aqz-KE-bpKQ` (Blender Foundation, CC BY) resolved in about 5 seconds, queued, downloaded, and landed as Opus at 126 kbps with the note "Tagged from YouTube, no catalog match". One attempt. Not checked: a YouTube playlist or channel link, and a confident Deezer hit on a real link. The sheet's results are not written up in [UI verification](../ui-verification.md).
 
 Open: AcoustID as a fallback for junk metadata, and catalog imports from Spotify and Apple Music links. Neither is built.
 
@@ -118,7 +120,7 @@ Shipped, then replaced: the old "Use SoundCloud when YouTube has no match" switc
 
 Checked: tests on canned search results in `tests/test_worker.py`.
 
-Not checked: a real `scsearch8` search through the worker, and whether real SoundCloud search results have the numeric IDs the candidate rule expects. Match precision is **not measured**: `scripts/match_benchmark.py --source soundcloud` exists, but the 100-case corpus has no SoundCloud rows, so the two thresholds are chosen, not measured (see [measurements](measurements.md)).
+Not checked: a real `scsearch8` search through the worker, and whether real SoundCloud search results have the numeric IDs the candidate rule expects. Match precision is **not measured**: `scripts/match_benchmark.py --source soundcloud` exists, but the 100-case corpus has no SoundCloud rows, so the two thresholds are chosen, not measured (see [measurements](../measurements.md)).
 
 Open: measure the corpus against SoundCloud, then decide whether the switch should default to on.
 
@@ -163,13 +165,13 @@ Open: a track whose files are all WAV or SHN fails with `DOWNLOAD_FAILED`.
 ## Testing
 
 - The Python tests use the `Downloader` protocol with canned info dicts per site, so CI never touches a real site.
-- `scripts/source_probe.py` gives its PO token argument to YouTube addresses only, and `--site-list` reads one public, openly licensed address per site from `scripts/source_probe_sites.json`. Results are in [measurements](measurements.md) with the date and yt-dlp version.
-- `scripts/download_smoke.py` has three cases: `wikimedia`, `link` (an Internet Archive track) and `bandcamp`. See [testing](testing.md#reliability-and-indexing-checks).
+- `scripts/source_probe.py` gives its PO token argument to YouTube addresses only, and `--site-list` reads one public, openly licensed address per site from `scripts/source_probe_sites.json`. Results are in [measurements](../measurements.md) with the date and yt-dlp version.
+- `scripts/download_smoke.py` has three cases: `wikimedia`, `link` (an Internet Archive track) and `bandcamp`. See [testing](../testing.md#reliability-and-indexing-checks).
 - The review sheet has `frontend/e2e/links.spec.ts`.
 
 ## Docs that carry the detail
 
-[Downloads](downloads.md) (flow, error table, layouts), [architecture](architecture.md) (API list, the "not yet implemented" list, the pause wording), [settings](settings.md) (the stored SoundCloud switch), [search](search.md) (link handling in the search box), [roadmap](roadmap.md) and `CHANGELOG.md`.
+[Downloads](../downloads.md) (flow, error table, layouts), [architecture](../architecture.md) (API list, the "not yet implemented" list, the pause wording), [settings](../settings.md) (the stored SoundCloud switch), [search](../search.md) (link handling in the search box), [roadmap](../roadmap.md) and `CHANGELOG.md`.
 
 ## Starting choices
 

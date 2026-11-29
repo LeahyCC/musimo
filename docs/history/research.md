@@ -1,6 +1,8 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Musimo: research and decisions
 
-Checked 6 September 2026, Hawaii time (7 September UTC). These findings separate source documentation, local observations, and proposals. The brief is in [brief.md](brief.md). No existing downloader code is reused.
+Checked 6 September 2026, Hawaii time (7 September UTC). These findings separate source documentation, local observations, and proposals. The brief is in [brief.md](../brief.md). No existing downloader code is reused.
 
 Names considered: **Musimo**, Crate, Sideband. Choose Musimo: short, easy to say, and already the workspace name. Name availability has not been checked.
 
@@ -23,7 +25,7 @@ The [PO token guide](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide) curre
 
 Treat AAC around 128 kbps and Opus around 130–160 kbps as typical, not fixed ceilings or guaranteed formats. Premium can expose 256 kbps AAC, but no Premium account was tested here. Record the selected format and probe the actual file. FLAC/320 kbps encoding cannot restore lost information. Opus commonly arrives inside WebM; producing `.opus` may require a lossless remux, even though no audio encoding occurs. [spotDL's audio notes](https://github.com/spotDL/spotify-downloader/blob/master/docs/usage.md) also distinguish output bitrate from source quality.
 
-Docker experiments and their sample limitations are recorded in [measurements.md](measurements.md). A retired yt-dlp fixture failed three times as unavailable. Its replacement, Blender's official Big Buck Bunny film, completed 50/50 full audio downloads with no retries: median 3.978 s, p95 5.751 s. Extracted format 251 was Opus in WebM at a reported 128.612 kbps, 10,202,210 bytes; AAC format 140 reported 129.481 kbps. No format 141 appeared. These are extractor estimates, not a post-download ffprobe measurement. Repetition of one accessible film is a transport test, not a representative music error rate. A distinct music sample and Premium comparison remain release gates.
+Docker experiments and their sample limitations are recorded in [measurements.md](../measurements.md). A retired yt-dlp fixture failed three times as unavailable. Its replacement, Blender's official Big Buck Bunny film, completed 50/50 full audio downloads with no retries: median 3.978 s, p95 5.751 s. Extracted format 251 was Opus in WebM at a reported 128.612 kbps, 10,202,210 bytes; AAC format 140 reported 129.481 kbps. No format 141 appeared. These are extractor estimates, not a post-download ffprobe measurement. Repetition of one accessible film is a transport test, not a representative music error rate. A distinct music sample and Premium comparison remain release gates.
 
 ## 2. Deezer
 
@@ -53,7 +55,7 @@ In a subsequent live transfer throttled to 50 KB/s, process-group SIGTERM comple
 
 ## 6. aria2c
 
-Omit it by default. Five paired trials of each downloader, alternating order, downloaded the same 10.2 MB audio fixture successfully. Native median was **4.201 s**; aria2c median was **12.933 s**, about 3.1 times slower. Both included a fresh yt-dlp process and extraction, disabled cache and retries, and used the same network. This sample supports the decision for this setup, not a universal claim about aria2. It also adds subprocess and continuation complexity. Reconsider only if another real workload shows a material gain without extra failures. Raw trials are in [aria2.json](evidence/aria2.json).
+Omit it by default. Five paired trials of each downloader, alternating order, downloaded the same 10.2 MB audio fixture successfully. Native median was **4.201 s**; aria2c median was **12.933 s**, about 3.1 times slower. Both included a fresh yt-dlp process and extraction, disabled cache and retries, and used the same network. This sample supports the decision for this setup, not a universal claim about aria2. It also adds subprocess and continuation complexity. Reconsider only if another real workload shows a material gain without extra failures. Raw trials are in [aria2.json](../evidence/aria2.json).
 
 ## 7. Resolver
 
@@ -97,4 +99,4 @@ Additional projects found: [SoulSync](https://github.com/Nezreka/SoulSync) has v
 9. Hot updater rollback needs a separate versioned installation, not pip overwriting a running worker's environment. Keep updates manual and pinned until that exists.
 10. shadcn now defaults to [Base UI](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default). Do not assume Radix props. The initial shell only needs native controls; add accessible complex primitives as their screens arrive.
 
-Research gaps stay visible in [measurements.md](measurements.md). Phase 1 can establish storage, settings, realtime delivery and diagnostics without treating an unmeasured resolver as validated.
+Research gaps stay visible in [measurements.md](../measurements.md). Phase 1 can establish storage, settings, realtime delivery and diagnostics without treating an unmeasured resolver as validated.

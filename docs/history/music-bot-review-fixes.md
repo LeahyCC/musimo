@@ -1,3 +1,5 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Milestone 1 review fixes
 
 See [the final milestone 1 checks](music-bot-finish-review.md) for capability-aware request controls, updated model results and the complete green browser rerun. The results below are the earlier review record.
@@ -17,7 +19,7 @@ Backend: 426 tests passed, including 14 bot tests, the queue API ordering check 
 
 The bot and queue-editing browser run finished with 72 passes, three existing drag-test platform skips and one phone test assertion that read local storage before asynchronous validation finished. That assertion now waits for the edit. The corrected 701-song test then passed on Chromium, Firefox, WebKit and phone (four passes). Every bot and queue-editing case has passed on its applicable projects; the combined run itself was not fully green. The hung-save cases passed in all four projects: a save was held past its deadline, further edits and Undo were made, and the stale save was released without changing the restored state.
 
-The separate live Ollama browser flow passed on desktop and phone (two passes), using qwen2.5-coder:7b, generated files, the scanner, SQLite, actual stream URLs and browser audio. It verified the hour request, honest shortage, artist removal, persisted queue and Undo. There were no API route mocks in these two checks. New screenshots: [desktop](assets/music-bot-desktop.png), [phone](assets/music-bot-phone.png). The full-page phone image includes the fixed player at its viewport position.
+The separate live Ollama browser flow passed on desktop and phone (two passes), using qwen2.5-coder:7b, generated files, the scanner, SQLite, actual stream URLs and browser audio. It verified the hour request, honest shortage, artist removal, persisted queue and Undo. There were no API route mocks in these two checks. New screenshots: [desktop](../assets/music-bot-desktop.png), [phone](../assets/music-bot-phone.png). The full-page phone image includes the fixed player at its viewport position.
 
 Production build, ESLint, Prettier and browser-test types pass. The existing build chunk-size warning remains. `git diff --check` passes. A preservation comparison found the seven unrelated initial diffs byte-identical; original additions in shared files remain, allowing the requested assertion formatting and schema-version advance.
 

@@ -142,7 +142,7 @@ Phase 1 added three more, because nothing above could express them:
 | `--color-media`        | Solid backing behind artwork and the visualizer                                    | `#020305` |
 | `--color-on-media`     | Text and icons over artwork or the scrim; stays light when the page text goes dark | `#ffffff` |
 
-The UI refactor's Foundation card added two more, and the frequency-coloured waveform three (see the mapping in [ui-refactor-plan.md](ui-refactor-plan.md#colour-tokens)):
+The UI refactor's Foundation card added two more, and the frequency-coloured waveform three (see the mapping in [ui-refactor-plan.md](history/ui-refactor-plan.md#colour-tokens)):
 
 | Token                | Role                                                            | Value     |
 | -------------------- | --------------------------------------------------------------- | --------- |

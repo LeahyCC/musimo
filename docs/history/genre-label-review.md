@@ -1,3 +1,5 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Genre review against Colin's labels
 
 14 October 2026. All 28 exported answers were marked clear: 15 development and 13 held-out. The review records answers before revealing predictions. These are Colin's judgements of the auditioned sections, not verified whole-recording genres or a population benchmark.

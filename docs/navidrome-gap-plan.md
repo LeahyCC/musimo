@@ -1,6 +1,6 @@
 # Plan: close the gaps left by removing Navidrome
 
-Status: implementation underway. This follows [the replacement review](navidrome-replacement-review.md). The progress note distinguishes completed work from the remaining plan.
+Status: implementation underway. This follows [the replacement review](history/navidrome-replacement-review.md). The progress note distinguishes completed work from the remaining plan.
 
 Progress, 13 October 2026: the unmocked player test and synthetic browsing benchmark are implemented. The real-file test passes on Chromium, Firefox, WebKit and the phone project. All 400 existing backend tests pass after fixing a connection leak when refusing a newer database; 367 frontend unit tests pass. The older mocked WebKit player specs still fail on this Windows run, while the unmocked test passes; that baseline issue remains open. The importer is implemented with a dry run against the actual Navidrome schema and a successful write/repeat rehearsal on backup copies. The selected account has now been imported into the backed-up live database: 244 track count/date updates, four song likes, 32 artist favourites and six playlists. The existing Liked playlist and queue were preserved. One unmatched artist favourite remains in the report. The restarted service is healthy, and its API returns the imported playlists, likes and play counts. Live listening, deployment and the remaining features are not complete.
 

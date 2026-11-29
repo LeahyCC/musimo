@@ -1,3 +1,5 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Music bot: milestone 1 review
 
 This is the original handoff. See [review fixes and current evidence](music-bot-review-fixes.md) for the follow-up scope, shuffle Undo, bounded persistence and migration corrections. The results and remaining issues below describe the earlier version.
@@ -10,7 +12,7 @@ Ollama address and time-zone settings, connection test, installed-model selectio
 
 The live acceptance check used four generated 30-second WAV files and real Ollama. Two liked 90s songs matched; the song played today and the 80s song were excluded. Musimo reported a 59-minute shortfall. Selecting a reference and asking "remove that artist" left one song and a 59.5-minute shortfall. Add to queue played that song through the browser and persisted its real id. Undo restored the empty queue. This passed on desktop Chromium and the 390px phone project.
 
-Screenshots from that live flow: [desktop](assets/music-bot-desktop.png), [phone](assets/music-bot-phone.png). Both show generated fixtures, not personal music. Full-page screenshots include the fixed player at its viewport position. Layout, scrolling, accessibility and light-theme checks also ran in the browser suite.
+Screenshots from that live flow: [desktop](../assets/music-bot-desktop.png), [phone](../assets/music-bot-phone.png). Both show generated fixtures, not personal music. Full-page screenshots include the fixed player at its viewport position. Layout, scrolling, accessibility and light-theme checks also ran in the browser suite.
 
 ## Verification
 
@@ -53,4 +55,4 @@ Docs/evidence: `docs/ai-music-plan.md` (status only), `docs/player.md`, `docs/se
 - Search checks at most 5,000 matching candidates and returns at most 500 songs. The preview reports the candidate ceiling when reached. Missing years/durations are not guessed, and explicit recent-play exclusions conservatively reject malformed or unknown dates on previously played songs.
 - Only tags and listening records are available. Audio indexing, mood/instrument evidence, permanent taste memory and voice remain outside milestone 1.
 
-The implementation follows the existing [player contract](player.md), [settings contract](settings.md), [testing rules](testing.md) and [UI styling contract](tailwind-migration.md). Ollama integration uses its [chat API](https://docs.ollama.com/api/chat), [model listing](https://docs.ollama.com/api/tags) and [structured output contract](https://docs.ollama.com/capabilities/structured-outputs).
+The implementation follows the existing [player contract](../player.md), [settings contract](../settings.md), [testing rules](../testing.md) and [UI styling contract](../tailwind-migration.md). Ollama integration uses its [chat API](https://docs.ollama.com/api/chat), [model listing](https://docs.ollama.com/api/tags) and [structured output contract](https://docs.ollama.com/capabilities/structured-outputs).
