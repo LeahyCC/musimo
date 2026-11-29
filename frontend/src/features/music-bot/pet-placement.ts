@@ -11,6 +11,11 @@ export const POPOVER_GAP = 12
 /** Shorter than this and the popover is no longer usable, so it is laid out anyway at this. */
 const POPOVER_MIN_HEIGHT = 320
 
+/** The popover's left edge sits this far left of the pet's middle, so the arrow lands on the pet. */
+const POPOVER_ARROW_OFFSET = 40
+/** The arrow stays this far from the popover's rounded corners. */
+const ARROW_EDGE_GAP = 24
+
 export type PopoverPlacement = Box & { side: 'above' | 'below'; arrowLeft: number }
 
 /**
@@ -31,11 +36,11 @@ export function placePopover(
   const room = side === 'above' ? roomAbove : roomBelow
   const height = Math.max(POPOVER_MIN_HEIGHT, Math.min(POPOVER_MAX_HEIGHT, room))
   const centre = anchor.left + anchor.width / 2
-  const wanted = centre - 40
+  const wanted = centre - POPOVER_ARROW_OFFSET
   const left = Math.min(Math.max(wanted, POPOVER_GAP), viewport.width - POPOVER_GAP - width)
   const top = side === 'above' ? anchor.top - POPOVER_GAP - height : anchorBottom + POPOVER_GAP
   // The arrow points at the pet's middle, kept off the rounded corners.
-  const arrowLeft = Math.min(Math.max(centre - left, 24), width - 24)
+  const arrowLeft = Math.min(Math.max(centre - left, ARROW_EDGE_GAP), width - ARROW_EDGE_GAP)
   return { left, top, width, height, side, arrowLeft }
 }
 

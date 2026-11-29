@@ -13,17 +13,31 @@ export function startCommand(device: Device): string {
     : 'docker compose --profile analysis up -d audio-worker'
 }
 
+const SECONDS_PER_MINUTE = 60
+const MINUTES_PER_HOUR = 60
+const SECONDS_PER_HOUR = 3600
+/** From this many hours up, "about 12 h" reads better than "about 12 h 5 min". */
+const WHOLE_HOURS_FROM = 10
+const BYTES_PER_GB = 1024 * 1024 * 1024
+/** From this size up, a decimal is noise: "12 GB", not "12.4 GB". */
+const WHOLE_GB_FROM = 10
+const TENTH = 10
+/** Below this the worker's last poll reads as "just now". */
+const JUST_NOW_SECONDS = 2
+/** Past this, seconds are too fine and the age is said in minutes. */
+const SECONDS_AGO_LIMIT = 90
+
 /** A length of time the way a person says it: "under a minute", "12 min", "about 8 h". */
 export function spoken(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return ''
-  if (seconds < 60) return 'under a minute'
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min`
-  const hours = seconds / 3600
-  if (hours < 10) {
+  if (seconds < SECONDS_PER_MINUTE) return 'under a minute'
+  const minutes = Math.round(seconds / SECONDS_PER_MINUTE)
+  if (minutes < MINUTES_PER_HOUR) return `${minutes} min`
+  const hours = seconds / SECONDS_PER_HOUR
+  if (hours < WHOLE_HOURS_FROM) {
     const whole = Math.floor(hours)
-    const rest = Math.round((hours - whole) * 60)
-    if (rest === 60) return `about ${whole + 1} h`
+    const rest = Math.round((hours - whole) * MINUTES_PER_HOUR)
+    if (rest === MINUTES_PER_HOUR) return `about ${whole + 1} h`
     return rest ? `about ${whole} h ${rest} min` : `about ${whole} h`
   }
   return `about ${Math.round(hours)} h`
@@ -41,8 +55,8 @@ export function roughly(seconds: number): string {
 /** Bytes as GB, one decimal: 2147483648 is "2 GB", 4.3e9 is "4 GB". */
 export function gigabytes(bytes: number | null): string {
   if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) return ''
-  const value = bytes / 1024 ** 3
-  return `${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10} GB`
+  const value = bytes / BYTES_PER_GB
+  return `${value >= WHOLE_GB_FROM ? Math.round(value) : Math.round(value * TENTH) / TENTH} GB`
 }
 
 export function deviceName(device: string): string {
@@ -62,8 +76,8 @@ export function workerLine(worker: NonNullable<AnalysisStatus['worker']>): strin
 
 /** How long ago the worker last asked for work. */
 export function seenAgo(seconds: number): string {
-  if (seconds < 2) return 'just now'
-  if (seconds < 90) return `${Math.round(seconds)} s ago`
+  if (seconds < JUST_NOW_SECONDS) return 'just now'
+  if (seconds < SECONDS_AGO_LIMIT) return `${Math.round(seconds)} s ago`
   return `${spoken(seconds)} ago`
 }
 

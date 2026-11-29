@@ -8,6 +8,12 @@ import { overviewFacts } from './preview-text'
 /* The parts of a result card that belong to the stored preview: what its songs show, and what to
    do when the last confirmation did not go through. */
 
+const UNKNOWN_OUTCOME = {
+  save: 'The playlist may or may not have been saved.',
+  edit: 'The preview may or may not have changed.',
+  queue: 'Nothing has been added to your queue yet.',
+} as const
+
 /** What the songs show, and apart from it what could not be read. The filters the person asked
  *  for are the chips above; nothing here is guessed from a genre name. */
 export function PreviewFacts({
@@ -131,12 +137,8 @@ export function ProblemPanel() {
       <div role="alert" data-bot="problem" className={panelClass}>
         <span>
           <strong className="font-semibold">I can&rsquo;t tell if that went through.</strong>{' '}
-          {problem.what === 'save'
-            ? 'The playlist may or may not have been saved.'
-            : problem.what === 'edit'
-              ? 'The preview may or may not have changed.'
-              : 'Nothing has been added to your queue yet.'}{' '}
-          Checking asks again with the same request, so it cannot be done twice.
+          {UNKNOWN_OUTCOME[problem.what]} Checking asks again with the same request, so it cannot be
+          done twice.
         </span>
         <div>
           <Button disabled={busy} onClick={chat.resolveProblem}>

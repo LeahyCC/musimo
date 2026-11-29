@@ -35,9 +35,15 @@ export type PipelineState = 'done' | 'current' | 'pending'
 export function pipelineStates(current: PipelineStep | 'done' | 'queued'): PipelineState[] {
   if (current === 'queued') return PIPELINE_STEPS.map(() => 'pending')
   const at = current === 'done' ? PIPELINE_STEPS.length : PIPELINE_STEPS.indexOf(current)
-  return PIPELINE_STEPS.map((_, index) =>
-    index < at ? 'done' : index === at ? 'current' : 'pending',
-  )
+  return PIPELINE_STEPS.map((_, index): PipelineState => {
+    if (index < at) return 'done'
+    return index === at ? 'current' : 'pending'
+  })
+}
+
+function segmentColor(state: PipelineState | undefined, tone: PipelineTone) {
+  if (state === 'done') return 'bg-accent'
+  return state === 'current' ? toneSwatch[tone] : 'bg-line'
 }
 
 /** What the bar says in words, e.g. "Download, step 2 of 5, failed". */
@@ -72,14 +78,7 @@ export function PipelineBar({ current, tone = 'good', className }: PipelineBarPr
           aria-hidden="true"
           title={stepNames[step]}
           data-state={states[index]}
-          className={cx(
-            'h-[4px] flex-1 rounded-[2px]',
-            states[index] === 'done'
-              ? 'bg-accent'
-              : states[index] === 'current'
-                ? toneSwatch[tone]
-                : 'bg-line',
-          )}
+          className={cx('h-[4px] flex-1 rounded-[2px]', segmentColor(states[index], tone))}
         />
       ))}
     </span>

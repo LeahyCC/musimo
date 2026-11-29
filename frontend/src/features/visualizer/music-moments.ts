@@ -8,6 +8,7 @@
 // picture: only a big hit at the start, then every 8 beats, then every 4. The melt is shorter
 // than that wait, so one change finishes before the next. A big hit is the fast average rising
 // well above the slow one. Silence never starts a change.
+import { SECOND_MS } from '../../lib/time'
 import type { Scene } from './visualizer-scenes'
 
 export type { Scene } from './visualizer-scenes'
@@ -99,11 +100,20 @@ const SLOW_MS = 6000
 const FLUX_MS = 350
 // A long frame (a stalled tab) is counted as this at most, so one gap cannot swing the averages.
 const LONGEST_STEP_MS = 100
+/** The step assumed for the first reading, one frame at about 60 fps. */
+const FIRST_STEP_MS = 16
+/** A drop re-arms once the fast-over-slow rise has fallen to this share of the trigger rise. */
+const REARM_RISE_SHARE = 0.5
 // A kick has to jump by this much, and stand out from the recent flux, or noise would be a beat.
 const FLUX_FLOOR = 0.03
 const FLUX_RATIO = 1.5
 // A couple of seconds of silence clears the phrase, so the next song does not inherit a count.
 const QUIET_RESET_MS = 2000
+
+function sceneFor(dropDue: boolean, quiet: boolean): Scene {
+  if (dropDue) return 'hard'
+  return quiet ? 'soft' : 'pulse'
+}
 
 export function createMomentDetector(options: MomentOptions = MOMENT_DEFAULTS) {
   let fast = 0
@@ -139,7 +149,7 @@ export function createMomentDetector(options: MomentOptions = MOMENT_DEFAULTS) {
       dropSince = undefined
       dropArmed = false
       lastBeat = now
-      holdUntil = now + Math.max(blendSeconds * 1000, options.minGapMs)
+      holdUntil = now + Math.max(blendSeconds * SECOND_MS, options.minGapMs)
     },
     /**
      * Feeds one bass reading, taken at `now` in milliseconds. `progress` is 0 at the start of the
@@ -148,7 +158,9 @@ export function createMomentDetector(options: MomentOptions = MOMENT_DEFAULTS) {
      */
     sample(level: number, now: number, progress = 0, flux = 0): Moment | undefined {
       const step =
-        previous === undefined ? 16 : Math.min(Math.max(0, now - previous), LONGEST_STEP_MS)
+        previous === undefined
+          ? FIRST_STEP_MS
+          : Math.min(Math.max(0, now - previous), LONGEST_STEP_MS)
       previous = now
       const along = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0
       fast += (level - fast) * (1 - Math.exp(-step / FAST_MS))
@@ -177,19 +189,19 @@ export function createMomentDetector(options: MomentOptions = MOMENT_DEFAULTS) {
       const dropReady = dropArmed && fast - slow > options.rise
       if (dropReady) dropSince ??= now
       // Re-arm once the rise has settled, including while a melt is still finishing.
-      if (fast - slow < options.rise * 0.5) dropArmed = true
+      if (fast - slow < options.rise * REARM_RISE_SHARE) dropArmed = true
 
       const dropDue = dropSince !== undefined && (beat || now - dropSince >= options.dropWaitMs)
       const needed = beatsNeeded(along)
       const phraseDue = beat && needed !== null && beats >= needed
       if (now < holdUntil || !(dropDue || phraseDue)) return undefined
 
-      const scene: Scene = dropDue ? 'hard' : fast < slow * options.quiet ? 'soft' : 'pulse'
+      const scene = sceneFor(dropDue, fast < slow * options.quiet)
       const blend = blendFor(along)
       beats = 0
       dropSince = undefined
       if (dropDue) dropArmed = false
-      holdUntil = now + Math.max(blend * 1000, options.minGapMs)
+      holdUntil = now + Math.max(blend * SECOND_MS, options.minGapMs)
       return { scene, blend }
     },
   }

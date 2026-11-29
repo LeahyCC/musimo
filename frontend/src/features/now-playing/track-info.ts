@@ -21,9 +21,11 @@ export function formatName(song: SongDetail) {
   return name.replace(/^\./, '').toUpperCase()
 }
 
+const HERTZ_PER_KILOHERTZ = 1000
+
 /** 44100 is "44.1 kHz" and 48000 is "48 kHz". */
 export function sampleRateText(hertz: number) {
-  return `${Number((hertz / 1000).toFixed(1))} kHz`
+  return `${Number((hertz / HERTZ_PER_KILOHERTZ).toFixed(1))} kHz`
 }
 
 export function bitrateText(kbps: number) {

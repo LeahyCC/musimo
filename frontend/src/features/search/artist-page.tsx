@@ -24,6 +24,21 @@ import {
 import { validateArtistSearch } from './search-params'
 import type { ArtistSearch } from './search-params'
 
+// How many of an artist's top tracks the page lists before the releases.
+const POPULAR_TRACK_COUNT = 5
+
+type Release = { title: string; year?: number | null }
+
+/** Orders releases for the chosen sort. Releases with no year sink to the end of oldest-first and
+    the end of newest-first alike. */
+function compareReleases(sort: NonNullable<ArtistSearch['sort']>, a: Release, b: Release): number {
+  if (sort === 'title') return a.title.localeCompare(b.title)
+  if (sort === 'title-desc') return -a.title.localeCompare(b.title)
+  if (sort === 'oldest')
+    return (a.year ?? Number.MAX_SAFE_INTEGER) - (b.year ?? Number.MAX_SAFE_INTEGER)
+  return (b.year ?? -1) - (a.year ?? -1)
+}
+
 export function ArtistPage() {
   const { artistId } = useParams({ from: '/artists/$artistId' })
   const location = useRouterState({ select: (state) => state.location })
@@ -78,7 +93,7 @@ export function ArtistPage() {
       result.data ? [[result.data.album.id, result.data.album.year] as const] : [],
     ),
   )
-  const topTracks = (top.data?.tracks.slice(0, 5) ?? []).map((track) => ({
+  const topTracks = (top.data?.tracks.slice(0, POPULAR_TRACK_COUNT) ?? []).map((track) => ({
     ...track,
     year: track.year ?? albumYears.get(track.album_id) ?? null,
   }))
@@ -91,13 +106,7 @@ export function ArtistPage() {
         item.record_type === releaseType ||
         (releaseType === 'albums-eps' && ['album', 'ep'].includes(item.record_type)),
     )
-    .sort((a, b) =>
-      releaseSort === 'title' || releaseSort === 'title-desc'
-        ? a.title.localeCompare(b.title) * (releaseSort === 'title-desc' ? -1 : 1)
-        : releaseSort === 'oldest'
-          ? (a.year ?? Number.MAX_SAFE_INTEGER) - (b.year ?? Number.MAX_SAFE_INTEGER)
-          : (b.year ?? -1) - (a.year ?? -1),
-    )
+    .sort((a, b) => compareReleases(releaseSort, a, b))
   const change = (patch: ArtistSearch) => {
     void navigate({
       to: '/artists/$artistId',

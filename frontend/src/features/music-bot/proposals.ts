@@ -145,9 +145,15 @@ const proposalSchema = z.object({
   }),
 })
 
+/** The most songs one stored preview can hold. */
+const MAX_PREVIEW_TRACKS = 500
+/** A fresh operation id is this many random bytes, written as hex. */
+const OPERATION_ID_BYTES = 16
+const HEX_RADIX = 16
+
 export const proposalReplySchema = z.object({
   proposal: proposalSchema,
-  tracks: z.array(libraryTrackSchema).max(500),
+  tracks: z.array(libraryTrackSchema).max(MAX_PREVIEW_TRACKS),
   missing_ids: idList,
 })
 export type ProposalReply = z.infer<typeof proposalReplySchema>
@@ -186,6 +192,24 @@ export class ProposalError extends Error {
     super(message)
     this.name = 'ProposalError'
   }
+}
+
+/** What a dropped connection leaves behind in `ProposalError.status`. */
+const STATUS_CLIENT_CLOSED = 499
+const STATUS_SERVER_ERROR = 500
+/** Status of an answer that arrived fine but whose body could not be read. */
+const HTTP_OK = 200
+
+/** True when the server clearly refused a write. An unreadable reply, a dropped connection or a
+ *  5xx may be the answer to a write that happened, so none of those is a refusal and the same
+ *  operation id is asked again. */
+function isRefusal(problem: unknown): problem is ProposalError {
+  return (
+    problem instanceof ProposalError &&
+    problem.status < STATUS_SERVER_ERROR &&
+    problem.status !== STATUS_CLIENT_CLOSED &&
+    problem.code !== 'invalid_response'
+  )
 }
 
 /** A commit got no clear answer (the network dropped, it timed out, or the server failed), so it
@@ -234,7 +258,7 @@ async function send<T>(
     throw new ProposalError(
       'The server answered in a form I could not read.',
       'invalid_response',
-      200,
+      HTTP_OK,
     )
   return parsed.data
 }
@@ -310,13 +334,7 @@ export async function editProposal(
     // A reply that cannot be read may be the answer to a write that happened, and 499 is what a
     // dropped connection leaves behind, so neither is a refusal: the same operation id is asked
     // again.
-    if (
-      problem instanceof ProposalError &&
-      problem.status < 500 &&
-      problem.status !== 499 &&
-      problem.code !== 'invalid_response'
-    )
-      throw problem
+    if (isRefusal(problem)) throw problem
     throw new UnknownOutcome(problem instanceof Error ? problem.message : 'No answer.')
   }
 }
@@ -392,13 +410,7 @@ export async function commitProposal(
     // A reply that cannot be read may be the receipt of a write that happened, and 499 is what a
     // dropped connection leaves behind, so neither is a refusal: the same operation id is asked
     // again.
-    if (
-      problem instanceof ProposalError &&
-      problem.status < 500 &&
-      problem.status !== 499 &&
-      problem.code !== 'invalid_response'
-    )
-      throw problem
+    if (isRefusal(problem)) throw problem
     throw new UnknownOutcome(problem instanceof Error ? problem.message : 'No answer.')
   }
 }
@@ -406,8 +418,8 @@ export async function commitProposal(
 /** A fresh id for one user action. Made once, and sent again unchanged when that action is
  *  retried, so the server returns the first receipt instead of doing it twice. */
 export function newOperationId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return `op-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+  const bytes = crypto.getRandomValues(new Uint8Array(OPERATION_ID_BYTES))
+  return `op-${Array.from(bytes, (byte) => byte.toString(HEX_RADIX).padStart(2, '0')).join('')}`
 }
 
 /** The songs the chat's request was made against. What was shown lately is the server's to read. */
@@ -439,6 +451,9 @@ export function intentFromReply(
   const frozen = freeze !== undefined
   const scope = frozen ? 'proposal' : plan.scope
   const pins = scope === 'library' ? [...(carry?.pinnedIds ?? [])] : []
+  let proposalIds: string[] = []
+  if (frozen) proposalIds = [...freeze]
+  else if (plan.scope === 'proposal') proposalIds = [...context.proposalIds]
   return {
     contract_version: CONTRACT_VERSION,
     action: 'search',
@@ -473,11 +488,7 @@ export function intentFromReply(
     context: {
       current_id: reply.current_id,
       reference_id: reply.reference_id,
-      proposal_ids: frozen
-        ? [...freeze]
-        : plan.scope === 'proposal'
-          ? [...context.proposalIds]
-          : [],
+      proposal_ids: proposalIds,
       queue_ids: !frozen && plan.scope === 'queue' ? [...context.queueIds] : [],
       // Never sent: the server reads its own memory for a library search, and none otherwise.
       shown_ids: null,

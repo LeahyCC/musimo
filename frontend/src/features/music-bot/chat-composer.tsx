@@ -14,6 +14,33 @@ import { usePetLook } from './use-pet'
 /** `panel` is the popover and sheet; `page` and `room` are the full page in each layout. */
 export type ComposerLook = 'panel' | 'page' | 'room'
 
+/** On a phone the note row is shown once the text is within this many characters of the limit. */
+const PHONE_NOTE_SHOWS_WITHIN = 500
+/** About five lines of text, in pixels, before the box scrolls instead of growing. */
+const FIELD_MAX_HEIGHT = 120
+/** Height of the field's top and bottom border together, added to its scroll height. */
+const FIELD_BORDER = 2
+
+const LOCKED_PLACEHOLDERS = {
+  busy: 'Chat opens when the scan finishes',
+  offline: 'Waiting for the model server',
+  nomodel: 'Choose a model to start',
+} as const
+
+function noteText(locked: boolean, phone: boolean, onPage: boolean): string {
+  if (locked) return 'Your music keeps playing while you wait.'
+  if (phone) return ''
+  if (onPage)
+    return 'Goes by your tags and play history. Can’t hear the music, so moods and tempos are off the menu.'
+  return 'Goes by your tags and play history. Can’t hear the music.'
+}
+
+function counterText(waiting: boolean, locked: boolean, length: number): string {
+  if (waiting || locked) return ''
+  if (length) return `${length.toLocaleString()} / ${MAX_PROMPT.toLocaleString('en-US')}`
+  return 'Enter to send'
+}
+
 export function Composer({
   autoFocus,
   look = 'panel',
@@ -41,7 +68,7 @@ export function Composer({
   // On a phone the note says only what the screen cannot: why the box is locked, or that the text
   // nears the limit. The empty chat already says what the bot goes by, and a touch keyboard has no
   // Enter to hint at.
-  const note = !win95 && (!phone || locked || text.length > MAX_PROMPT - 500)
+  const note = !win95 && (!phone || locked || text.length > MAX_PROMPT - PHONE_NOTE_SHOWS_WITHIN)
 
   useEffect(() => {
     if (autoFocus && !offersReplies) field.current?.focus()
@@ -53,7 +80,7 @@ export function Composer({
     const element = field.current
     if (!element) return
     element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight + 2, 120)}px`
+    element.style.height = `${Math.min(element.scrollHeight + FIELD_BORDER, FIELD_MAX_HEIGHT)}px`
   }, [text])
 
   function submit() {
@@ -72,16 +99,9 @@ export function Composer({
     void chat.send(prompt)
   }
 
-  const placeholder =
-    chat.locked === 'busy'
-      ? 'Chat opens when the scan finishes'
-      : chat.locked === 'offline'
-        ? 'Waiting for the model server'
-        : chat.locked === 'nomodel'
-          ? 'Choose a model to start'
-          : refining
-            ? 'Refine, or ask for something new'
-            : `Ask ${chat.name} for music`
+  let placeholder = `Ask ${chat.name} for music`
+  if (chat.locked) placeholder = LOCKED_PLACEHOLDERS[chat.locked]
+  else if (refining) placeholder = 'Refine, or ask for something new'
 
   return (
     <form
@@ -177,21 +197,9 @@ export function Composer({
       </div>
       {note && (
         <div className="flex justify-between gap-[10px] text-micro text-faint">
-          <span>
-            {locked
-              ? 'Your music keeps playing while you wait.'
-              : phone
-                ? ''
-                : onPage
-                  ? 'Goes by your tags and play history. Can’t hear the music, so moods and tempos are off the menu.'
-                  : 'Goes by your tags and play history. Can’t hear the music.'}
-          </span>
+          <span>{noteText(locked, phone, onPage)}</span>
           <span className="whitespace-nowrap tabular-nums">
-            {waiting || locked
-              ? ''
-              : text.length
-                ? `${text.length.toLocaleString()} / 2,000`
-                : 'Enter to send'}
+            {counterText(waiting, locked, text.length)}
           </span>
         </div>
       )}

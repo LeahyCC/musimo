@@ -50,6 +50,11 @@ function choose(select: HTMLSelectElement, value: string) {
   select.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
+/** Space kept between the open list and the select, and between the list and the window edge. */
+const POPUP_GAP_PX = 4
+const VIEWPORT_MARGIN_PX = 8
+/** Typed letters join into one search until the listener pauses this long. */
+const TYPEAHEAD_RESET_MS = 700
 const OPEN_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', ' '])
 
 // `(pointer: coarse)` alone misses a phone that calls its primary pointer fine. Either query is a
@@ -114,9 +119,12 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
       const height = popup.offsetHeight
       const below = window.innerHeight - box.bottom
       const above = box.top
-      const top = below >= height + 8 || below >= above ? box.bottom + 4 : box.top - height - 4
-      popup.style.top = `${Math.max(8, top)}px`
-      popup.style.left = `${Math.min(box.left, window.innerWidth - popup.offsetWidth - 8)}px`
+      const top =
+        below >= height + VIEWPORT_MARGIN_PX || below >= above
+          ? box.bottom + POPUP_GAP_PX
+          : box.top - height - POPUP_GAP_PX
+      popup.style.top = `${Math.max(VIEWPORT_MARGIN_PX, top)}px`
+      popup.style.left = `${Math.min(box.left, window.innerWidth - popup.offsetWidth - VIEWPORT_MARGIN_PX)}px`
       popup.style.minWidth = `${box.width}px`
       popup.focus({ preventScroll: true })
       popup.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -188,7 +196,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
       } else if (event.key.length === 1) {
         const now = Date.now()
         typed.current = {
-          text: now - typed.current.at < 700 ? typed.current.text + event.key : event.key,
+          text:
+            now - typed.current.at < TYPEAHEAD_RESET_MS
+              ? typed.current.text + event.key
+              : event.key,
           at: now,
         }
         const found = matchOption(options, typed.current.text, active)

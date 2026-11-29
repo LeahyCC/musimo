@@ -25,7 +25,7 @@ import { PlayerDock, RoomMiniPlayer } from '../../features/player/player-dock'
 import { cx } from '../../lib/cx'
 import { MINUTE_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
-import { useLiveEvents } from '../live-events'
+import { liveStatusMessage, useLiveEvents } from '../live-events'
 import { CommandPalette, openCommandPalette } from '../palette'
 
 /* The same edge as `max-tablet:` (`--breakpoint-tablet`, 68.75rem). Under it the dock lies down as
@@ -406,13 +406,7 @@ export function RoomShell() {
             className="bg-warn-bg px-[clamp(16px,2.4vw,28px)] py-[8px] text-small text-warn"
             role="status"
           >
-            {status === 'Offline'
-              ? 'Cannot reach Musimo. Reconnecting automatically.'
-              : status === 'Reconnecting'
-                ? 'Connection lost. Reconnecting…'
-                : status === 'Syncing'
-                  ? 'Syncing changes…'
-                  : 'Connecting to live updates…'}
+            {liveStatusMessage(status)}
           </div>
         )}
         {/* A wide window scrolls the page inside its pane. A phone scrolls the document, so the

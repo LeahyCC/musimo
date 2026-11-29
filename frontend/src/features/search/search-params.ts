@@ -4,6 +4,8 @@ export const sorts = ['relevance', 'title', 'artist', 'year', 'duration', 'popul
 export type Sort = (typeof sorts)[number]
 const artistReleaseTypes = ['albums-eps', 'album', 'ep', 'single', 'all'] as const
 const artistSorts = ['newest', 'oldest', 'title', 'title-desc'] as const
+// A pasted address-bar value is cut here so a huge query cannot bloat the URL.
+const QUERY_MAX_LENGTH = 200
 
 export type SearchState = {
   q?: string
@@ -27,7 +29,7 @@ export function validateSearch(search: Record<string, unknown>): SearchState {
       ? Number(value)
       : undefined
   return {
-    q: typeof search.q === 'string' ? search.q.slice(0, 200) : undefined,
+    q: typeof search.q === 'string' ? search.q.slice(0, QUERY_MAX_LENGTH) : undefined,
     tab: tabs.find((tab) => tab === search.tab),
     sort: sorts.find((sort) => sort === search.sort),
     explicit:

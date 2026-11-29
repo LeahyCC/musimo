@@ -1,6 +1,7 @@
 /* What the pet is doing, decided from things that really happened: playback, the chat request,
    a library scan and whether the model server answers. It never reacts to the sound itself,
    because nothing here can hear it, so there is no beat and no "this song is lively". */
+import { MINUTE_MS } from '../../lib/time'
 
 export const PET_STATES = [
   'idle',
@@ -21,7 +22,7 @@ export const OUTCOME_MS = 6_000
 /** A skip or a new track gets a quick perk-up before listening resumes. */
 export const PERK_MS = 1_500
 /** Paused this long, the pet nods off. */
-export const DOZE_MS = 3 * 60_000
+export const DOZE_MS = 3 * MINUTE_MS
 
 export type ChatOutcome = 'talking' | 'happy' | 'confused' | 'sorry'
 

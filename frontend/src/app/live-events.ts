@@ -7,6 +7,14 @@ import { updateJob } from '../features/downloads/jobs'
 import type { QueueData } from '../features/downloads/jobs'
 import { SECOND_MS } from '../lib/time'
 
+/* The banner text for a connection status that is not Live. */
+export function liveStatusMessage(status: string): string {
+  if (status === 'Offline') return 'Cannot reach Musimo. Reconnecting automatically.'
+  if (status === 'Reconnecting') return 'Connection lost. Reconnecting…'
+  if (status === 'Syncing') return 'Syncing changes…'
+  return 'Connecting to live updates…'
+}
+
 export function useLiveEvents() {
   const client = useQueryClient()
   const [status, setStatus] = useState('Connecting')

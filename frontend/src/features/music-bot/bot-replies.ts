@@ -16,12 +16,16 @@ export type FilterChip = {
   followUp: string
 }
 
-const minutes = (seconds: number) => Math.round(seconds / 60)
+const SECONDS_PER_MINUTE = 60
+const MINUTES_PER_HOUR = 60
+const minutes = (seconds: number) => Math.round(seconds / SECONDS_PER_MINUTE)
 
 /** "48 min" or "1 h 0 min", the result card's totals. */
 export function lengthText(seconds: number): string {
   const total = minutes(seconds)
-  return total >= 60 ? `${Math.floor(total / 60)} h ${total % 60} min` : `${total} min`
+  return total >= MINUTES_PER_HOUR
+    ? `${Math.floor(total / MINUTES_PER_HOUR)} h ${total % MINUTES_PER_HOUR} min`
+    : `${total} min`
 }
 
 function yearsText(plan: Plan): string | null {
@@ -108,11 +112,13 @@ export function resultLine(reply: BotReply): string {
   return 'Here’s what I found in your library.'
 }
 
+const MAX_LOOSEN_CHIPS = 3
+
 /** Up to three follow-ups that each loosen one filter, offered when nothing matched. */
 export const loosenChips = (plan: Plan): FilterChip[] =>
   filterChips(plan)
     .filter((chip) => chip.followUp !== 'no length target')
-    .slice(0, 3)
+    .slice(0, MAX_LOOSEN_CHIPS)
 
 /* Model output alone never moves the player. Only a plain, unambiguous command does. */
 const DIRECT: Record<'pause' | 'resume' | 'skip', readonly string[]> = {

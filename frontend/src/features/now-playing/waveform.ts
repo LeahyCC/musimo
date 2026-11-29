@@ -49,7 +49,9 @@ export const BAND_CONTRAST = 6
 
 // Shares go in steps of 5%, too fine to see, so neighbouring bars land on the same colour and the
 // seek bar can draw each colour as one path.
-const percent = (share: number) => `${Math.round(share * 20) * 5}%`
+const SHARE_STEP_PERCENT = 5
+const SHARE_STEPS = 100 / SHARE_STEP_PERCENT
+const percent = (share: number) => `${Math.round(share * SHARE_STEPS) * SHARE_STEP_PERCENT}%`
 
 /**
  * A bar's colour, the three band tokens mixed by how much of each band the bar has. The server

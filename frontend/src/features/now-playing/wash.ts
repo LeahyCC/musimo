@@ -61,6 +61,9 @@ export function glowFor(cover: Rgb, colors: Theme['colors']): string | null {
 /** The most of the cover the phone mini player's tint can take. */
 const TINT_MAX_MIX = 0.8
 
+/** Halvings of the mix range: 24 narrows it to well under one 8-bit color step. */
+const BISECTION_STEPS = 24
+
 /**
  * The cover taken toward black on a dark surface, or toward white on a light one, until it is as
  * light as the surface. Its hue survives, so mixing it in colors the surface without making it
@@ -71,7 +74,7 @@ function toneTo(cover: Rgb, surface: Rgb, dark: boolean): Rgb {
   const end: Rgb = dark ? { r: 0, g: 0, b: 0, a: 1 } : { r: 255, g: 255, b: 255, a: 1 }
   let low = 0
   let high = 1
-  for (let step = 0; step < 24; step += 1) {
+  for (let step = 0; step < BISECTION_STEPS; step += 1) {
     const middle = (low + high) / 2
     const light = relativeLuminance(mixRgb(cover, end, middle))
     if (dark ? light > target : light < target) low = middle

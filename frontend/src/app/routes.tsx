@@ -65,6 +65,9 @@ function Root() {
   )
 }
 
+// Longer than any real track id, so a pasted URL value cannot bloat the address bar.
+const TRACK_PARAM_MAX_LENGTH = 200
+
 const rootRoute = createRootRoute({
   component: Root,
   notFoundComponent: () => (
@@ -174,7 +177,7 @@ const libraryAlbumRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { track?: string } => {
     const { track } = search
     const named = (typeof track === 'string' || typeof track === 'number') && track !== ''
-    return { track: named ? String(track).slice(0, 200) : undefined }
+    return { track: named ? String(track).slice(0, TRACK_PARAM_MAX_LENGTH) : undefined }
   },
   component: function LibraryAlbumRoute() {
     const { albumId } = useParams({ from: '/library/albums/$albumId' })

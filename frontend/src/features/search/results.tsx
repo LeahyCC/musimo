@@ -63,10 +63,22 @@ export function BackToSearch({ fallback }: { fallback?: SearchState }) {
   )
 }
 
+// A list this short is drawn whole. Longer ones are windowed so only the rows in view are mounted.
+const WHOLE_LIST_MAX_ROWS = 12
+// A guess for rows not measured yet, close to a real row so the scrollbar does not jump.
+const ROW_HEIGHT_ESTIMATE_PX = 60
+const OVERSCAN_ROWS = 6
+
 type BadgeState = {
   variant: 'owned' | 'partial' | 'failed' | 'missing'
   label: string
   icon: typeof Check | null
+}
+
+function albumBadgeVariant(ownership: MusicResult['ownership']): BadgeState['variant'] {
+  if (ownership === 'edition') return 'partial'
+  if (ownership === 'trashed') return 'missing'
+  return ownership
 }
 
 /** What a row or card says about its place in the library, and the icon that goes with it. */
@@ -77,12 +89,7 @@ function badgeState(item: MusicResult, job?: DownloadJob): BadgeState {
   if (item.kind === 'album')
     return {
       // Only a track can be in the trash. An album's chip counts what is still here.
-      variant:
-        item.ownership === 'edition'
-          ? 'partial'
-          : item.ownership === 'trashed'
-            ? 'missing'
-            : item.ownership,
+      variant: albumBadgeVariant(item.ownership),
       label:
         item.track_count > 0
           ? `${item.owned_count} of ${item.track_count}${item.coverage_verified ? '' : ' estimated'}`
@@ -137,14 +144,14 @@ export function Badge({
   const editionLabel = item.matched_album
     ? `Another edition in library (${item.matched_album})`
     : 'Another edition in library'
-  const title = failed
-    ? job?.error_hint || (job ? failureMessage(job) : '')
-    : item.ownership === 'edition'
-      ? `${editionLabel}\n${item.matched_paths.join('\n')}`
-      : item.matched_paths.join('\n') ||
-        (item.kind === 'album' && !item.coverage_verified
-          ? 'Coverage is still being checked against the library index.'
-          : 'No matching file in the current library index')
+  const matchedPaths = item.matched_paths.join('\n')
+  const missingTitle =
+    item.kind === 'album' && !item.coverage_verified
+      ? 'Coverage is still being checked against the library index.'
+      : 'No matching file in the current library index'
+  let title = matchedPaths || missingTitle
+  if (item.ownership === 'edition') title = `${editionLabel}\n${matchedPaths}`
+  if (failed) title = job?.error_hint || (job ? failureMessage(job) : '')
   const Icon = state.icon
   // The Listening room names the state with a dot and plain words, with no chip behind it.
   if (layout === 'room')
@@ -600,8 +607,8 @@ export function CatalogTrackList({
   const virtual = useVirtualizer({
     count: items.length,
     getScrollElement: () => parent.current,
-    estimateSize: () => 60,
-    overscan: 6,
+    estimateSize: () => ROW_HEIGHT_ESTIMATE_PX,
+    overscan: OVERSCAN_ROWS,
   })
   useEffect(() => {
     if (resetScroll !== undefined && parent.current) {
@@ -612,7 +619,7 @@ export function CatalogTrackList({
   useEffect(() => {
     const index = items.findIndex((item) => item.id === focusTrack)
     if (index < 0) return
-    if (items.length > 12) {
+    if (items.length > WHOLE_LIST_MAX_ROWS) {
       virtual.scrollToIndex(index, { align: 'center' })
       requestAnimationFrame(() => {
         document.getElementById(`track-${focusTrack}`)?.focus({ preventScroll: true })
@@ -643,7 +650,7 @@ export function CatalogTrackList({
       return
     }
     setFocusedIndex(newIndex)
-    if (items.length > 12) {
+    if (items.length > WHOLE_LIST_MAX_ROWS) {
       virtual.scrollToIndex(newIndex, { align: 'center' })
     }
     requestAnimationFrame(() => {
@@ -651,7 +658,7 @@ export function CatalogTrackList({
       if (row) document.getElementById(`track-${resultKey(row)}`)?.focus({ preventScroll: true })
     })
   }
-  if (items.length <= 12)
+  if (items.length <= WHOLE_LIST_MAX_ROWS)
     return (
       <div className={boxed} onKeyDown={handleKeyDown}>
         {items.map((item, index) => (

@@ -22,6 +22,13 @@ import { CatalogHero, HeroDestination } from './catalog-hero'
 import { queuedTrackIds, trackCoverage } from './coverage'
 import { Art, BackToSearch, CatalogTrackList } from './results'
 
+// The size estimate assumes these constant bitrates: mp3 at one, and the original, m4a and opus
+// choices at the other.
+const MP3_KBPS = 320
+const NON_MP3_ESTIMATE_KBPS = 160
+const BITS_PER_BYTE = 8
+const KB_PER_MB = 1024
+
 /** Play from the account when it is signed in, otherwise the first clip. */
 function PreviewAlbum({ albumId, tracks }: { albumId: number; tracks: MusicResult[] }) {
   const player = usePlayer()
@@ -39,6 +46,9 @@ function PreviewAlbum({ albumId, tracks }: { albumId: number; tracks: MusicResul
       </Button>
     )
   const fetching = tracks.some((track) => player.fetchingId === track.id)
+  let label = 'Play'
+  if (fetching) label = 'Fetching…'
+  if (collection.playing) label = 'Pause'
   return (
     <Button
       onClick={() =>
@@ -46,7 +56,7 @@ function PreviewAlbum({ albumId, tracks }: { albumId: number; tracks: MusicResul
       }
     >
       {collection.playing ? <Pause size={15} /> : <Play size={15} />}
-      {collection.playing ? 'Pause' : fetching ? 'Fetching…' : 'Play'}
+      {label}
     </Button>
   )
 }
@@ -85,7 +95,7 @@ export function AlbumPage() {
   const hasOwnedTracks = tracks.some(
     (track) => track.ownership === 'owned' || track.ownership === 'edition',
   )
-  const bitrate = chosenQuality === 'mp3' ? 320 : 160
+  const bitrate = chosenQuality === 'mp3' ? MP3_KBPS : NON_MP3_ESTIMATE_KBPS
   return (
     <div className="[container-type:inline-size]">
       <BackToSearch />
@@ -105,7 +115,7 @@ export function AlbumPage() {
             {album.artist}
           </Link>
         }
-        meta={`${label} · ${album.track_count} tracks · ${durationText(duration)} · ~${Math.round((duration * bitrate) / 8 / 1024)} MB estimated`}
+        meta={`${label} · ${album.track_count} tracks · ${durationText(duration)} · ~${Math.round((duration * bitrate) / BITS_PER_BYTE / KB_PER_MB)} MB estimated`}
         coverage={trackCoverage(tracks, queued ?? new Set())}
         actions={
           <>

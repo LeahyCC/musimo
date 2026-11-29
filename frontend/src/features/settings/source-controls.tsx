@@ -3,6 +3,9 @@ import { cx } from '../../lib/cx'
 import { Field, Switch } from '../../ui'
 import { LockBadge, SettingsBlock } from './settings-layout'
 
+// The most tries per source, and the most walks of the source list, that the server accepts.
+const MAX_ATTEMPTS = 4
+
 // A text button is shorter than a finger. On a touch screen it gets the 44px floor.
 const orderButtonClassName =
   'text-muted underline disabled:opacity-40 coarse:inline-flex coarse:min-h-11 coarse:min-w-11 coarse:items-center coarse:justify-center'
@@ -108,7 +111,7 @@ export function CatalogOrder({
           type="number"
           required
           min={1}
-          max={4}
+          max={MAX_ATTEMPTS}
           disabled={disabled || triesLocked}
           value={tries || ''}
           onChange={(event) => onTries(Number(event.target.value))}
@@ -127,16 +130,16 @@ export function CatalogOrder({
           type="number"
           required
           min={1}
-          max={4}
+          max={MAX_ATTEMPTS}
           disabled={disabled || lapsLocked}
           value={laps || ''}
           onChange={(event) => onLaps(Number(event.target.value))}
         />
       </div>
       <p className="mt-[10px] max-w-[420px] text-tiny text-muted">
-        {tries >= 1 && tries <= 4 && laps >= 1 && laps <= 4
+        {tries >= 1 && tries <= MAX_ATTEMPTS && laps >= 1 && laps <= MAX_ATTEMPTS
           ? `A failed download is tried ${tries} ${tries === 1 ? 'time' : 'times'} on that source, then the next one. The list is walked ${laps} ${laps === 1 ? 'time' : 'times'}. A pasted link or a podcast uses that same number as its retries.`
-          : 'Both numbers run from 1 to 4.'}
+          : `Both numbers run from 1 to ${MAX_ATTEMPTS}.`}
       </p>
       {changedElsewhere.length > 0 && (
         <p className="mt-[10px] max-w-[420px] text-tiny text-warn">

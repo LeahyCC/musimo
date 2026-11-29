@@ -23,11 +23,9 @@ export function settingsPatch<T extends Record<string, unknown>>(
     spotify_client_secret: clientSecret,
     ...rest
   } = draft
-  const body: Record<string, unknown> = removeArl
-    ? { ...rest, deezer_arl: '' }
-    : typeof typed === 'string' && cleanArl(typed) !== ''
-      ? { ...rest, deezer_arl: cleanArl(typed) }
-      : { ...rest }
+  const body: Record<string, unknown> = { ...rest }
+  if (typeof typed === 'string' && cleanArl(typed) !== '') body.deezer_arl = cleanArl(typed)
+  if (removeArl) body.deezer_arl = ''
   if (removeSpotify) {
     body.spotify_client_id = ''
     body.spotify_client_secret = ''

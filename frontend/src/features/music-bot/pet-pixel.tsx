@@ -368,16 +368,15 @@ export function PixelPet({ kind, state, size: S, motion }: Omit<PetProps, 'paint
     if (mouth[state].length) layers.push(layer(M(mouth[state])))
   }
 
-  const bodyAnim: CSSProperties =
-    state === 'listening'
-      ? A('pet-px-sway', '1.6s infinite')
-      : state === 'happy'
-        ? A('pet-px-hop', '.9s infinite')
-        : state === 'talking'
-          ? A('pet-px-bob', '1.1s infinite')
-          : state === 'sorry'
-            ? { transform: `translateY(${px}px)` }
-            : {}
+  const bodyAnim = bodyAnimation()
+
+  function bodyAnimation(): CSSProperties {
+    if (state === 'listening') return A('pet-px-sway', '1.6s infinite')
+    if (state === 'happy') return A('pet-px-hop', '.9s infinite')
+    if (state === 'talking') return A('pet-px-bob', '1.1s infinite')
+    if (state === 'sorry') return { transform: `translateY(${px}px)` }
+    return {}
+  }
 
   const acc: ReactNode[] = []
   if (state === 'listening')

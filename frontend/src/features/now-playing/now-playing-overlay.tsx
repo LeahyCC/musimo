@@ -32,6 +32,7 @@ import type { IconButtonProps } from '../../ui'
 import { PlayIcon, playLabel } from '../player/play-icon'
 import { artUrl, durationText, usePlayer } from '../player/player'
 import { PRESET_NAMES, presetLabel } from '../visualizer/visualizer-presets'
+import { FALLBACK_LENGTH_SECONDS } from './waveform-seek'
 
 export type StagePlacement = 'docked' | 'popout'
 export type StageView = 'artwork' | 'visualizer'
@@ -69,9 +70,18 @@ type OverlayProps = {
   artLabel: string
 }
 
+/** One arrow key press moves the song 5 s and the volume 5 percentage points. */
+const KEY_SEEK_SECONDS = 5
+const KEY_VOLUME_STEP = 0.05
+
 const IDLE_MS = 2.5 * SECOND_MS
 /** A finger has no pointer to rest on a control, so a tap gets longer to find the next one. */
 const TOUCH_IDLE_MS = 4 * SECOND_MS
+
+function fullscreenButtonLabel(popout: boolean, fullscreen: boolean): string {
+  if (popout) return 'Full screen in the app'
+  return fullscreen ? 'Exit full screen' : 'Full screen'
+}
 
 /* The overlay's controls sit on artwork or the visualizer, not on the page, so they take the
    on-media color. `compact` is the 32 by 36 box they had, and still 44px on a touch screen. */
@@ -251,16 +261,16 @@ export function useStageKeys(container: RefObject<HTMLDivElement | null>, action
           playback.toggle()
           break
         case 'ArrowLeft':
-          playback.seek(Math.max(0, now - 5))
+          playback.seek(Math.max(0, now - KEY_SEEK_SECONDS))
           break
         case 'ArrowRight':
-          playback.seek(Math.min(playback.length || now + 5, now + 5))
+          playback.seek(Math.min(playback.length || now + KEY_SEEK_SECONDS, now + KEY_SEEK_SECONDS))
           break
         case 'ArrowUp':
-          playback.setVolume(Math.min(1, playback.volume + 0.05))
+          playback.setVolume(Math.min(1, playback.volume + KEY_VOLUME_STEP))
           break
         case 'ArrowDown':
-          playback.setVolume(Math.max(0, playback.volume - 0.05))
+          playback.setVolume(Math.max(0, playback.volume - KEY_VOLUME_STEP))
           break
         case 'm':
         case 'M':
@@ -318,7 +328,7 @@ function StageControls() {
     .filter(Boolean)
     .join(' · ')
   const art = track ? artUrl(track) : (player.track?.art ?? '')
-  const length = player.length || 30
+  const length = player.length || FALLBACK_LENGTH_SECONDS
   return (
     <div
       className={cx(
@@ -845,12 +855,7 @@ export function NowPlayingOverlay({
         artLabel={artLabel}
       />
     )
-  const fullscreenLabel =
-    placement === 'popout'
-      ? 'Full screen in the app'
-      : fullscreen
-        ? 'Exit full screen'
-        : 'Full screen'
+  const fullscreenLabel = fullscreenButtonLabel(placement === 'popout', fullscreen)
   const visualizer = view === 'visualizer'
   const presetControls = visualizer && preset && onPreset && onCyclePreset
 

@@ -119,6 +119,8 @@ function ContrastReport({ colors }: { colors: Theme['colors'] }) {
   )
 }
 
+// A color input only takes #rrggbb, so an eight digit value loses its alpha pair for the swatch.
+const HEX_COLOR_LENGTH = 7
 const HEX_HINT = 'Use a # followed by six or eight digits.'
 
 function ColorRow({
@@ -147,7 +149,7 @@ function ColorRow({
         <input
           id={id}
           type="color"
-          value={lastValid.current.slice(0, 7)}
+          value={lastValid.current.slice(0, HEX_COLOR_LENGTH)}
           className="h-11 w-11 shrink-0 rounded-sm"
           onChange={(event) => onChange(event.target.value)}
         />

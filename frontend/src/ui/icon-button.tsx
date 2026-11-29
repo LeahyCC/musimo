@@ -19,6 +19,22 @@ export type IconButtonSize = 'default' | 'compact' | 'box'
 export type IconButtonVariant =
   'plain' | 'outlined' | 'accent' | 'accent-washed' | 'on-media' | 'play'
 
+const RESTING_INK: Record<IconButtonVariant, string | undefined> = {
+  'plain': 'text-muted',
+  'outlined': 'text-text',
+  'accent': 'text-accent',
+  'accent-washed': 'text-accent',
+  'on-media': 'text-on-media',
+  // The play button sets its own ink in its base classes.
+  'play': undefined,
+}
+
+/** Text color: the accent variants and any toggled-on button are accent, the rest rest on their variant. */
+function inkClass(variant: IconButtonVariant, active?: boolean) {
+  if (variant === 'play') return undefined
+  return active ? 'text-accent' : RESTING_INK[variant]
+}
+
 /** The `.icon-button` look as a class string, for an element the component can't wrap (a routed link). */
 export function iconButtonClassName(
   active?: boolean,
@@ -39,15 +55,7 @@ export function iconButtonClassName(
     size === 'box' && 'h-[36px] w-[36px]',
     // After the size, so a touch screen still gets its 44px whatever the row asked for.
     'coarse:min-h-11 coarse:min-w-11',
-    variant === 'play'
-      ? undefined
-      : active || variant.startsWith('accent')
-        ? 'text-accent'
-        : variant === 'outlined'
-          ? 'text-text'
-          : variant === 'on-media'
-            ? 'text-on-media'
-            : 'text-muted',
+    inkClass(variant, active),
     className,
   )
 }

@@ -8,6 +8,10 @@ export const DEFAULT_REPLAY_GAIN_MODE: ReplayGainMode = 'track'
 export const PREAMP_OPTIONS: readonly number[] = [-6, -3, 0, 3, 6]
 export const DEFAULT_PREAMP_DB = 0
 
+/** Decibels to a gain multiplier: amplitude is 20 dB per factor of 10. */
+const DB_LOG_BASE = 10
+const AMPLITUDE_DB_PER_DECADE = 20
+
 /** The saved mode, or the default when it is missing or is not one of the three. */
 export const parseReplayGainMode = (value: string | null): ReplayGainMode =>
   REPLAY_GAIN_MODES.find((mode) => mode === value) ?? DEFAULT_REPLAY_GAIN_MODE
@@ -69,7 +73,9 @@ export function replayGainMultiplier(
   const chosen = chosenGain(gain, mode, albumInOrder)
   if (!chosen) return 1
   const { decibels, peak } = chosen
-  const multiplier = 10 ** ((decibels + (Number.isFinite(preampDb) ? preampDb : 0)) / 20)
+  const multiplier =
+    DB_LOG_BASE **
+    ((decibels + (Number.isFinite(preampDb) ? preampDb : 0)) / AMPLITUDE_DB_PER_DECADE)
   return finite(peak) && peak > 0 ? Math.min(multiplier, 1 / peak) : multiplier
 }
 

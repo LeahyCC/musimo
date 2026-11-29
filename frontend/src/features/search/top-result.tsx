@@ -39,6 +39,9 @@ export function TopResult({ artist, room }: { artist: MusicResult; room: boolean
   const missing = albums?.missing
   // Only the first page of releases is loaded, so "nothing missing" holds only when that is all.
   const nothingMissing = missing === 0 && !releases.hasNextPage
+  let downloadLabel = 'Get missing albums'
+  if (missing) downloadLabel = `Get the ${missing} missing`
+  if (nothingMissing) downloadLabel = 'Nothing missing'
   const name = (
     <Link
       to="/artists/$artistId"
@@ -93,11 +96,7 @@ export function TopResult({ artist, room }: { artist: MusicResult; room: boolean
               onClick={() => open(false)}
             >
               <ArrowDownToLine size={16} />
-              {nothingMissing
-                ? 'Nothing missing'
-                : missing
-                  ? `Get the ${missing} missing`
-                  : 'Get missing albums'}
+              {downloadLabel}
             </Button>
           )}
         />

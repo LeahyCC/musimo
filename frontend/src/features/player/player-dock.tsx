@@ -36,6 +36,7 @@ import {
   artUrl,
   durationText,
   isPassiveNotice,
+  PREVIEW_SECONDS,
   QUEUE_REPLACED,
   QUEUE_SAVE_FAILED,
   queueEntryKey,
@@ -49,6 +50,13 @@ import { QueueSaveStrip } from './queue-save-strip'
    cover, the transport and Up next. Under the tablet edge the same parts lie down as a bar under
    the page, with Up next in a panel that opens above it. A phone gets the floating mini player.
    All three drive the one player in `player.tsx`, whose own footer stays hidden in this layout. */
+
+/** What the Up next button's name adds when the queue is not safely saved. */
+const QUEUE_TROUBLE_SUFFIX = {
+  failed: ', queue not saved to server',
+  replaced: ', another browser saved the queue',
+  none: '',
+} as const
 
 const monoCaptionClassName = 'font-mono text-tiny tracking-[0.6px] text-faint'
 /** The light disc the room draws its play button on: the text color, so a light theme inverts it. */
@@ -83,28 +91,46 @@ function Cover({ art, className }: { art?: string; className: string }) {
 function TrackLines({ titleClassName }: { titleClassName: string }) {
   const { player, isLibrary, title, artist, album } = useNowPlaying()
   const { libraryTrack, track } = player
-  const artistLink = libraryTrack?.artistId ? (
-    <Link to="/library/artists/$artistId" params={{ artistId: libraryTrack.artistId }}>
-      {artist}
-    </Link>
-  ) : track?.artist_id ? (
-    <Link to="/artists/$artistId" params={{ artistId: String(track.artist_id) }}>
-      {artist}
-    </Link>
-  ) : (
-    artist
-  )
-  const albumLink = libraryTrack?.albumId ? (
-    <Link to="/library/albums/$albumId" params={{ albumId: libraryTrack.albumId }}>
-      {album}
-    </Link>
-  ) : track?.album_id ? (
-    <Link to="/albums/$albumId" params={{ albumId: String(track.album_id) }}>
-      {album}
-    </Link>
-  ) : (
-    album
-  )
+  // A library track links to the library page, a preview to the catalog page, else plain text.
+
+  function artistLink() {
+    if (libraryTrack?.artistId) {
+      return (
+        <Link to="/library/artists/$artistId" params={{ artistId: libraryTrack.artistId }}>
+          {artist}
+        </Link>
+      )
+    }
+
+    if (track?.artist_id) {
+      return (
+        <Link to="/artists/$artistId" params={{ artistId: String(track.artist_id) }}>
+          {artist}
+        </Link>
+      )
+    }
+    return artist
+  }
+
+  function albumLink() {
+    if (libraryTrack?.albumId) {
+      return (
+        <Link to="/library/albums/$albumId" params={{ albumId: libraryTrack.albumId }}>
+          {album}
+        </Link>
+      )
+    }
+
+    if (track?.album_id) {
+      return (
+        <Link to="/albums/$albumId" params={{ albumId: String(track.album_id) }}>
+          {album}
+        </Link>
+      )
+    }
+    return album
+  }
+
   return (
     <div className="min-w-0 flex-1 [&_a:hover]:underline">
       <div className={cx('truncate font-semibold', titleClassName)}>
@@ -112,8 +138,8 @@ function TrackLines({ titleClassName }: { titleClassName: string }) {
       </div>
       {artist && (
         <div className="mt-[3px] truncate text-small text-muted">
-          {artistLink}
-          {album && <> · {albumLink}</>}
+          {artistLink()}
+          {album && <> · {albumLink()}</>}
         </div>
       )}
     </div>
@@ -219,7 +245,7 @@ function Transport({ disc, className }: { disc: number; className?: string }) {
 function Seek({ stacked }: { stacked: boolean }) {
   const { player, isLibrary } = useNowPlaying()
   const { libraryTrack, position, length, ready, seek } = player
-  const seekMax = length || 30
+  const seekMax = length || PREVIEW_SECONDS
   const bar =
     libraryTrack && length ? (
       <SeekBar
@@ -268,9 +294,7 @@ function MuteButton() {
   return (
     <IconButton
       size="compact"
-      aria-label={
-        isLibrary ? (muted ? 'Unmute' : 'Mute') : muted ? 'Unmute preview' : 'Mute preview'
-      }
+      aria-label={`${muted ? 'Unmute' : 'Mute'}${isLibrary ? '' : ' preview'}`}
       onClick={player.toggleMute}
     >
       {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -749,11 +773,7 @@ function DockBar() {
           // The panel is closed on this bar, so the strip inside it cannot be seen: the dot, and the
           // name that goes with it, tell the listener there is something to look at in there.
           aria-label={`Up next, ${songCount(upcoming)}${
-            player.queueTrouble === 'failed'
-              ? ', queue not saved to server'
-              : player.queueTrouble === 'replaced'
-                ? ', another browser saved the queue'
-                : ''
+            QUEUE_TROUBLE_SUFFIX[player.queueTrouble ?? 'none']
           }`}
           aria-expanded={queueOpen}
           aria-controls={panelId}
