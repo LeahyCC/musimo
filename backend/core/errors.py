@@ -2,6 +2,8 @@
 
 from backend.core.sources import by_source
 
+PAIR = 2  # Two names read "a or b", with no commas.
+
 # Longer lines are cut and end in an ellipsis.
 MAX_ERROR_LINE_LENGTH = 180
 
@@ -114,7 +116,7 @@ def no_match_hint(labels: list[str]) -> str:
         return "No matching recording was found."
     if len(labels) == 1:
         named = labels[0]
-    elif len(labels) == 2:
+    elif len(labels) == PAIR:
         named = f"{labels[0]} or {labels[1]}"
     else:
         named = ", ".join(labels[:-1]) + ", or " + labels[-1]

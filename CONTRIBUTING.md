@@ -33,6 +33,7 @@ Use the isolated test music folder. The README explains host mounts, the fronten
 - Keep search responsive. Respect shared provider budgets and avoid per-result filesystem reads.
 - Preserve queue state, idempotency and file safety through retries, reloads and restarts.
 - Make loading, empty, error and retry states usable with keyboard and touch.
+- Readability: name a number or string, or explain it where it is used. Do not nest ternaries. Pass booleans by keyword. Take durations from `frontend/src/lib/time.ts`.
 - Format with Prettier and Ruff. Avoid unrelated formatting changes.
 
 ## Tests and documentation

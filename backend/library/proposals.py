@@ -41,6 +41,7 @@ from backend.library.proposal_summary import pick_sample, summarize
 PROPOSAL_ID = re.compile(r"^pr-[0-9a-f]{16}$")
 # A stale refusal names at most this many changes, and says how many there were.
 STALE_FIELDS = 50
+SUFFIX_DEPTH = 2  # Setting keys read "section.name.suffix", so the suffix is the third part.
 _SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
 # Check values that are not digests.
 _MISSING = "missing"
@@ -485,7 +486,7 @@ class Proposals:
             elif key.startswith("audio."):
                 message = "Audio setting changed"
             else:
-                suffix = key.split(".")[2] if key.count(".") >= 2 else ""
+                suffix = key.split(".")[2] if key.count(".") >= SUFFIX_DEPTH else ""
                 message = _CHANGED.get(suffix, "Changed")
             changed.append(ErrorField(field=key, message=message))
         return changed

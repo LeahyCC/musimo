@@ -57,7 +57,14 @@ target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "FBT003", "PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+# The schema ladder compares the stored version to each step number. Naming
+# every step would only hide the order the steps run in.
+"backend/core/store.py" = ["PLR2004"]
+"**/tests/**" = ["FBT003", "PLR2004"]
+"scripts/**" = ["FBT003", "PLR2004"]
 
 [tool.ruff.format]
 quote-style = "double"
