@@ -1,39 +1,66 @@
 # Troubleshooting
 
-Visit the Diagnostics page to check system readiness. It shows library roots (mounted, writable, free space), the selected destination with write testing, the last library scan, the player, YouTube helper availability and the most recent download outcome. Settings displays a summary with a link to Diagnostics.
+Start at the Diagnostics page: it checks library roots, the destination (with a write test), the last scan, the player, the YouTube helper and the last download.
 
 ## The page does not open
 
-Check Docker, `docker compose ps`, bind/port settings and service logs. A loopback bind cannot be reached from another device. Health is independent of remote provider availability.
+Check Docker, `docker compose ps`, the bind address and port, and the service logs. A loopback bind cannot be reached from another device.
 
 ## Search works but downloads fail
 
-Metadata and audio come from different systems. Read the job stage and error. Unavailable recordings, source restrictions, rate limits, missing tools and disk permissions need different remedies. Each failed download displays a plain hint and links to the relevant setting, diagnostic or fix. Error codes and their recovery paths are documented in [Downloads](downloads.md#error-codes-and-recovery). Avoid repeatedly retrying a blocked source. See [YouTube troubleshooting](youtube-troubleshooting.md). Use the destination write test in Diagnostics to verify write permissions.
+Search and audio come from different places. Read the failed job's stage and error code. Each failed job shows a plain hint and links to its fix. Do not keep retrying a blocked source.
 
-## Coverage is wrong or unknown
+| Symptom (error codes)                                                                                                                             | Where to look                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| No match, or the length is wrong (`NO_MATCH`, `DURATION_MISMATCH`)                                                                                | The job card: pick another candidate                    |
+| YouTube refuses or a tool is missing (`SOURCE_BLOCKED`, `RATE_LIMITED`, `POT_MISSING`, `JS_RUNTIME_MISSING`, `COOKIES_EXPIRED`, `AGE_RESTRICTED`) | [YouTube downloads fail](#youtube-downloads-fail) below |
+| Cannot write the file (`DEST_UNWRITABLE`, `DISK_FULL`, `MOVE_FAILED`)                                                                             | Diagnostics write test, Settings destination and naming |
+| Convert or tag step fails (`TRANSCODE_FAILED`, `TAG_FAILED`)                                                                                      | Settings output format                                  |
+| Network trouble (`CATALOG_FAILED`, `LOOKUP_FAILED`, `CONNECTION_FAILED`, `TIMEOUT`)                                                               | Diagnostics sources, then retry                         |
+| Can never be saved (`LIVE_STREAM`, `GEO_RESTRICTED`, `SITE_NOT_ALLOWED`)                                                                          | Clear the card                                          |
 
-Check mounted roots, scan status and tags. Rescan after mount changes. Matches use a priority system: completed downloads first, then ISRC, then MusicBrainz ID, then normalized artist/title and duration. Different editions (same title and artist but different album) are flagged separately with the matched album name shown. Inaccessible files or incomplete provider track lists can produce partial results.
+Every code and its fix: [Downloads](downloads.md#error-codes-and-recovery).
 
-## New files are absent
+## YouTube downloads fail
 
-Confirm the folder is mounted and listed in `MUSIMO_LIBRARY_ROOTS`. Switch to polling if filesystem events do not cross the mount. Wait for the scan to finish. A finished download is indexed as soon as the file is published.
+Start the helper with `docker compose --profile youtube up -d --wait`. Then read the failed job's stage and error beside Diagnostics.
+
+- **Video unavailable:** try a second video you know plays. One removed video does not mean your setup is broken.
+- **`POT_MISSING` or SABR warnings:** check the bgutil helper is running. Keep the warnings: they can explain missing audio formats even when nothing throws.
+- **`JS_RUNTIME_MISSING`:** check Deno and yt-dlp-ejs in Diagnostics. Deno without the solver scripts is not enough.
+- **`COOKIES_EXPIRED`:** replace the cookie file in Settings, Sources. Do not pull cookies from a browser automatically or print them in logs.
+- **`AGE_RESTRICTED`:** YouTube wants a signed-in age check for that one video. Paste a Netscape cookies.txt from a signed-in youtube.com session under Settings, Sources, YouTube cookies. This does not pause YouTube.
+- **`SOURCE_BLOCKED` or `RATE_LIMITED`:** pause that source, respect Retry-After and wait. Lower concurrency if it keeps happening.
+- **`TIMEOUT`:** check which stage timed out (lookup, match or transfer). Retry only that stage.
+
+Keep yt-dlp's default client choice. The image pins yt-dlp and bgutil, so update them through a new, tested image. The Python plugin is `bgutil-ytdlp-pot-provider` 2.0.2 (`pyproject.toml`) and the helper image is 2.0.0 (`compose.yaml`). The Docker helper has no published port.
+
+Upstream references: [EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS), [PO tokens](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide), [bgutil provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider).
+
+## Library badges are wrong or missing
+
+Check the mounted roots, the scan status and the tags. Rescan after changing a mount. Matching tries, in order: completed downloads, ISRC, MusicBrainz ID, then artist, title and length. A different edition (same artist and title, other album) shows the album it matched. Unreadable files or incomplete catalog track lists give partial results.
+
+## New files do not appear
+
+Check the folder is mounted and listed in `MUSIMO_LIBRARY_ROOTS`. Switch to polling if file events do not cross the mount ([Windows and network mounts](install.md#windows-and-network-mounts)). Wait for the scan to finish. A finished download is indexed as soon as it is in place.
 
 ## Settings are locked
 
-Their origin is a bootstrap environment value. Later edits to `.env` do not replace or unlock existing rows. Check the Settings origin field.
+An environment value set them on the first start. Editing `.env` later does not unlock them. Settings shows where each value came from. See [Configuration](install.md#configuration).
 
 ## A preview is silent
 
-Check Play, mute, the volume slider and browser/site audio settings. Expired clip URLs may need a new track selection. Some catalog results offer no preview.
+Check Play, mute, the volume slider and the browser's sound settings for the site. An expired clip link needs the track picked again. Some results have no preview.
 
 ## Idle CPU is high
 
-Check active scans, jobs and polling interval. Frequent scans across Windows/network mounts can be costly. [Measurements](measurements.md) records unresolved targets; a short sample does not establish typical idle usage.
+Check for running scans and jobs, and the polling interval. Frequent scans over Windows or network mounts cost CPU. [Measurements](measurements.md) has the open targets.
 
 ## Live updates fail behind a proxy
 
-Disable buffering/caching for `/api/events`, allow long responses, preserve host/scheme, and trust only the real proxy. Reload obtains a new snapshot. See [proxy details](reverse-proxy.md).
+Turn off buffering and caching for `/api/events`, allow long responses, keep the Host and scheme, and trust only the real proxy. See [Live updates behind a proxy](reverse-proxy.md).
 
 ## Report a problem
 
-Include version/revision, OS, Docker/Compose versions, screen, reproduction steps, expected behavior and the actual result. Share a short redacted error excerpt. Remove credentials, signed URLs, private hosts, usernames and local paths before posting diagnostics.
+Include the version, OS, Docker and Compose versions, the screen, steps to repeat it, what you expected and what happened. Share a short error excerpt. Remove credentials, signed URLs, private hosts, usernames and local paths first.
