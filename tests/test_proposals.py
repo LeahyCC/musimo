@@ -303,8 +303,8 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_proposals_and_revisions_are_bounded(self) -> None:
         with (
-            patch("backend.core.store.PROPOSAL_LIMIT", 2),
-            patch("backend.core.store.REVISION_LIMIT", 2),
+            patch("backend.core.proposal_records.PROPOSAL_LIMIT", 2),
+            patch("backend.core.proposal_records.REVISION_LIMIT", 2),
         ):
             first = part(await self.create(seed=1), "proposal")["id"]
             for seed in (2, 3):
@@ -633,7 +633,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.playlists()), playlists + 1)
 
     async def test_a_receipt_outlives_its_pruned_proposal(self) -> None:
-        with patch("backend.core.store.PROPOSAL_LIMIT", 2):
+        with patch("backend.core.proposal_records.PROPOSAL_LIMIT", 2):
             created = await self.create(seed=1, filters={"limit": 4})
             proposal_id = part(created, "proposal")["id"]
             target = {"kind": "playlist", "name": "Kept"}
@@ -666,7 +666,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.playlists()), playlists)
 
     async def test_receipts_are_bounded(self) -> None:
-        with patch("backend.core.store.RECEIPT_LIMIT", 2):
+        with patch("backend.core.proposal_records.RECEIPT_LIMIT", 2):
             for seed in (1, 2, 3):
                 created = await self.create(seed=seed, filters={"limit": 2})
                 await self.commit(
