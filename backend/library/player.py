@@ -80,6 +80,7 @@ IMAGE_TYPES = {
     ".webp": "image/webp",
 }
 FRONT_COVER = 3
+LYRIC_TUPLE_LEN = 2  # (text, start milliseconds)
 
 
 def is_cover_image(path: Path) -> bool:
@@ -542,7 +543,11 @@ def synced_lyrics(audio: object) -> list[dict[str, object]]:
             continue
         lines: list[dict[str, object]] = []
         for item in text:
-            if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], int):
+            if (
+                isinstance(item, tuple)
+                and len(item) >= LYRIC_TUPLE_LEN
+                and isinstance(item[1], int)
+            ):
                 lines.append({"start": item[1], "value": str(item[0]).strip()})
         if lines:
             return lines

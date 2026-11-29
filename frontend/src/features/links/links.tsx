@@ -240,11 +240,8 @@ function LinkSheet({
   })
 
   const entries = preview?.entries ?? []
-  const ids = preview
-    ? ticked?.token === preview.token
-      ? ticked.ids
-      : initialSelection(preview)
-    : new Set<string>()
+  let ids = new Set<string>()
+  if (preview) ids = ticked?.token === preview.token ? ticked.ids : initialSelection(preview)
   const chosen = entries.filter((entry) => ids.has(entry.id))
   const landing = landingNote(chosen)
   const seconds = chosen.reduce((total, entry) => total + entry.duration, 0)
@@ -254,14 +251,12 @@ function LinkSheet({
   const tick = (next: Set<string>) => preview && setTicked({ token: preview.token, ids: next })
 
   const first = entries[0]
-  const heading =
-    sheet.phase === 'resolving'
-      ? 'Checking link'
-      : sheet.phase === 'error'
-        ? 'This link can’t be used'
-        : preview?.single
-          ? 'Review download'
-          : preview?.title || 'Choose what to download'
+  let heading = preview?.title || 'Choose what to download'
+  if (sheet.phase === 'resolving') heading = 'Checking link'
+  else if (sheet.phase === 'error') heading = 'This link can’t be used'
+  else if (preview?.single) heading = 'Review download'
+
+  const downloadLabel = preview?.single ? 'Download' : `Download ${plural(chosen.length, 'song')}`
 
   let footer: ReactNode
   if (!preview) {
@@ -301,11 +296,7 @@ function LinkSheet({
           }
         >
           <ArrowDownToLine size={15} aria-hidden="true" />
-          {busy
-            ? 'Adding…'
-            : preview.single
-              ? 'Download'
-              : `Download ${plural(chosen.length, 'song')}`}
+          {busy ? 'Adding…' : downloadLabel}
         </Button>
       </>
     )

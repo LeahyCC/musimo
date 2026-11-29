@@ -23,6 +23,7 @@ from backend.integrations.spotify import search_tracks
 from backend.library.index import Library
 
 MAX_ALBUM_IDS = 50
+MIN_QUERY_CHARS = 2  # Shorter searches match nearly everything.
 
 
 class DeezerMatch(BaseModel):
@@ -55,11 +56,11 @@ def install_search_routes(
     @app.get("/api/search", response_model=SearchPage)
     async def search(
         response: Response,
-        q: str = Query(min_length=2, max_length=200),
+        q: str = Query(min_length=MIN_QUERY_CHARS, max_length=200),
         kind: Literal["track", "album", "artist"] = "track",
         index: int = Query(default=0, ge=0, le=10000),
     ) -> SearchPage:
-        if len(q.strip()) < 2:
+        if len(q.strip()) < MIN_QUERY_CHARS:
             raise HTTPException(422, "Enter at least two characters")
         catalog = get_catalog()
         settings = catalog.store.current()

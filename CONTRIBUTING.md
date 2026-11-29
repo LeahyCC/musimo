@@ -36,6 +36,7 @@ For UI changes, also run the browser suite in [Testing and CI](docs/testing.md).
 - Keep search fast. Respect shared provider budgets and avoid file reads per result.
 - Keep queue state, idempotency and file safety through retries, reloads and restarts.
 - Make loading, empty, error and retry states work with keyboard and touch.
+- Name a number or string, or explain it where it is used. No nested ternaries. Pass booleans by keyword. Take durations from `frontend/src/lib/time.ts`.
 - Format with Prettier and Ruff. No unrelated formatting changes.
 
 ## Tests and docs

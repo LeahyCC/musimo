@@ -32,6 +32,7 @@ export default [
       // Types look like identifiers to core ESLint. tsc already checks both.
       'no-undef': 'off',
       'no-unused-vars': 'off',
+      'no-nested-ternary': 'error',
       // Prettier does not insert blank lines. This does.
       '@stylistic/padding-line-between-statements': [
         'error',
@@ -43,6 +44,11 @@ export default [
         { blankLine: 'always', prev: 'multiline-expression', next: ['function', 'return'] },
       ],
     },
+  },
+  {
+    // Fixtures and specs build test data, where a ternary chain is the clearest way to write it.
+    files: ['e2e/**/*.ts'],
+    rules: { 'no-nested-ternary': 'off' },
   },
   {
     // Specs take `test` from e2e/test.ts, which takes the page's routes down before it closes.

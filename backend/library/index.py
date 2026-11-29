@@ -27,6 +27,9 @@ from backend.library.tags import TAGS_VERSION, facts_for
 # Scan progress is published at most this often so the UI is not flooded.
 PUBLISH_INTERVAL_SECONDS = 0.5
 
+# The lookup query ranks a match by tags (not download, ISRC or MBID) as 3.
+TAGS_PRIORITY = 3
+
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".opus", ".ogg", ".wav", ".aiff", ".wma", ".webm"}
 # Junk folder names, beside the dot folders already ignored. Compared case-insensitively.
 JUNK_FOLDERS = {"@eadir", "#snapshot", "#recycle", "$recycle.bin"}
@@ -928,7 +931,7 @@ class Library:
                 for path, priority, album_key, song in rows:
                     result.matched_paths.append(path)
                     is_edition = (
-                        priority == 3
+                        priority == TAGS_PRIORITY
                         and album_key
                         and normalize(result.album)
                         and album_key != normalize(result.album)

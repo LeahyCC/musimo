@@ -71,6 +71,7 @@ from backend.library.selection import (
 
 MAX_OLLAMA_BODY_BYTES = 128 * 1024  # A model list or answer is small. More means the wrong server.
 MAX_MODEL_LIST = 200
+NUM_CTX_PARTS = 2  # A Modelfile line reads "num_ctx <tokens>".
 MAX_MODEL_NAME_CHARS = 200
 MAX_SELECTION_SONGS = 500  # Matches the `le=500` bounds on the intent fields.
 SECONDS_PER_MINUTE = 60
@@ -901,7 +902,7 @@ def _model_context(metadata: dict[str, object]) -> int | None:
     if isinstance(parameters, str):
         for line in parameters.splitlines():
             parts = line.split()
-            if len(parts) == 2 and parts[0] == "num_ctx" and parts[1].isdigit():
+            if len(parts) == NUM_CTX_PARTS and parts[0] == "num_ctx" and parts[1].isdigit():
                 modelfile = int(parts[1]) or None
                 break
     trained: int | None = None

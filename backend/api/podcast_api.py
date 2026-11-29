@@ -7,11 +7,13 @@ from backend.core.job_models import EpisodeRequest, Job
 from backend.integrations.podcasts import Podcast, PodcastDetail
 from backend.jobs.downloads import Downloads
 
+MIN_QUERY_CHARS = 2  # Shorter searches match nearly everything.
+
 
 def install_podcast_routes(app: FastAPI, get: Callable[[], Downloads]) -> None:
     @app.get("/api/podcasts", response_model=list[Podcast])
-    async def search(q: str = Query(min_length=2, max_length=200)) -> list[Podcast]:
-        if len(q.strip()) < 2:
+    async def search(q: str = Query(min_length=MIN_QUERY_CHARS, max_length=200)) -> list[Podcast]:
+        if len(q.strip()) < MIN_QUERY_CHARS:
             raise HTTPException(422, "Enter at least two characters")
         async with asyncio.timeout(10):
             return await get().podcasts.search(q.strip())
