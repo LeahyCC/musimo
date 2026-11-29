@@ -191,12 +191,12 @@ def search(
         )
         if exhausted:
             if not chosen:
-                return Found(best, best_total, hit, True, work)
+                return Found(best, best_total, hit, complete=True, work=work)
             index = drop() + 1
             continue
         work += 1
         if work > work_limit:
-            return Found(best, best_total, hit, False, work - 1)
+            return Found(best, best_total, hit, complete=False, work=work - 1)
         item = items[index]
         fits = (
             len(chosen) < limit
@@ -211,7 +211,7 @@ def search(
         if total >= floor and abs(total - goal) < best_gap:
             best, best_total, best_gap, hit = list(chosen), total, abs(total - goal), True
             if best_gap == 0:
-                return Found(best, best_total, True, True, work)
+                return Found(best, best_total, hit=True, complete=True, work=work)
         if total >= goal or len(chosen) >= limit:
             # Adding more only moves away from the goal: try the next item here instead.
             index = drop() + 1
@@ -254,7 +254,16 @@ def fit(
     floor, goal = floor - base, goal - base
     ceiling = ceiling - base if ceiling is not None else None
     if ceiling is not None and ceiling <= 0:
-        return Outcome([], base, False, "proven", None, 0, True, 0)
+        return Outcome(
+            [],
+            base,
+            met=False,
+            unmet="proven",
+            alternative=None,
+            alternative_ms=0,
+            complete=True,
+            work=0,
+        )
     shortest = min((item.ms for item in everything), default=None)
     proven = (
         # Nothing more to add, and the kept songs alone are short.
@@ -268,7 +277,16 @@ def fit(
         found = search(candidates, limit, group_cap, floor, ceiling, goal, work_limit, kept)
         work, complete = found.work, found.complete
         if found.hit:
-            return Outcome(found.picked, base + found.total_ms, True, "", None, 0, complete, work)
+            return Outcome(
+                found.picked,
+                base + found.total_ms,
+                met=True,
+                unmet="",
+                alternative=None,
+                alternative_ms=0,
+                complete=complete,
+                work=work,
+            )
         proven = complete and not capped
     picked: list[int] = []
     total = 0
@@ -286,10 +304,10 @@ def fit(
     return Outcome(
         picked,
         base + total,
-        False,
-        "proven" if proven else "not_found",
-        alternative,
-        alternative_ms,
-        complete,
-        work,
+        met=False,
+        unmet="proven" if proven else "not_found",
+        alternative=alternative,
+        alternative_ms=alternative_ms,
+        complete=complete,
+        work=work,
     )

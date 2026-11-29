@@ -276,12 +276,14 @@ NOT_BUILT = (
     Capability(
         "audio_certainty",
         "filter",
-        False,
-        "No constraint is certified by audio evidence. A negated description such as no "
+        available=False,
+        note="No constraint is certified by audio evidence. A negated description such as no "
         "vocals is refused.",
     ),
-    Capability("persona", "action", False, "No persona renders the result."),
-    Capability("external_catalogue", "scope", False, "Only the local library is searched."),
+    Capability("persona", "action", available=False, note="No persona renders the result."),
+    Capability(
+        "external_catalogue", "scope", available=False, note="Only the local library is searched."
+    ),
 )
 _PLAYER_NOTE = "Reported to the client. The engine never changes playback."
 _TAGS = (
@@ -305,35 +307,44 @@ def registry(scalar: Recipe | None, embedding: Recipe | None) -> list[Capability
     """Every capability, available or not, given the recipes the settings turn on."""
     text = embedding is not None and embedding.text_aligned
     return [
-        Capability("search", "action", True, "Resolves real library songs."),
-        Capability("pause", "action", True, _PLAYER_NOTE),
-        Capability("resume", "action", True, _PLAYER_NOTE),
-        Capability("skip", "action", True, _PLAYER_NOTE),
-        Capability("clarify", "action", True, "Carries a question. No search runs."),
-        Capability("unsupported", "action", True, "Carries a refusal. No search runs."),
-        Capability("library", "scope", True, "All library songs."),
-        Capability("proposal", "scope", True, "Refines the given proposal in its order."),
+        Capability("search", "action", available=True, note="Resolves real library songs."),
+        Capability("pause", "action", available=True, note=_PLAYER_NOTE),
+        Capability("resume", "action", available=True, note=_PLAYER_NOTE),
+        Capability("skip", "action", available=True, note=_PLAYER_NOTE),
+        Capability("clarify", "action", available=True, note="Carries a question. No search runs."),
+        Capability(
+            "unsupported", "action", available=True, note="Carries a refusal. No search runs."
+        ),
+        Capability("library", "scope", available=True, note="All library songs."),
+        Capability(
+            "proposal", "scope", available=True, note="Refines the given proposal in its order."
+        ),
         Capability(
             "proposal_edit",
             "action",
-            True,
-            "Another set (pinned songs kept), add songs, or remove songs, as the next revision "
-            "with the filters and length carried over. Once per operation id. Contract version 5.",
+            available=True,
+            note=(
+                "Another set (pinned songs kept), add songs, or remove songs, as the next "
+                "revision with the filters and length carried over. Once per operation id. "
+                "Contract version 5."
+            ),
         ),
-        Capability("queue", "scope", True, "Refines the given queue in its order."),
+        Capability("queue", "scope", available=True, note="Refines the given queue in its order."),
         Capability(
             "proposal_commit",
             "action",
-            True,
-            "Saves a stored proposal revision as a new playlist, or hands its exact ids back for "
-            "the browser's player. Nothing plays from the server.",
+            available=True,
+            note=(
+                "Saves a stored proposal revision as a new playlist, or hands its exact ids back "
+                "for the browser's player. Nothing plays from the server."
+            ),
         ),
-        *(Capability(name, "filter", True, "Saved library tags.") for name in _TAGS),
+        *(Capability(name, "filter", available=True, note="Saved library tags.") for name in _TAGS),
         Capability(
             "total_length",
             "filter",
-            True,
-            "Under, at most, at least, over or about (within "
+            available=True,
+            note="Under, at most, at least, over or about (within "
             f"{ABOUT_WINDOW // 60} minutes) a total of stored whole-song lengths. A bounded "
             f"search of {CANDIDATE_CAP} songs and {WORK_LIMIT:,} steps; not claimed to be the "
             "best total. Contract version 3.",
@@ -341,8 +352,10 @@ def registry(scalar: Recipe | None, embedding: Recipe | None) -> list[Capability
         Capability(
             "similar_to_current",
             "filter",
-            True,
-            "Measured sound similarity." if embedding is not None else "Artist and saved genres.",
+            available=True,
+            note="Measured sound similarity."
+            if embedding is not None
+            else "Artist and saved genres.",
         ),
         *(
             Capability(name, "filter", scalar is not None, _SCALAR_NOTE)
@@ -363,47 +376,64 @@ def registry(scalar: Recipe | None, embedding: Recipe | None) -> list[Capability
             text,
             "Needs a text-aligned embedding recipe, and a phrase that is not only a negation.",
         ),
-        Capability("exclude_ids", "filter", True, "Never picked. Contract version 5."),
+        Capability(
+            "exclude_ids", "filter", available=True, note="Never picked. Contract version 5."
+        ),
         Capability(
             "discovery",
             "filter",
-            True,
-            "close, balanced (the default) or explore. A soft preference that only reorders "
+            available=True,
+            note="close, balanced (the default) or explore. A soft preference that only reorders "
             "songs that pass every filter, within each relevance tier: close leans to the "
             "artists and genres of the reference, playing and open proposal songs, explore to "
             "songs not played in Musimo by artists not shown lately or in the open proposal. "
             "Library scope only; refused on a refinement. Contract version 6.",
         ),
-        Capability("seed", "context", True, "Repeats a library selection. Library scope only."),
-        Capability("current_id", "context", True, "The playing song, for comparisons."),
-        Capability("reference_id", "context", True, "The song to compare with."),
-        Capability("proposal_ids", "context", True, "The selection a proposal scope refines."),
-        Capability("queue_ids", "context", True, "The queue a queue scope refines."),
+        Capability(
+            "seed",
+            "context",
+            available=True,
+            note="Repeats a library selection. Library scope only.",
+        ),
+        Capability(
+            "current_id", "context", available=True, note="The playing song, for comparisons."
+        ),
+        Capability("reference_id", "context", available=True, note="The song to compare with."),
+        Capability(
+            "proposal_ids",
+            "context",
+            available=True,
+            note="The selection a proposal scope refines.",
+        ),
+        Capability("queue_ids", "context", available=True, note="The queue a queue scope refines."),
         Capability(
             "shown_ids",
             "context",
-            True,
-            "Shown songs go last. Never excluded. Library scope only. Omitted, contract "
+            available=True,
+            note="Shown songs go last. Never excluded. Library scope only. Omitted, contract "
             "version 4 uses the server's memory of presented results and version 3 or lower an "
             "empty list.",
         ),
         Capability(
             "keep_ids",
             "context",
-            True,
-            "Kept first as they are, and must still play. Library scope. Contract version 5.",
+            available=True,
+            note="Kept first as they are, and must still play. Library scope. Contract version 5.",
         ),
         Capability(
             "pinned_ids",
             "context",
-            True,
-            "The kept songs another set keeps. Library scope. Contract version 5.",
+            available=True,
+            note="The kept songs another set keeps. Library scope. Contract version 5.",
         ),
         Capability(
             "add_count",
             "context",
-            True,
-            "At most this many new songs after the kept ones. Library scope. Contract version 5.",
+            available=True,
+            note=(
+                "At most this many new songs after the kept ones. Library scope. "
+                "Contract version 5."
+            ),
         ),
         *NOT_BUILT,
     ]

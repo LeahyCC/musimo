@@ -8,10 +8,14 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+JOB_ID_HEX_CHARS = 32
+
 
 def staging_name(name: str) -> bool:
     """A job id is 32 hex characters. Anything else under `.musimo` is left alone."""
-    return len(name) == 32 and all(character in "0123456789abcdef" for character in name)
+    return len(name) == JOB_ID_HEX_CHARS and all(
+        character in "0123456789abcdef" for character in name
+    )
 
 
 def sweep_finished_staging(

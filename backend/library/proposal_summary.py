@@ -62,7 +62,7 @@ def pick_sample(ids: Sequence[str], songs: dict[str, StoredSong], salt: str = ""
     The result is in the proposal's order. It depends on the ids and their tags only, so a
     new measurement cannot change it. Songs no longer in the library are never picked."""
     if len(ids) <= FULL_LIST_LIMIT:
-        return Sample(list(ids), True)
+        return Sample(list(ids), complete=True)
     pool = [sid for sid in dict.fromkeys(ids) if sid in songs]
     known = sorted(d for d in (_length(songs[sid]) for sid in pool) if d is not None)
     cuts = [known[len(known) * n // _BUCKETS] for n in range(1, _BUCKETS)] if known else []
@@ -89,7 +89,7 @@ def pick_sample(ids: Sequence[str], songs: dict[str, StoredSong], salt: str = ""
         artists.add(song.artist.casefold())
         genres.update(genre.casefold() for genre in _genres(song))
         bands.add(_bucket_of(_length(song), cuts))
-    return Sample([sid for sid in ids if sid in chosen], False)
+    return Sample([sid for sid in ids if sid in chosen], complete=False)
 
 
 def _requested(intent: Intent) -> dict[str, object]:

@@ -11,6 +11,13 @@ from dataclasses import dataclass
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4Tags
 
+MAX_NUMBER_TAG = 9999  # Track and disc numbers above this are junk, stored as absent.
+MIN_YEAR = 1000
+MAX_YEAR = 9999
+YEAR_DIGITS = 4
+# Some tags give bits per second, others kilobits. At or above this it is bits per second.
+BITS_PER_KILOBIT = 1000
+
 # Rows indexed before this version keep empty player columns until the file is read again.
 TAGS_VERSION = 2
 
@@ -77,7 +84,7 @@ def clamped_number(raw: str) -> int:
         value = int(head)
     except ValueError:
         return 0
-    if value < 0 or value > 9999:
+    if value < 0 or value > MAX_NUMBER_TAG:
         return 0
     return value
 
@@ -87,14 +94,14 @@ def year_of(raw: str) -> int:
     for char in raw:
         if char.isdigit():
             digits += char
-            if len(digits) == 4:
+            if len(digits) == YEAR_DIGITS:
                 break
         elif digits:
             break
-    if len(digits) != 4:
+    if len(digits) != YEAR_DIGITS:
         return 0
     value = int(digits)
-    return value if 1000 <= value <= 9999 else 0
+    return value if MIN_YEAR <= value <= MAX_YEAR else 0
 
 
 def replay_gain(raw: str) -> float | None:
@@ -313,8 +320,8 @@ def facts_for(audio: object, suffix: str, size: int) -> AudioFacts:
     info = getattr(audio, "info", None)
     duration = track_length(getattr(info, "length", 0))
     bitrate = info_number(info, "bitrate")
-    if bitrate >= 1000:
-        bitrate = int(round(bitrate / 1000))
+    if bitrate >= BITS_PER_KILOBIT:
+        bitrate = int(round(bitrate / BITS_PER_KILOBIT))
     elif bitrate == 0 and duration > 0 and size > 0:
         bitrate = int(round(size * 8 / duration / 1000))
     codec = str(getattr(info, "codec", "") or "").casefold()

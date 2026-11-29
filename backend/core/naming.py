@@ -4,6 +4,9 @@ from pathlib import PurePosixPath
 
 from backend.core.job_models import Metadata
 
+MAX_TEMPLATE_LENGTH = 240
+MAX_TEMPLATE_DEPTH = 5
+
 
 def clean_component(value: str) -> str:
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", value).strip(" .")[:80].rstrip(" .") or "Unknown"
@@ -28,7 +31,7 @@ class Naming:
             not template
             or template.startswith(("/", "\\"))
             or "\\" in template
-            or len(template) > 240
+            or len(template) > MAX_TEMPLATE_LENGTH
         ):
             raise ValueError("Use a relative naming template under the selected music folder")
         for _, field, spec, conversion in string.Formatter().parse(template):
@@ -41,7 +44,7 @@ class Naming:
                 raise ValueError("Unknown template field or format")
         if (
             any(part in {"", ".", ".."} for part in template.split("/"))
-            or len(template.split("/")) > 5
+            or len(template.split("/")) > MAX_TEMPLATE_DEPTH
         ):
             raise ValueError("Use one to five named path components")
         return template
