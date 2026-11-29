@@ -33,7 +33,8 @@ from backend.jobs.matching import CHECK_BELOW, MIN_SCORE, Matcher
 from backend.jobs.tagging import Tagger, probe
 from backend.jobs.ytdlp import Downloader, base_options, client, emit, live, redact
 
-# Deezer previews are 30 seconds. A radio edit can be half a minute off, so cut at 45 and half.
+# Deezer previews run 30 seconds. A file counts as a preview only when it is shorter than both of
+# these, so a radio edit that sits well off the listed length still counts as the song.
 PREVIEW_MAX_SECONDS = 45
 PREVIEW_MAX_SHARE = 0.5
 # Progress is throttled so a fast download does not flood the store with writes.
