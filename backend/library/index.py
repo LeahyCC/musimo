@@ -156,9 +156,8 @@ class Library:
         # Docker Desktop does not forward host filesystem events. Five minutes is enough
         # for a large mount. The half-hour reconcile still catches moves and deletions.
         self.poll_interval = max(1, float(os.getenv("MUSIMO_POLL_INTERVAL_SECONDS", "300")))
-        self.observer = (
-            DeferredPollingObserver(self.poll_interval) if self.watch_mode == "poll" else Observer()
-        )
+        # Built in start(), not here: see new_observer().
+        self.observer: BaseObserver | None = None
         self.pending: set[str] = set()
         self.state: dict[str, object] = {
             "status": "idle",
@@ -209,29 +208,42 @@ class Library:
         self.store.save_library_status(self.status())
         self.loop.call_soon_threadsafe(self.changed.set)
 
+    def new_observer(self) -> BaseObserver:
+        # watchdog 7 opens the inotify handle when the observer is built, not when it starts
+        # watching. Building it only here means a Library that never starts holds no handle,
+        # and a host out of inotify instances keeps the periodic scans instead of failing.
+        if self.watch_mode == "poll":
+            return DeferredPollingObserver(self.poll_interval)
+        return Observer()
+
     def start(self) -> None:
         def notify(path: str) -> None:
             if self.visible_root(Path(path)) is not None:
                 self.loop.call_soon_threadsafe(self.pending.add, path)
 
-        handler = Changes(notify)
-        for root in self.roots:
-            if root.is_dir():
-                try:
-                    self.observer.schedule(handler, str(root), recursive=True)
-                except OSError:
-                    self.state["detail"] = (
-                        "A filesystem watcher is unavailable; periodic scans remain active"
-                    )
-        self.observer.start()
+        unavailable = "A filesystem watcher is unavailable; periodic scans remain active"
+        try:
+            self.observer = self.new_observer()
+        except OSError:
+            self.state["detail"] = unavailable
+        if self.observer is not None:
+            handler = Changes(notify)
+            for root in self.roots:
+                if root.is_dir():
+                    try:
+                        self.observer.schedule(handler, str(root), recursive=True)
+                    except OSError:
+                        self.state["detail"] = unavailable
+            self.observer.start()
         self.start_scan()
         self.background = asyncio.create_task(self.watch())
 
     async def close(self) -> None:
         self.stop.set()
         self.cancelled.set()
-        self.observer.stop()
-        await asyncio.to_thread(self.observer.join, 2)
+        if self.observer is not None:
+            self.observer.stop()
+            await asyncio.to_thread(self.observer.join, 2)
         if self.background:
             await self.background
         if self.task:
