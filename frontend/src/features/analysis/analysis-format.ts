@@ -1,4 +1,5 @@
 import type { AnalysisSong, AnalysisStatus } from '../../api'
+import { formatMinutesSeconds } from '../../lib/format'
 
 /* Wording and arithmetic for the Song analysis page. No domain rules live here: the server
    decides what is sure, which songs are in each group and how long a run should take. */
@@ -80,10 +81,7 @@ export function tempoText(song: AnalysisSong): string {
 }
 
 /** "0:12" for a section start. */
-export function clock(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds))
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
-}
+export const clock = formatMinutesSeconds
 
 export const GROUPS = [
   { id: 'fastest', label: 'Fastest' },

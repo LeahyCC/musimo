@@ -44,7 +44,9 @@ import { InfiniteScroll } from '../../components/infinite-scroll'
 import { ReviewDialog } from '../../components/review-sheet'
 import { RowMenu } from '../../components/row-menu'
 import { cx } from '../../lib/cx'
+import { formatMinutesLong } from '../../lib/format'
 import { useLayout } from '../../lib/layout'
+import { MINUTE_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import {
   Button,
@@ -165,14 +167,6 @@ const viewSorts = {
     value,
     label: sortLabels.playlists[value],
   })),
-}
-
-/** A whole collection's length for a page header: "42 min", or "1 hr 4 min" from an hour up. */
-const totalLength = (seconds: number) => {
-  if (seconds <= 0) return ''
-  const minutes = Math.max(1, Math.round(seconds / 60))
-  if (minutes < 60) return `${minutes} min`
-  return `${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60} min` : ''}`
 }
 
 /** What a playlist's footer says, from what the playlist really is. */
@@ -298,7 +292,7 @@ export function LibraryPage({
     enabled: ready && (tab === 'home' || tab === 'albums'),
     // Half an hour, not the default five minutes: coming back from an album after a long
     // listen should find the pages already scrolled through, not just the first one.
-    gcTime: 30 * 60_000,
+    gcTime: 30 * MINUTE_MS,
   })
   const artistSearch = useMemo(() => {
     const params = new URLSearchParams({ q: deferredQuery, sort })
@@ -317,7 +311,7 @@ export function LibraryPage({
     initialPageParam: 0,
     getNextPageParam: (page) => page.next_offset ?? undefined,
     enabled: ready && tab === 'artists',
-    gcTime: 30 * 60_000,
+    gcTime: 30 * MINUTE_MS,
   })
   const { jumping, jump } = useArtistLetterJump(
     {
@@ -344,7 +338,7 @@ export function LibraryPage({
     initialPageParam: 0,
     getNextPageParam: (page) => page.next_offset ?? undefined,
     enabled: ready && tab === 'tracks',
-    gcTime: 30 * 60_000,
+    gcTime: 30 * MINUTE_MS,
     // Without this a filter change empties the filter menus and disables Play all until the
     // new page lands, which on a large library is seconds.
     placeholderData: keepPreviousData,
@@ -1062,11 +1056,11 @@ export function LibraryPage({
               meta={(playlist
                 ? [
                     songCount(detailTracks.length),
-                    totalLength(playlist.duration || sumDuration(detailTracks)),
+                    formatMinutesLong(playlist.duration || sumDuration(detailTracks)),
                   ]
                 : [
                     songCount(detailTracks.length),
-                    totalLength(album?.duration || sumDuration(detailTracks)),
+                    formatMinutesLong(album?.duration || sumDuration(detailTracks)),
                     album?.genre,
                   ]
               )

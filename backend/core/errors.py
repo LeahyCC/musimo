@@ -2,6 +2,9 @@
 
 from backend.core.sources import by_source
 
+# Longer lines are cut and end in an ellipsis.
+MAX_ERROR_LINE_LENGTH = 180
+
 # Codes that name YouTube's own helpers (PO token, Deno, cookies). Another site never has them.
 YOUTUBE_ONLY_CODES = frozenset(
     {"POT_MISSING", "JS_RUNTIME_MISSING", "COOKIES_EXPIRED", "AGE_RESTRICTED"}
@@ -71,7 +74,7 @@ def plain_detail(text: str) -> str:
     if "confirm you are on the latest version" in text.lower():
         return "The download tool hit an error it could not explain."
     line = " ".join(text.split())
-    if len(line) > 180:
+    if len(line) > MAX_ERROR_LINE_LENGTH:
         return line[:177].rstrip() + "..."
     return line
 

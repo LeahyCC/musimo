@@ -13,6 +13,10 @@ from backend.core.store import SCHEMA_VERSION, Store
 from backend.core.text import normalize
 from backend.library.player import frozen_id
 
+MIN_TARGET_SCHEMA_VERSION = 6  # Oldest library schema this import can write into.
+MAX_PLAYLIST_NAME_CHARS = 200
+MAX_SELECTION_SONGS = 500  # The size the player accepts for a queue or playlist.
+
 
 def portable_path(value: str) -> PurePosixPath | PureWindowsPath:
     return PureWindowsPath(value) if "\\" in value or ":" in value else PurePosixPath(value)
@@ -72,7 +76,11 @@ class NavidromeImport:
         """
         target.row_factory = sqlite3.Row
         scoped = _has_listener(target)
-        if not 6 <= target.execute("PRAGMA user_version").fetchone()[0] <= SCHEMA_VERSION:
+        if (
+            not MIN_TARGET_SCHEMA_VERSION
+            <= target.execute("PRAGMA user_version").fetchone()[0]
+            <= SCHEMA_VERSION
+        ):
             raise ValueError("Import requires an already-scanned compatible Musimo database")
         enabled = {
             portable_path(row[0])
@@ -240,7 +248,7 @@ class NavidromeImport:
                 else "existing_playlist"
                 if name in names
                 else "invalid_playlist_name"
-                if not name or len(name) > 200
+                if not name or len(name) > MAX_PLAYLIST_NAME_CHARS
                 else ""
             )
             ids = [
@@ -251,7 +259,7 @@ class NavidromeImport:
                 )
             ]
             songs = [str(matches[key]["song_id"]) for key in ids if key in matches]
-            if not reason and len(songs) > 500:
+            if not reason and len(songs) > MAX_SELECTION_SONGS:
                 reason = "playlist_over_500"
             if reason:
                 plan.skipped.append({"kind": reason, "name": name})
@@ -279,7 +287,7 @@ class NavidromeImport:
         elif queue:
             ids = str(queue["items"] or "").split(",")
             songs = [str(matches[key]["song_id"]) for key in ids if key in matches]
-            if len(songs) > 500:
+            if len(songs) > MAX_SELECTION_SONGS:
                 plan.skipped.append({"kind": "queue_over_500"})
             elif songs:
                 index = int(queue["current"])

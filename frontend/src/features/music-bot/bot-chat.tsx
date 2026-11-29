@@ -13,6 +13,7 @@ import {
   settingsSchema,
 } from '../../api'
 import type { BotReply, BotScope, LibraryTrack } from '../../api'
+import { SECOND_MS } from '../../lib/time'
 import {
   BOT_RESET,
   BOT_HISTORY_KEY as HISTORY_KEY,
@@ -299,7 +300,7 @@ const useModelsQuery = (url: string | undefined) =>
     queryFn: ({ signal }) => api('music-bot/models', botModelsSchema, { signal }),
     retry: false,
     // A model server that comes up later is noticed without a reload.
-    refetchInterval: (query) => (query.state.status === 'error' ? 30_000 : false),
+    refetchInterval: (query) => (query.state.status === 'error' ? 30 * SECOND_MS : false),
   })
 
 const trackLabel = (track: LibraryTrack) => `${track.title} · ${track.artist}`

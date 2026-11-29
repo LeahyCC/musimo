@@ -23,6 +23,7 @@ import { usePetSettings } from '../../features/music-bot/pet-settings'
 import { useNowPlayingTakesOver, usePlayer } from '../../features/player/player'
 import { PlayerDock, RoomMiniPlayer } from '../../features/player/player-dock'
 import { cx } from '../../lib/cx'
+import { MINUTE_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import { useLiveEvents } from '../live-events'
 import { CommandPalette, openCommandPalette } from '../palette'
@@ -112,7 +113,7 @@ function useAlbumCount(enabled: boolean) {
     queryFn: ({ signal }) => api('library/albums?size=1', libraryAlbumsSchema, { signal }),
     enabled,
     retry: false,
-    staleTime: 60_000,
+    staleTime: MINUTE_MS,
   })
   return query.data?.total
 }

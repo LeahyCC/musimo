@@ -26,6 +26,7 @@ import { RowMenu } from '../../components/row-menu'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
 import { relativeTime } from '../../lib/relative-time'
+import { MINUTE_MS } from '../../lib/time'
 import {
   Button,
   buttonClassName,
@@ -466,7 +467,7 @@ function UpNext({ tone }: { tone: Tone }) {
 }
 
 // The times are relative, so they are worked out again each minute the panel is on show.
-const HISTORY_TICK = 60_000
+const HISTORY_TICK = MINUTE_MS
 
 /** What this browser has played, newest first. A row plays the track again. */
 function History({ visible, tone }: { visible: boolean; tone: Tone }) {

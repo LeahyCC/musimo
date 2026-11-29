@@ -5,6 +5,7 @@ import { ArrowDownToLine, Check } from 'lucide-react'
 import { api, artistSchema } from '../../api'
 import type { MusicResult } from '../../api'
 import { cx } from '../../lib/cx'
+import { DAY_MS } from '../../lib/time'
 import { Button, CoverageBar } from '../../ui'
 import { ArtistDownloadButton } from '../downloads/artist-download'
 import { useJobs } from '../downloads/jobs'
@@ -23,7 +24,7 @@ export function TopResult({ artist, room }: { artist: MusicResult; room: boolean
     queryFn: ({ signal, pageParam }) =>
       api(`artists/${artist.id}?index=${pageParam}`, artistSchema, { signal }),
     getNextPageParam: (page) => page.next_index ?? undefined,
-    staleTime: 86_400_000,
+    staleTime: DAY_MS,
     retry: false,
   })
   const jobs = useJobs((data) => data.jobs).data

@@ -128,15 +128,15 @@ def reading(sections: Sequence[float | None], long: float | None) -> Reading:
     found = [bpm for bpm in sections if bpm is not None]
     bpm = round(float(statistics.median(found)), 2) if found else None
     if len(found) < MIN_SURE_SECTIONS:
-        return Reading(bpm, False, f"{len(found)} section{'' if len(found) == 1 else 's'}")
+        return Reading(bpm, sure=False, why=f"{len(found)} section{'' if len(found) == 1 else 's'}")
     assert bpm is not None
     if long is None:
-        return Reading(bpm, False, "no 60 s reading")
+        return Reading(bpm, sure=False, why="no 60 s reading")
     if abs(bpm - long) > AGREE_BPM:
-        return Reading(bpm, False, "sections and 60 s disagree")
+        return Reading(bpm, sure=False, why="sections and 60 s disagree")
     if bpm > MAX_SURE_BPM:
-        return Reading(bpm, False, "over 200 BPM")
-    return Reading(bpm, True, "")
+        return Reading(bpm, sure=False, why="over 200 BPM")
+    return Reading(bpm, sure=True, why="")
 
 
 @dataclass

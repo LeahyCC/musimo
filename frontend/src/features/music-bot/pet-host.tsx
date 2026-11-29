@@ -21,6 +21,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
+import { SECOND_MS } from '../../lib/time'
 import { useKeyboard } from '../../lib/use-keyboard'
 import { usePhone } from '../../lib/use-phone'
 import { usePlayer } from '../player/player'
@@ -39,7 +40,7 @@ import { usePetLook, usePetState } from './use-pet'
    menu, and lets other spots, such as Now Playing, open the same chat from their own pet. */
 
 /** A bubble fades after this; the dot stays until the chat is opened. */
-const BUBBLE_MS = 8_000
+const BUBBLE_MS = 8 * SECOND_MS
 /** How long a press must last to count as a long-press on touch. */
 const LONG_PRESS_MS = 500
 

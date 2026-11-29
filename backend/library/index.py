@@ -24,6 +24,9 @@ from backend.library import trash
 from backend.library.player import is_cover_image, ranked_cover_names
 from backend.library.tags import TAGS_VERSION, facts_for
 
+# Scan progress is published at most this often so the UI is not flooded.
+PUBLISH_INTERVAL_SECONDS = 0.5
+
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".opus", ".ogg", ".wav", ".aiff", ".wma", ".webm"}
 # Junk folder names, beside the dot folders already ignored. Compared case-insensitively.
 JUNK_FOLDERS = {"@eadir", "#snapshot", "#recycle", "$recycle.bin"}
@@ -528,7 +531,7 @@ class Library:
                                 indexed += int(self.index(path, root, generation))
                         except (OSError, ValueError, mutagen.MutagenError):
                             root_errors += 1
-                        if time.monotonic() - last_publish >= 0.5:
+                        if time.monotonic() - last_publish >= PUBLISH_INTERVAL_SECONDS:
                             self.state.update(
                                 walked=walked,
                                 indexed=indexed,

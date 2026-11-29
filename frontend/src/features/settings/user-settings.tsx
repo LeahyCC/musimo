@@ -6,6 +6,7 @@ import { Copy, Upload } from 'lucide-react'
 import { PageTitle } from '../../components/page-title'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
+import { MINUTE_MS } from '../../lib/time'
 import { familyOf } from '../../theme/follow-system'
 import { MAX_CUSTOM_THEMES } from '../../theme/schema'
 import {
@@ -108,7 +109,7 @@ function download(theme: Theme) {
   document.body.append(link)
   link.click()
   link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  setTimeout(() => URL.revokeObjectURL(url), MINUTE_MS)
 }
 
 const same = (a: Theme, b: Theme): boolean => JSON.stringify(a) === JSON.stringify(b)

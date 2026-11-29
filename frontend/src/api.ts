@@ -584,11 +584,13 @@ export const analysisListenSchema = z.object({
 })
 export type AnalysisListen = z.infer<typeof analysisListenSchema>
 
+// Mirrors the max_length=500 caps on proposal_ids, queue_ids and ids in backend/library/music_bot.py.
+const BOT_TRACK_LIMIT = 500
 export const botModelsSchema = z.object({ models: z.array(z.string()), elapsed_ms: z.number() })
 export const botPlanSchema = z.object({
   change_filters: z.array(z.string()).default([]),
   allow_artists: z.array(z.string()).default([]),
-  add_count: z.number().int().min(0).max(500).default(0),
+  add_count: z.number().int().min(0).max(BOT_TRACK_LIMIT).default(0),
   action: z.enum(['search', 'pause', 'resume', 'skip', 'unsupported', 'clarify']),
   scope: z.enum(['library', 'proposal', 'queue']),
   artists: z.array(z.string()),
@@ -622,7 +624,7 @@ export const botPlanSchema = z.object({
 export type BotScope = z.infer<typeof botPlanSchema>['scope']
 export const botReplySchema = z.object({
   plan: botPlanSchema,
-  tracks: z.array(libraryTrackSchema).max(500),
+  tracks: z.array(libraryTrackSchema).max(BOT_TRACK_LIMIT),
   total_seconds: z.number(),
   shortfall_seconds: z.number(),
   summary: z.string(),
@@ -640,7 +642,9 @@ export const botReplySchema = z.object({
   // An edit the server already stored. The page shows that revision and does not store another.
   stored: z.unknown().nullable().default(null),
 })
-export const botSelectionSchema = z.object({ tracks: z.array(libraryTrackSchema).max(500) })
+export const botSelectionSchema = z.object({
+  tracks: z.array(libraryTrackSchema).max(BOT_TRACK_LIMIT),
+})
 export type BotReply = z.infer<typeof botReplySchema>
 
 const healthSchema = z.object({

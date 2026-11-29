@@ -15,6 +15,7 @@ import { api, jobSchema, podcastDetailSchema, podcastsSchema } from '../../api'
 import type { DownloadJob, Episode, Podcast } from '../../api'
 import { cx } from '../../lib/cx'
 import { useLayout } from '../../lib/layout'
+import { MINUTE_MS } from '../../lib/time'
 import { Button, ErrorBanner, Field, IconButton, Ownership } from '../../ui'
 import { DownloadTarget } from '../downloads/download-target'
 import { activeJob, failureMessage, updateJob, useJobs } from '../downloads/jobs'
@@ -89,7 +90,7 @@ export function PodcastResults({ q }: { q: string }) {
     queryKey: ['podcasts', q],
     queryFn: ({ signal }) =>
       api(`podcasts?${new URLSearchParams({ q })}`, podcastsSchema, { signal }),
-    staleTime: 60_000,
+    staleTime: MINUTE_MS,
     retry: false,
   })
   return (
@@ -258,7 +259,7 @@ export function PodcastPage() {
   const query = useQuery({
     queryKey: ['podcast', podcastId],
     queryFn: ({ signal }) => api(`podcasts/${podcastId}`, podcastDetailSchema, { signal }),
-    staleTime: 600_000,
+    staleTime: 10 * MINUTE_MS,
   })
   // Newest job per episode, so a retry replaces the failure it came from.
   const jobs = useJobs((data) => {
