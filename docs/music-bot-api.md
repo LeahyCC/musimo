@@ -1,0 +1,310 @@
+# Music bot API
+
+The music bot proposes songs. The player and SQLite own playback, the queue and playlists, and nothing reaches them until a person approves. This page is the HTTP contract between a client (the chat, or anything else) and the engine.
+
+The source of truth is [`backend/library/engine_contract.py`](../backend/library/engine_contract.py): versions, fields, limits, error shape and the capability registry. Routes are in `backend/api/music_bot_api.py`. What a person sees is in [the music bot](music-bot.md).
+
+```text
+words ──> POST chat ──> Ollama, one schema call ──> Interpretation ──> to_intent ──┐
+                                                                                   v
+client ──> POST intent ──────────────────────────────────────────────────> Engine.run
+                                                                     (MusicBot.resolve)
+POST proposals ──> revision 1 ──> revisions (refine) or edits ──> revision n
+                                                                     │
+                       POST commit ──> playlist saved, or a queue receipt
+                                       the browser plays through PlayerProvider
+
+card on screen ──> POST memory/shown ──> shown-song memory ──> next library search
+```
+
+## Routes
+
+Every route is under `/api/music-bot/`.
+
+| Route                                              | Does                                                              |
+| -------------------------------------------------- | ----------------------------------------------------------------- |
+| `GET models`                                       | Tests the Ollama connection and lists installed models.           |
+| `GET capabilities`                                 | The registry for the current settings, with `supported_versions`. |
+| `POST chat`                                        | One model call, then the engine. Answers in chat words.           |
+| `POST intent`                                      | The engine with no model call. Writes nothing.                    |
+| `POST validate`                                    | Rechecks one plan before a browser action (Play this song).       |
+| `POST proposals`                                   | Runs a search intent and stores revision 1.                       |
+| `POST proposals/{id}/revisions`                    | Refines the latest revision.                                      |
+| `POST proposals/{id}/edits`                        | Another set, add songs, remove songs.                             |
+| `GET proposals/{id}?revision=n`                    | One revision, the latest without `revision`.                      |
+| `POST proposals/{id}/commit`                       | Saves a playlist, or writes a queue receipt.                      |
+| `GET memory`, `POST memory/shown`, `DELETE memory` | [Shown-song memory](#shown-song-memory).                          |
+
+No route plays, queues or records history. A browser that cancels gets 499 and nothing is written.
+
+## An intent
+
+```json
+{
+  "contract_version": 6,
+  "action": "search",
+  "scope": "library",
+  "filters": {
+    "genres": ["trip hop"],
+    "total_length": { "mode": "about", "seconds": 3600 },
+    "discovery": "explore"
+  },
+  "context": { "current_id": "tr-0123456789abcdef" }
+}
+```
+
+- `action`: `search`, `pause`, `resume`, `skip`, `clarify` or `unsupported`. Pause, resume and skip are reported only. The browser applies them.
+- `scope`: `library` draws from the whole library. `proposal` and `queue` refine a list in the person's order, and nothing is drawn.
+- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`) and the soft `discovery`.
+- `seed`: 0 to `2**53 - 1`, library search only. Omitted, the server draws one.
+- `context`: `current_id`, `reference_id`, `proposal_ids`, `queue_ids`, `shown_ids`, and the edit fields `keep_ids`, `pinned_ids`, `add_count`.
+- `explanation`: the question or refusal, for `clarify` and `unsupported`.
+
+The intent is the whole request, with no follow-up merging. `library/engine.py` turns it into a `SearchPlan` and `BotRequest` and calls `MusicBot.resolve`. So identity, the artist cap, the named-artist exception, the relevance window, missing-file skipping and refinement order are the same as the chat's.
+
+The reply has `status: ok`, `ids` (ordered `tr-` ids), `tracks`, the totals and summary, `duration` (null without `total_length`), the drawn `seed`, the `intent` as run with that seed (post it back to repeat the selection), the `plan`, `state_changed: false` and a `snapshot`.
+
+## Versions
+
+`CONTRACT_VERSION` is 6. Commit accepts 2 to 6, edits accept 5 or 6, every other route 1 to 6.
+
+| Version | Adds                                                                             | An older intent means                       |
+| ------- | -------------------------------------------------------------------------------- | ------------------------------------------- |
+| 2       | Proposals, commit receipts, `selection_too_large`, the drawn seed in the echo    |                                             |
+| 3       | `filters.total_length` and the `duration` report                                 | No total length (`unknown_field`)           |
+| 4       | An omitted `context.shown_ids` reads the server's memory                         | Omitted is an empty list                    |
+| 5       | `filters.exclude_ids`, `context.keep_ids`, `pinned_ids`, `add_count`, edit route | Those fields are `unknown_field`            |
+| 6       | `filters.discovery` (`close`, `balanced`, `explore`)                             | Only `balanced`. Any other value is refused |
+
+`ENGINE_VERSION` is 5. It changes with any rule that orders or chooses songs:
+
+- 2: the total-length search.
+- 3: a library search with no `shown_ids` reads the shown-song memory.
+- 4: kept songs first as they are, excluded songs never picked, a set number of songs after the kept ones.
+- 5: half or double tempo matches after direct ones; `dnb`, `drum & bass`, `trip hop` and `liquid` fold onto their tags.
+
+Contract 6 left the engine at 5, because `balanced` walks the same way. `tests/test_engine.py` pins the constants beside `ENGINE_VERSION`.
+
+## Snapshot
+
+The same intent and the same snapshot give the same ordered ids. The snapshot has `engine_version`, `contract_version`, the seed, a digest of each input below, and an `id` over all of it:
+
+- the catalogue: revision, song count, and a digest of the tags, durations and file stamps the filters read
+- play history and likes
+- each audio profile's recipe id and per-row state (vectors are not hashed; the recipe id and file stamps stand for them)
+- the reference and current song
+- the local day in the store's music timezone
+- the music folders and whether each is enabled
+- the shown list: `memory_revision`, count, unknown count, digest
+- `open` (count and digest) when discovery is `close` or `explore`
+
+Each row is hashed as JSON, so a separator inside a tag cannot make two catalogues look alike. The engine reads the snapshot before and after `resolve`, tries up to three times if it moved, then answers `snapshot_changed`. Files on disk are not in it: a vanished file is skipped, so two equal snapshot ids can differ by one vanished file. One capture is about 30 ms at 50,000 synthetic songs, twice per request.
+
+`shown_ids` by version: from 4, omitted or null reads the memory in each attempt and names it as `shown.memory_revision`. At 3 or lower, omitted is an empty list and `memory_revision` is null. A list, even an empty one, is used as given at any version. Only a library search reads it. An id since removed counts in `snapshot.shown.unknown` and is not refused.
+
+## Errors
+
+Every refusal is `{"status": "error", "error": {"code", "message", "fields"}}`, and never a looser search. The status is 422 unless the table says otherwise.
+
+| Code                     | Status   | When                                                                                                                                                                                                                                                                                 |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `malformed_request`      | 400, 413 | Not a JSON object. 413 over 256 KB.                                                                                                                                                                                                                                                  |
+| `invalid_request`        |          | A commit, refine or edit body that does not validate.                                                                                                                                                                                                                                |
+| `unsupported_version`    |          | A version this route does not take.                                                                                                                                                                                                                                                  |
+| `unknown_field`          |          | Any field this version does not define.                                                                                                                                                                                                                                              |
+| `selection_too_large`    |          | Over 500: `limit`, `proposal_ids`, `queue_ids`, `keep_ids`, or `keep_ids` plus `add_count`. Nothing is cut.                                                                                                                                                                          |
+| `invalid_intent`         |          | A wrong value, blank name, reversed range, ids beside the wrong scope, `seed` or `shown_ids` outside a library search, filters on a pause, `total_length` beside a nonzero `target_seconds`, kept songs that do not fit together, `discovery` other than `balanced` on a refinement. |
+| `unsupported_capability` |          | Tempo, energy or sound with its recipe off; energy while `audio_energy` is off.                                                                                                                                                                                                      |
+| `unsupported_constraint` |          | A negated description ("no vocals"), a description beside `similar_to_current`, an exact BPM, `artists` or `genres` beside `similar_to_current` with no embedding recipe.                                                                                                            |
+| `unknown_song`           |          | A `current_id`, `reference_id`, `proposal_ids`, `queue_ids` or `keep_ids` entry not in the library.                                                                                                                                                                                  |
+| `song_unavailable`       | 409      | A kept song whose file cannot play now. The field is `context.keep_ids.<id>`.                                                                                                                                                                                                        |
+| `no_selection`           |          | Nothing fits.                                                                                                                                                                                                                                                                        |
+| `missing_reference`      |          | A comparison with no current or reference song.                                                                                                                                                                                                                                      |
+| `reference_unmeasured`   |          | A comparison or sound match whose reference has no fresh measurement.                                                                                                                                                                                                                |
+| `engine_rejected`        |          | Anything else `resolve` refused.                                                                                                                                                                                                                                                     |
+| `proposal_not_found`     | 404      | Unknown or pruned proposal.                                                                                                                                                                                                                                                          |
+| `revision_not_found`     | 404      | Unknown or pruned revision.                                                                                                                                                                                                                                                          |
+| `revision_superseded`    | 409      | The revision is not the latest.                                                                                                                                                                                                                                                      |
+| `proposal_stale`         | 409      | A commit check changed. One field per change, such as `songs.tr-... / The file is unavailable`.                                                                                                                                                                                      |
+| `already_committed`      | 409      | Committed to this kind of target under another operation id, without `repeat`.                                                                                                                                                                                                       |
+| `operation_conflict`     | 409      | An `operation_id` reused for another body, proposal, revision or target.                                                                                                                                                                                                             |
+| `snapshot_changed`       | 409      | The library moved during selection, or before a commit's write.                                                                                                                                                                                                                      |
+| `empty_proposal`         |          | A commit of a revision with no songs.                                                                                                                                                                                                                                                |
+| `invalid_edit`           |          | An id the revision does not hold, or removing every song.                                                                                                                                                                                                                            |
+| `edit_unsupported`       |          | `another` or `add` on a refinement: there is nothing to draw from.                                                                                                                                                                                                                   |
+| `internal_error`         | 500      | An unexpected failure.                                                                                                                                                                                                                                                               |
+
+The chat turns most of these into a plain chat reply. It asks which song to use for `missing_reference`, and widens an exact BPM by 10 either side.
+
+## Proposals
+
+Create (`POST proposals`) takes a search intent. Anything else (a pause, a skip, a question) is `invalid_intent`, because direct commands stay immediate. The reply is `{"status": "ok", "proposal", "tracks", "missing_ids", "state_changed": false}`.
+
+`proposal` has `id` (`pr-` plus 16 hex), `revision`, `latest_revision`, `created`, `intent` (as run, with the seed), `seed`, `ids`, `total_seconds`, `shortfall_seconds`, `duration`, `summary`, `dropped_ids`, the `snapshot`, `overview` and `sample`. `tracks` are cards for the ids from the library as it is now, and `missing_ids` names any id since removed.
+
+`overview` and `sample` (`library/proposal_summary.py`) are worked out on every read. `overview` keeps what was `requested`, what was `measured` from the songs, and what is `unknown`. A gap is unknown, never zero. `sample` is the whole list up to 12 songs. Over 12 it is six songs, picked for new artists, genres and length bands, from tags and lengths only.
+
+Refine (`POST proposals/{id}/revisions`) takes `{"revision": n, "intent"}`, where `n` is the latest revision. A `proposal` scope refines that revision's songs, and the server supplies them, so `context.proposal_ids` in the body is `invalid_intent`. A `library` or `queue` scope searches again under the same id. The old revision stays readable.
+
+A `proposal` or `queue` refinement leaves out songs the library no longer has and lists them in `dropped_ids`. That is safe because nothing is drawn. If no song is left it is `no_selection`. A library search and a create never drop: they refuse with `unknown_song`.
+
+A library refinement that leaves out `discovery` keeps the refined revision's value. `balanced` resets it.
+
+## Edits
+
+`POST proposals/{id}/edits` takes `{"contract_version": 5 or 6, "revision", "operation_id", "edit"}`. The server writes the next intent from the stored one, so filters, length and scope carry over and the client cannot change them by accident. The stored intent says version 5.
+
+| `edit`                              | Result                                                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `{"kind": "another", "pinned_ids"}` | Same filters and exclusions, fresh seed. Pinned songs stay first in revision order, the rest is drawn again. Omitted keeps the pins, `[]` clears them. |
+| `{"kind": "add", "count"}`          | Every song kept in order, then up to `count` new songs that fit (default 1).                                                                           |
+| `{"kind": "remove", "ids"}`         | Those songs go and join `filters.exclude_ids`, so no later draw brings them back. A removed pinned song is unpinned.                                   |
+
+On a refinement, `another` and `add` are `edit_unsupported`. `remove` becomes a `proposal`-scope refinement of what is left. The reply is the create shape plus `replayed`.
+
+The fields behind edits also work on `intent` and `proposals`:
+
+- `filters.exclude_ids` (up to 1,000): never picked, in any scope.
+- `context.keep_ids` (up to 500, library only): placed first, in order, as they are, and not filtered again. Each must be in the library and playable. A kept song is never dropped quietly. Kept songs count towards `limit`, a total length, the artist cap and the title rule, and none of these cut them.
+- `context.pinned_ids`: the kept songs the person protected. `another` keeps them.
+- `context.add_count`: null fills after the kept songs as the filters say, a number adds at most that many, 0 keeps exactly the kept songs.
+
+Edit receipts are written in the same transaction as the revision, so a failed request writes nothing and can be sent again. The same `operation_id` with the same body returns the first revision with `replayed: true`, also after the proposal moved on. Two at once save once, because the receipt is read again inside the write. The same id with another body, or one a commit used, is `operation_conflict`.
+
+## Commit
+
+`POST proposals/{id}/commit` takes `{"contract_version": 2 to 6, "revision", "operation_id", "target", "older_revision", "repeat"}`.
+
+- `target`: `{"kind": "playlist", "name"}` (1 to 200 characters after trimming) or `{"kind": "queue"}`.
+- `operation_id`: made by the client, 8 to 80 of `A-Z a-z 0-9 . _ : -`.
+
+A commit never runs selection again. In order:
+
+1. An `operation_id` with a receipt returns that receipt with `replayed: true`. The lookup repeats under the store lock just before the write, so two requests at once save once.
+2. Unknown proposal or revision: 404. Not the latest: `revision_superseded`, unless `older_revision` is true. No songs: `empty_proposal`.
+3. Every check stored with the revision is taken again. Any difference is `proposal_stale`. Songs are never substituted.
+4. Already committed to this kind of target: `already_committed`, unless `repeat` is true.
+5. A playlist target saves the playlist and the receipt in one transaction. A queue target writes only the receipt, and the browser applies the ids.
+
+The receipt has `operation_id`, `proposal_id`, `revision`, `target`, `ids`, `status` (`saved` or `ready_for_player`, never `playing`), `playlist_id`, `playlist_name` and `created`. A client that drops after the write gets the receipt by retrying the same id.
+
+The checks a commit repeats are what the songs depend on: each song is still in the library with a file in an enabled folder, with the same file stamps, tags and length. Play count and last play only when `history` or `exclude_played_days` is set. Likes only when `favourites` is set. The audio profile row and recipe only when a tempo, energy, sound or similarity filter is used. The local day only with `exclude_played_days`. A song added elsewhere, or a like on another song, does not make it stale.
+
+## Total length
+
+`filters.total_length` is `{"mode", "seconds"}` (version 3; `library/duration.py`). `seconds` is 1 to 86,400. Length is the sum of stored song lengths in whole milliseconds. No crossfade or gap is estimated. It cannot sit beside a nonzero `target_seconds`, which is a plain fill that stops once the total reaches it.
+
+| Mode       | Total                                  |
+| ---------- | -------------------------------------- |
+| `under`    | less than `seconds`                    |
+| `at_most`  | at most `seconds`                      |
+| `at_least` | at least `seconds`, smallest overshoot |
+| `over`     | more than `seconds`                    |
+| `about`    | closest within 300 s either side       |
+
+An unqualified "60 minutes of" is meant to be `about`.
+
+How the search runs:
+
+- It walks the same order a plain fill would, takes the first 600 songs that pass and have a playable file (`CANDIDATE_CAP`), and runs a depth-first search over them. The first path is a greedy fill; later songs swap first.
+- It stops after 50,000 steps (`WORK_LIMIT`), never on the clock, so the same seed and snapshot give the same set. It does not claim the best total the library holds.
+- A song with no usable length (unknown, zero or not finite) is left out and counted in `duration.unknown_length`. The scan stores a broken infinite length as 0.
+- Nothing is loosened when the target is missed. With a floor, the result is the longest selection found below it. With a ceiling, the shortest selection past it is `duration.alternative`, for the person to accept as a `proposal`-scope search. A long mix is never cut.
+- `unmet_reason` is `proven` when a bound over every eligible song rules the total out, or the search finished; otherwise `not_found`.
+- With kept songs, the bounds count them. With `add_count` set, no closer total is searched: the first songs that fit are added, up to that number.
+
+The `duration` report (`Outcome` in `library/duration.py`) has the target, the total, `met`, `unmet_reason`, the candidate and work counts, and `alternative`. Every number comes from the same whole milliseconds the search compared, so `met` and the numbers agree.
+
+## Shown-song memory
+
+A library search puts songs it showed lately after equally fitting ones and never excludes them. The server keeps that list for the name that is listening, so it survives a restart, a closed tab and a second device. It is not a taste score: plays and skips never become a like or a dislike.
+
+| Rule     | Behaviour                                                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Kept     | The last 3 presented library results (`SHOWN_RESULTS`). A search reads at most 500 distinct songs, newest first (`SHOWN_IDS`).                                     |
+| Recorded | Only when the browser reports a stored revision as shown, and only a library search with songs. Key `proposal:revision`; the last 50 keys are kept (`SHOWN_ACKS`). |
+| Revision | `bot_memory.revision` rises on every change, including every forget. A search names the revision it read in its snapshot.                                          |
+| Updates  | One `BEGIN IMMEDIATE` transaction under the store lock, so overlapping writes each land whole.                                                                     |
+| Forget   | `DELETE memory` empties it for every device. Play history, likes, playlists and proposals stay.                                                                    |
+| Profile  | One row per name (`default` before any name exists). A name is not a password.                                                                                     |
+
+`POST memory/shown` takes `{"proposal_id", "revision", "memory_revision"}`. The songs come from the stored revision, never the body. Every memory route answers `{"status": "ok", "profile", "revision", "results", "songs", "recorded", "reason"}`. A refinement, an empty revision, or an edit that only removed songs answers 200 with `recorded: false`.
+
+A report that was in flight when Forget was pressed carries an older `memory_revision`. It is not recorded, and the reply says `reason: "forgotten"`. A commit never checks the memory, so recording, a restart or Forget never stales an approved proposal. Clear chat empties only this browser's conversation.
+
+## The chat route
+
+`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output` (one repair try), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema`, which leaves out filters whose recipe is off. The `SearchPlan` chat path runs instead when the `music_bot_legacy_chat` setting is on (default off).
+
+- `scope` (`library`, `proposal` or `queue`), when set, replaces the model's reading of the words.
+- The server's shown-song memory replaces any `shown_ids` in the body.
+- `generation_seed` (optional) repeats a library selection. The reply carries the seed it drew, or null.
+- Follow-ups name the open proposal in `proposal_id`. Edits go through the edits route, and the reply's `stored` is the revision the server wrote.
+- "pause", "stop", "resume", "carry on", "skip" and "skip this" are answered before any Ollama call.
+- No model chosen, model gone, bot busy and Ollama unreachable stay HTTP errors, because the page locks the composer on them. A timeout or a bad model answer is a chat reply.
+- The model cannot submit SQL, paths or song ids. Library tags are data, never instructions. Model output is untrusted even when it matches the schema.
+
+Limits on a chat request: prompt 2,000 characters, history 8 messages, tag context 12 songs per group, selections 500. One chat runs at a time, and a disconnect cancels its Ollama call.
+
+### Ollama calls
+
+`backend/library/music_bot.py`, through the shared `httpx` client:
+
+| Call                          | Deadline | Notes                                        |
+| ----------------------------- | -------- | -------------------------------------------- |
+| Model list, capability lookup | 8 s      | Cached about 60 s.                           |
+| Inference (`/api/chat`)       | 90 s     | `temperature: 0`, a fixed `seed`.            |
+| Every response                |          | Capped at 128 KiB. No redirects, no retries. |
+
+- `think: false` is sent only when `/api/show` allows it: `thinking.values` includes `false`, or the model has the `thinking` capability with no `thinking` metadata. Otherwise the model default stays.
+- Every chat sends `keep_alive: "60s"`. `num_ctx` comes from `/api/show` (the Modelfile's `num_ctx`, raised to 8192 or the trained length; else `*.context_length`; else 8192), capped by `music_bot_context_cap` (default 32768). The repair call sends the same value, so Ollama keeps one loaded copy.
+- The prompt is estimated at two characters a token, song ids at one. When it would not fit with room for the 1,200-token answer, the bot halves the shown songs, then the upcoming songs, then drops the oldest history.
+- A refusal from Ollama puts its `error` text in the chat message. The log gets the status, the first 500 characters of the body, the top-level keys and the format schema, never the messages.
+- A loopback address while Musimo runs in Docker gets a hint to use `http://host.docker.internal:11434` (see [settings](settings.md)).
+
+## Preview and confirm in the browser
+
+`features/music-bot/bot-chat.tsx` and `proposals.ts`. Every playback action goes through `PlayerProvider`.
+
+```text
+answer -> proposal, revision 1 -> card shows that stored revision
+follow-up while the card is open -> revision 2 of the same proposal
+Play / Play next / Add to queue / Replace upcoming / Save as playlist
+   -> commit { proposal id, revision, fresh operation id }   (never searches again)
+   -> receipt -> PlayerProvider applies the receipt's ids
+```
+
+- **What is stored.** When the reply has the engine `intent`, that is what gets stored, so a `total_length` is kept. An "add a song" answer with the same filters is an `add` edit of the open revision, so the server picks the songs. Changed filters store the chat's list as a new proposal, since an edit cannot change a filter.
+- **Follow-ups** carry the open revision's `exclude_ids`. Pins travel as `keep_ids` and `pinned_ids` only on a library search.
+- **Versions.** Requests send contract version 5. While Discovery is Stay close or Explore, library searches send `filters.discovery` with version 6. Choosing Balanced on a lean sends `balanced` once. Clear chat resets it.
+- **Total.** The card's Total is the length stored with the revision, which is what a commit approves. When the songs no longer add up to it, the card shows both.
+- **Gone songs** are left out and named, with Refresh preview. A kept song whose file cannot play stays and is named; only its Remove stays enabled.
+- **Measured facts.** Tempo and loudness show only with a recipe on, only for freshly measured songs, with their coverage. A genre never stands in for them.
+- **Unsettled answers.** Each edit and commit press makes its own `operation_id`. No clear answer (network error, timeout, 5xx, 499, or a 200 that is not a revision or receipt) retries once with the same id, then offers Check again. Until it settles, the composer and every card action wait. Clear chat still works.
+- **Stale.** `revision_superseded`, `proposal_not_found` and `revision_not_found` offer Refresh preview, which reads the latest revision.
+- **Recorded but not applied.** When the server recorded a queue commit but the browser cannot apply it (the queue moved, or is full), the card says so and why.
+- **Repeats.** A second commit of the same revision to the same place is sent as `repeat` under a new id. After a reload the browser does not remember, so the server answers `already_committed` and the card asks "Do it again?".
+- **Old cards.** A card restored from before revisions has none. Its first press only stores the preview and waits for a second press.
+- **Memory.** Once a card is on screen, the chat reports its revision to `memory/shown`, never for a cancelled or superseded request.
+- The open revision is in the `musimo.music-bot.preview` browser key. Queue saves outside the bot are in [architecture](architecture.md#queue-writes).
+
+## Storage
+
+Tables in `backend/core/store.py`. All hold suggestion state, not history.
+
+| Table                    | Schema | Holds                                                                                                                 |
+| ------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| `bot_proposals`          | 10     | One row per proposal: `id`, `latest` revision, `touched` (use counter), `created`, `listener_id` (15).                |
+| `bot_proposal_revisions` | 10     | Intent as run, `seed`, ordered `song_ids`, `snapshot`, per-song `checks`, `totals`.                                   |
+| `bot_receipts`           | 10, 11 | Keyed by `operation_id`. Commits and edits (target `edit`). 11 dropped the foreign key, so they outlive the proposal. |
+| `bot_memory`             | 12     | `profile`, `revision`, `generations`, `acked`, `changed`, `forgotten`.                                                |
+
+The store keeps the 20 most recently used proposals (`PROPOSAL_LIMIT`), the 20 newest revisions of each (`REVISION_LIMIT`) and the 200 newest receipts (`RECEIPT_LIMIT`). Revisions cascade with their proposal.
+
+Recovery:
+
+- `DELETE FROM bot_proposals` drops open previews (revisions go with them).
+- `DELETE FROM bot_receipts` drops the memory of past commits, so a retried commit saves again.
+- `UPDATE bot_memory SET revision = revision + 1, generations = '[]', forgotten = revision + 1` forgets the shown songs, as the control does. Prefer it to deleting the row, which reuses revision numbers a snapshot may name.
+
+None of these touches a playlist.

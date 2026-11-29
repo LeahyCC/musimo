@@ -2,10 +2,10 @@
 
 Musimo is maintained by **Colin Leahy**, [LeahyCC on GitHub](https://github.com/LeahyCC). Project contact: **ccleahy2020@gmail.com**. Security reports use the process in [Security](SECURITY.md).
 
-The maintainer decides scope, reviews contributions and publishes releases. Contributors retain copyright in their work and grant the rights described in [Contributing](CONTRIBUTING.md). A contribution does not automatically grant repository administration or release access.
+The maintainer decides scope, reviews contributions and publishes releases. Contributors keep their copyright and grant the rights in [Contributing](CONTRIBUTING.md). Contributing does not give admin or release access.
 
-Small fixes can be proposed directly. Significant changes should start with an issue explaining the user problem, complete flow, tradeoffs and maintenance cost. Decisions should be recorded in the issue, pull request or relevant design note. There is no fixed voting system or release schedule.
+Small fixes can go straight to a pull request. Big changes start with an issue that explains the user problem, the whole flow, the tradeoffs and the upkeep. Decisions are recorded in the issue, the pull request or [docs/decisions](docs/decisions/). There is no voting system and no release schedule.
 
-The current priorities are responsive search, reliable downloads, safe file handling, clear failure states and a usable self-hosted setup. Broad new integrations come after these basics work.
+Current priorities: fast search, reliable downloads, safe file handling, clear failures and an easy self-hosted setup. Broad new integrations come after these.
 
-If maintenance arrangements change, update this file and repository ownership explicitly. Forks are allowed under the MIT licence; use distinct branding where necessary to avoid implying upstream endorsement.
+If maintenance changes hands, update this file and the repository owner. Forks are welcome under the MIT licence; use your own branding so a fork does not look endorsed.

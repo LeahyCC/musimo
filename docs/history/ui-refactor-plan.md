@@ -1,8 +1,10 @@
+> History. Kept for the why; it does not describe the app today.
+
 # UI refactor plan
 
-This is the build plan for the UI refactor designed in Claude Design (project "Musimo", file `Musimo Refactor.dc.html`). The exported prototypes live in [design/ui-refactor](design/ui-refactor/). They are the visual spec. This file is the build spec: what we ship, in what order, and who owns which files.
+This is the build plan for the UI refactor designed in Claude Design (project "Musimo", file `Musimo Refactor.dc.html`). The exported prototypes live in [design/ui-refactor](../design/ui-refactor). They are the visual spec. This file is the build spec: what we ship, in what order, and who owns which files.
 
-**Status, 18 October 2026: every phase below is done.** Phases 0 to 2 merged into `feature/ui-refactor` card by card, and Phase 3, the final check, is recorded in [ui-verification.md](ui-verification.md#both-layouts-18-october-2026). The one PR from `feature/ui-refactor` into `main` is what is left.
+**Status, 18 October 2026: every phase below is done.** Phases 0 to 2 merged into `feature/ui-refactor` card by card, and Phase 3, the final check, is recorded in [ui-verification.md](ui-verification-log.md#both-layouts-18-october-2026). The one PR from `feature/ui-refactor` into `main` is what is left.
 
 All work lands on the `feature/ui-refactor` branch. Each card opens its own PR into that branch. When every card is merged, one PR takes `feature/ui-refactor` into `main`.
 
@@ -44,8 +46,8 @@ These were open in the prototypes or are rules the cards must follow. Do not reo
    - Listening room Now Playing gets the same Auto / Hold visualizer control as Classic, in its pill bar.
    - Settings › Sources lists what the server reports, not the prototype's fixed list.
 10. **Toasts** replace error lines inside the player (queue save failed, playback errors). Download failures stay on the Downloads page as banners and grouped sections.
-11. **The layout contract in [tailwind-migration.md](tailwind-migration.md) still holds:** 44px touch targets and 16px text inputs on coarse pointers, axe clean on every route, keyboard reachable, `aria-current` on nav.
-12. **Test locators.** [testing.md](testing.md) lists the class locators the e2e suite uses. Keep them, or update the spec in the same card.
+11. **The layout contract in [tailwind-migration.md](../tailwind-migration.md) still holds:** 44px touch targets and 16px text inputs on coarse pointers, axe clean on every route, keyboard reachable, `aria-current` on nav.
+12. **Test locators.** [testing.md](../testing.md) lists the class locators the e2e suite uses. Keep them, or update the spec in the same card.
 
 ## Phases
 
@@ -112,7 +114,7 @@ Library detail waits for Library browse because both edit `library.tsx`.
 
 - Walk every route in both layouts at 1280×800, 390×844 and 360×800, dark and light theme.
 - `scripts/check.sh browser`, axe on every route, the themed walk.
-- Update [ui-verification.md](ui-verification.md), [testing.md](testing.md), [tailwind-migration.md](tailwind-migration.md) layout contract, [settings.md](settings.md), and the README screenshots in `docs/assets/`.
+- Update [ui-verification.md](../ui-verification.md), [testing.md](../testing.md), [tailwind-migration.md](../tailwind-migration.md) layout contract, [settings.md](../settings.md), and the README screenshots in `docs/assets/`.
 - Done: the walk ran on 276 pages (23 routes, three sizes, two themes, both layouts), the themed walk and axe specs run in both layouts, and the docs and screenshots are brought up to date.
 
 ## Rules for every card

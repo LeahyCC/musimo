@@ -1,8 +1,10 @@
+> History. Kept for the why; it does not describe the app today.
+
 # Bounded audio-analysis trial
 
 14 October 2026. Milestone 2 only. Measurements and listening review are separate gates. Neither candidate is approved for production indexing until Colin has assessed the shortlist.
 
-> **Missing files (found 20 October 2026).** The harness under `experiments/audio-trial/` was never committed, and the evidence under `runtime/audio-trial/` (including the listening page) is no longer on disk. The figures in this report are all that remain, and the reproduction steps below cannot run as written. The [analyser bake-off](analyzer-bakeoff.md) is the committed, rerunnable successor for tempo and genre.
+> **Missing files (found 20 October 2026).** The harness under `experiments/audio-trial/` was never committed, and the evidence under `runtime/audio-trial/` (including the listening page) is no longer on disk. The figures in this report are all that remain, and the reproduction steps below cannot run as written. The [analyser bake-off](../analyzer-bakeoff.md) is the committed, rerunnable successor for tempo and genre.
 
 ## Measured result
 
