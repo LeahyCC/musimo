@@ -4,7 +4,7 @@
 
 - The schema sent to the model leaves out every filter whose analysis is off: tempo and energy with no tempo recipe, energy with `audio_energy` off, and `filters.sound` with no text-aligned embedding. Models filled those keys anyway, so a plain search came back refused. The prompt still tells the model to answer unsupported for those requests, and with the key gone that prompt line is the only thing steering it; a reply that sends an off filter anyway is still refused.
 - When a model reply fails validation, the server log keeps the reason at debug level. The interpreter eval saves the reason and the raw reply (cut to 1000 characters) on dev runs. Held-out runs keep only the error code.
-- `docker compose up` now only pulls the released image. Building from source moved to `compose.build.yaml` (`docker compose -f compose.yaml -f compose.build.yaml up -d --build`), which tags the build `musimo:local`, so a local build no longer takes the `ghcr.io/leahycc/musimo` name.
+- `docker compose up` now only pulls the released image. Building from source moved to `compose.build.yaml` (`docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait`), which tags the build `musimo:local`, so a local build no longer takes the `ghcr.io/leahycc/musimo` name.
 - Docs: the database version in `docs/architecture.md` (15), the worker image in `docs/testing.md` and the web image's Python version in `worker/pyproject.toml`.
 
 ## 0.5.0 (2026-11-28)

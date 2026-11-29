@@ -21,6 +21,8 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 npm run dev --prefix frontend
 ```
 
+Naming files with `-f` turns off the automatic `compose.override.yaml`, so add `-f compose.override.yaml` at the end if you have one.
+
 Open Vite's printed address. Its `/api` proxy targets localhost port 8765. Set `MUSIMO_API_TARGET` to use another backend, for example a Musimo on another machine on your network whose `MUSIMO_BIND` lets you reach it, or one behind Tailscale Serve or a reverse proxy over https:
 
 ```sh

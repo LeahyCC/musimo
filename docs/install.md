@@ -96,6 +96,8 @@ docker compose config
 docker compose up -d --wait
 ```
 
+If you build from source, use the `compose.build.yaml` form instead: `docker compose -f compose.yaml -f compose.build.yaml -f compose.override.yaml up -d --build --wait`.
+
 The merged output may contain environment values. Redact it before sharing.
 
 Add further mounts and list their Linux paths in `MUSIMO_LIBRARY_ROOTS`, separated by colons. Only configured roots can receive downloads. Give the library access to the same host folder if it should play these files.
@@ -154,6 +156,8 @@ docker compose up -d --wait
 ```
 
 That pulls the image version named in the new `compose.yaml`. If you build from source, use the same `-f` files and `--build` as when you installed. Use the same Compose overrides and optional profiles as installation. Back up before schema changes. `git pull --ff-only` refuses divergence instead of silently merging local edits. A newer database schema may require a matching backup to roll back.
+
+If you built from source before `compose.build.yaml` existed, your local build is saved under `ghcr.io/leahycc/musimo:0.5.0`. Run `docker compose pull` once so plain `docker compose up` uses the real release.
 
 This application opens database version 15. Version 5 stores the pause between groups of downloads. Version 6 is the library player: playlists, favourites, play counts and the saved queue live in Musimo, and the settings for a separate player are removed. Version 7 records each file's codec, and whether a FLAC file also carries ID3 tags. Version 8 numbers queue saves, so an older save cannot overwrite a newer one. Version 9 stores measured tempo and energy per song. Versions 10 and 11 keep music bot proposals and their receipts. Version 12 keeps the songs the music bot has shown. Version 13 stores the details of Deezer songs kept in a playlist or the queue. Version 14 links a Deezer song to a file already in the library. Version 15 adds listener names. An older build refuses a newer database, so rolling back after an upgrade needs the backup taken before it.
 
