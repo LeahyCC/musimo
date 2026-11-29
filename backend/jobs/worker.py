@@ -7,6 +7,7 @@ import random
 import subprocess
 import sys
 import time
+from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -31,6 +32,12 @@ from backend.jobs.file_command import FileCommandError, prepare
 from backend.jobs.matching import CHECK_BELOW, MIN_SCORE, Matcher
 from backend.jobs.tagging import Tagger, probe
 from backend.jobs.ytdlp import Downloader, base_options, client, emit, live, redact
+
+# Deezer previews are 30 seconds. A radio edit can be half a minute off, so cut at 45 and half.
+PREVIEW_MAX_SECONDS = 45
+PREVIEW_MAX_SHARE = 0.5
+# Progress is throttled so a fast download does not flood the store with writes.
+PROGRESS_MIN_INTERVAL_SECONDS = 0.25
 
 # How each source is searched for a catalog track. A source missing here is never searched.
 SEARCHES = {"youtube": "ytsearch8:", "soundcloud": "scsearch8:"}
@@ -84,7 +91,7 @@ def account_preview(catalog: float, actual: float) -> bool:
     """
     if catalog <= 0 or actual <= 0:
         return False
-    return actual < 45 and actual < catalog * 0.5
+    return actual < PREVIEW_MAX_SECONDS and actual < catalog * PREVIEW_MAX_SHARE
 
 
 def length_differs(catalog: float, actual: float) -> bool:
@@ -167,7 +174,10 @@ def deezer_code(exc: BaseException, message: str) -> str:
     while link is not None:
         if isinstance(link, httpx.TimeoutException):
             return "TIMEOUT"
-        if isinstance(link, httpx.HTTPStatusError) and link.response.status_code == 429:
+        if (
+            isinstance(link, httpx.HTTPStatusError)
+            and link.response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+        ):
             return "RATE_LIMITED"
         link = link.__cause__
     code = classify(message)
@@ -310,7 +320,7 @@ def main() -> None:
     def progress(raw: dict[str, object]) -> None:
         nonlocal last
         now = time.monotonic()
-        if now - last < 0.25 and raw.get("status") != "finished":
+        if now - last < PROGRESS_MIN_INTERVAL_SECONDS and raw.get("status") != "finished":
             return
         last = now
         emit(
@@ -430,7 +440,7 @@ def main() -> None:
             if wrong:
                 saved_file.unlink(missing_ok=True)
                 return None
-            write_manifest("", saved_file, job.meta.artist, "deezer", False)
+            write_manifest("", saved_file, job.meta.artist, "deezer", check_match=False)
         except BaseException:
             # The next source still gets asked, and this file would fail its single-file check.
             saved_file.unlink(missing_ok=True)

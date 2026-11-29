@@ -119,7 +119,7 @@ def artist_summaries(albums: list[dict[str, object]]) -> dict[str, ArtistSummary
         created = album.get("created")
         play_count = album.get("playCount")
         for artist_id in album_artist_ids(album):
-            summary = summaries.setdefault(artist_id, ArtistSummary(set(), set(), "", False))
+            summary = summaries.setdefault(artist_id, ArtistSummary(set(), set(), "", played=False))
             summary.genres |= genres
             if isinstance(year, int) and not isinstance(year, bool) and year:
                 summary.years.add(year)
@@ -152,7 +152,7 @@ def filter_artists(
     needle = query.casefold()
     wanted_genres = {genre.casefold() for genre in genres}
     wanted_years = set(years)
-    empty = ArtistSummary(set(), set(), "", False)
+    empty = ArtistSummary(set(), set(), "", played=False)
 
     def keep(row: dict[str, object]) -> bool:
         summary = snapshot.summaries.get(str(row.get("id", "")), empty)
@@ -220,7 +220,7 @@ def sort_artists(
     if sort == "albums":
         return sorted(by_name, key=lambda row: track_number(row, "albumCount"), reverse=True)
     if sort == "recent":
-        empty = ArtistSummary(set(), set(), "", False)
+        empty = ArtistSummary(set(), set(), "", played=False)
         return sorted(
             by_name,
             key=lambda row: summaries.get(str(row.get("id", "")), empty).added,

@@ -20,6 +20,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from http import HTTPStatus
 from pathlib import Path
 
 import httpx
@@ -50,6 +51,8 @@ from backend.library.browse import (
 from backend.library.lyrics import lyric_lines
 from backend.library.tags import CONTENT_TYPES, track_length
 from backend.version import VERSION
+
+MIN_FTS_TOKEN_CHARS = 3  # The trigram index cannot match anything shorter.
 
 # The request validator and the comparators share these names.
 TRACK_SORTS = ("title", "artist", "album", "year", "duration", "newest")
@@ -326,7 +329,9 @@ def owner_of(cover_id: str) -> str:
 def _fts_usable(text: str) -> bool:
     """FTS misses short names, punctuation and some non-ASCII. Those stay on a scan."""
     tokens = text.split()
-    return bool(tokens) and all(len(token) >= 3 and token.isalnum() for token in tokens)
+    return bool(tokens) and all(
+        len(token) >= MIN_FTS_TOKEN_CHARS and token.isalnum() for token in tokens
+    )
 
 
 def song_row(row: sqlite3.Row) -> StoredSong:
@@ -938,11 +943,11 @@ class Player:
     def _song_art(self, song: StoredSong, covers: Mapping[str, FolderCover]) -> ArtSource | None:
         """Embedded picture, otherwise the cover image the scan recorded for the folder."""
         if song.has_art:
-            return ArtSource(Path(song.path), True, song.size, song.mtime_ns)
+            return ArtSource(Path(song.path), embedded=True, size=song.size, mtime_ns=song.mtime_ns)
         found = cover_beside(covers, Path(song.path).parent)
         if found is None:
             return None
-        return ArtSource(Path(found.path), False, found.size, found.mtime_ns)
+        return ArtSource(Path(found.path), embedded=False, size=found.size, mtime_ns=found.mtime_ns)
 
     def _song_cover_id(self, song: StoredSong, covers: Mapping[str, FolderCover]) -> str:
         source = self._song_art(song, covers)
@@ -958,10 +963,14 @@ class Player:
             return None
         found = cover_beside(covers, Path(songs[0].path).parent)
         if found is not None:
-            return ArtSource(Path(found.path), False, found.size, found.mtime_ns)
+            return ArtSource(
+                Path(found.path), embedded=False, size=found.size, mtime_ns=found.mtime_ns
+            )
         for song in songs:
             if song.has_art:
-                return ArtSource(Path(song.path), True, song.size, song.mtime_ns)
+                return ArtSource(
+                    Path(song.path), embedded=True, size=song.size, mtime_ns=song.mtime_ns
+                )
         return None
 
     def _safe_file(self, path: Path) -> Path | None:
@@ -1346,7 +1355,7 @@ class Player:
             if number is None:
                 continue
             detail = self.store.playlist(number)
-            items.append(self._playlist_item(row, song_list(detail), snapshot, False))
+            items.append(self._playlist_item(row, song_list(detail), snapshot, with_entry=False))
         return items
 
     def liked_id(self) -> str:
@@ -1392,7 +1401,7 @@ class Player:
         detail = self.store.playlist(number)
         if detail is None:
             raise SongMissing("Playlist not found")
-        return self._playlist_item(detail, song_list(detail), snapshot, True)
+        return self._playlist_item(detail, song_list(detail), snapshot, with_entry=True)
 
     def _playlist_item(
         self,
@@ -1690,7 +1699,7 @@ class Player:
             return None
         synced_lines = synced_lyrics(audio)
         if synced_lines:
-            return lyric_payload(artist, title, synced_lines, True)
+            return lyric_payload(artist, title, synced_lines, synced=True)
         plain = plain_lyrics(audio)
         if not plain:
             return None
@@ -1713,7 +1722,7 @@ class Player:
                 },
                 timeout=4,
             )
-            if response.status_code == 404:
+            if response.status_code == HTTPStatus.NOT_FOUND:
                 return None
             response.raise_for_status()
             raw: object = response.json()
