@@ -17,6 +17,7 @@ import {
   PET_KINDS,
   petMotion,
   petPaint,
+  petPixels,
   resetPetSettings,
   setPetSettings,
   usePetSettings,
@@ -141,18 +142,17 @@ export function PetSettingsSection() {
   const pixel = theme.skin === 'win95'
   const name = settings.name
   const save = (patch: Parameters<typeof setPetSettings>[0]) => setKept(setPetSettings(patch))
-  const previewSize = { small: 32, medium: 44, large: 56 }[settings.size]
+  const previewSize = petPixels(settings.size, false)
   const left: Record<PetPosition, string> = {
     left: '40px',
     centre: '50%',
     right: 'calc(100% - 40px)',
   }
-  const bubble =
-    react?.id === 'reply' && settings.chattiness !== 'quiet'
-      ? '15 songs ready when you are.'
-      : react?.id === 'skip' && settings.chattiness === 'chatty'
-        ? 'New one: Inertia Creeps, from Mezzanine.'
-        : ''
+  let bubble = ''
+  if (react?.id === 'reply' && settings.chattiness !== 'quiet')
+    bubble = '15 songs ready when you are.'
+  else if (react?.id === 'skip' && settings.chattiness === 'chatty')
+    bubble = 'New one: Inertia Creeps, from Mezzanine.'
 
   return (
     <section

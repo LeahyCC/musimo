@@ -467,9 +467,9 @@ export function UserSettingsPage() {
 
   const activeFamily = familyOf(active.id, THEME_FAMILIES)
   const custom = themes.filter((theme) => !isBuiltInTheme(theme.id))
-  const followNote = !following
-    ? ''
-    : activeFamily
+  let followNote = ''
+  if (following)
+    followNote = activeFamily
       ? `Following your device: ${active.scheme} for now.`
       : 'A theme of your own has no other half, so it stays as it is.'
 

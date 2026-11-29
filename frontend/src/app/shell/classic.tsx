@@ -34,13 +34,16 @@ import { validateSearch } from '../../features/search/search-params'
 import { cx } from '../../lib/cx'
 import { usePhone } from '../../lib/use-phone'
 import { IconButton, Kbd } from '../../ui'
-import { useLiveEvents } from '../live-events'
+import { liveStatusMessage, useLiveEvents } from '../live-events'
 import { CommandPalette } from '../palette'
 import { useAlbumCount, useServerVersion, useSidebarPlaylists } from './shell-data'
 
 /* Where a row lights up. A row names the part of the address it owns, so a detail page keeps its
    section lit: Search owns the catalog pages (an album or artist found by searching), and each
    library row owns the views and detail pages under it. */
+// Waits for typing to pause before the sidebar search navigates, so each keystroke is not a route change.
+const SEARCH_DEBOUNCE_MS = 200
+
 const startsWithPath = (pathname: string, section: string) =>
   pathname === section || pathname.startsWith(`${section}/`)
 
@@ -201,17 +204,15 @@ function PlaylistRows({
                 liked ? 'bg-accent text-accent-ink' : 'bg-hover text-muted',
               )}
             >
-              {liked ? (
-                <Heart size={11} fill="currentColor" />
-              ) : playlist.coverArt ? (
+              {liked && <Heart size={11} fill="currentColor" />}
+              {!liked && playlist.coverArt && (
                 <img
                   className="size-full object-cover"
                   src={`/api/player/art/${encodeURIComponent(playlist.coverArt)}`}
                   alt=""
                 />
-              ) : (
-                <ListMusic size={11} />
               )}
+              {!liked && !playlist.coverArt && <ListMusic size={11} />}
             </span>
             <span className="truncate">{playlist.name}</span>
           </Link>
@@ -527,7 +528,7 @@ export function ClassicShell() {
                       q: value,
                     },
                   })
-                }, 200)
+                }, SEARCH_DEBOUNCE_MS)
               }}
             />
             <Kbd className="text-faint max-phone:hidden">/</Kbd>
@@ -563,13 +564,7 @@ export function ClassicShell() {
             className="bg-warn-bg px-[32px] py-[8px] text-small text-warn max-phone:pr-[calc(20px+var(--safe-right))] max-phone:pl-[calc(20px+var(--safe-left))]"
             role="status"
           >
-            {status === 'Offline'
-              ? 'Cannot reach Musimo. Reconnecting automatically.'
-              : status === 'Reconnecting'
-                ? 'Connection lost. Reconnecting…'
-                : status === 'Syncing'
-                  ? 'Syncing changes…'
-                  : 'Connecting to live updates…'}
+            {liveStatusMessage(status)}
           </div>
         )}
         {/* The desktop padding is Now Playing's to rely on: it takes back all but 24px of the 130px

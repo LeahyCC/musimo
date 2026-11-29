@@ -102,6 +102,9 @@ function DesktopPreview({ layout }: { layout: Layout }) {
   )
 }
 
+// The phone mock-up's bottom bar shows five tab dots, like the real nav.
+const PHONE_PREVIEW_TAB_COUNT = 5
+
 /**
  * The same idea for a phone, which arranges each layout its own way: Classic keeps a search bar on
  * top and docks the player, tinted by the cover, on a tab bar along the edge; the Listening room
@@ -111,7 +114,7 @@ function DesktopPreview({ layout }: { layout: Layout }) {
 function PhonePreview({ layout }: { layout: Layout }) {
   const tile = 'aspect-square rounded-[3px] bg-active'
   const tabs = (lit: string) =>
-    [0, 1, 2, 3, 4].map((tab) => (
+    Array.from({ length: PHONE_PREVIEW_TAB_COUNT }, (_, tab) => (
       <i key={tab} className={cx('size-[5px] rounded-full', tab ? 'bg-line-strong' : lit)} />
     ))
   const frame =

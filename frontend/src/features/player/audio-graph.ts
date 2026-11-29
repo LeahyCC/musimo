@@ -62,6 +62,8 @@ export async function resumeAudio(): Promise<boolean> {
   return context.state === 'running'
 }
 
+// An analyser reports each frequency bin as a byte, so 255 is full scale.
+const BYTE_MAX = 255
 // The low end, about 40 to 190 Hz at 48 kHz, where a kick and a drop land.
 const BASS_BINS = [1, 5] as const
 
@@ -89,7 +91,7 @@ export function bassBands(
   let flux = 0
   const count = end - start
   for (let bin = start; bin < end; bin++) {
-    const value = (bins[bin] ?? 0) / 255
+    const value = (bins[bin] ?? 0) / BYTE_MAX
     sum += value
     const delta = value - (previous[bin] ?? 0)
     if (delta > 0) flux += delta

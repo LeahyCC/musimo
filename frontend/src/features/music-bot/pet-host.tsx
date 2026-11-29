@@ -29,7 +29,7 @@ import { useBotChat } from './bot-chat'
 import { ChatPanel } from './chat-panel'
 import { Pet } from './pet'
 import type { PetState } from './pet-mood'
-import { perchStyle, PHONE_PERCH_LIFT, placePopover } from './pet-placement'
+import { PERCH_INSET, perchStyle, PHONE_PERCH_LIFT, placePopover } from './pet-placement'
 import type { PopoverPlacement } from './pet-placement'
 import { petPixels, setPetSettings } from './pet-settings'
 import type { PetChattiness, PetPosition, PetSize } from './pet-settings'
@@ -41,6 +41,25 @@ import { usePetLook, usePetState } from './use-pet'
 
 /** A bubble fades after this; the dot stays until the chat is opened. */
 const BUBBLE_MS = 8 * SECOND_MS
+/** The perch box never gets smaller than a touch target. */
+const MIN_PERCH_BOX = 44
+/** Room the perch box leaves around the pet, in pixels. */
+const PERCH_PADDING_PHONE = 14
+const PERCH_PADDING = 12
+/** The phone perch's distance from the left edge. Matches `perchStyle`. */
+const PHONE_PERCH_INSET = 8
+/** How far the bubble reaches back over the pet, so its tail corner sits at the pet's head. */
+const BUBBLE_OVERLAP = 22
+/** Half the popover arrow's 14px square, so the arrow centres on its point. */
+const ARROW_HALF = 7
+/** Gap kept between the quick menu and the window edge, and between the menu and the pet. */
+const MENU_MARGIN = 8
+/** The unread chirp: two tones a fifth apart, quiet, ending before the audio context closes. */
+const CHIRP_HZ = [880, 1320]
+const CHIRP_VOLUME = 0.04
+const CHIRP_STEP_S = 0.09
+const CHIRP_TONE_S = 0.08
+const CHIRP_CLOSE_MS = 400
 /** How long a press must last to count as a long-press on touch. */
 const LONG_PRESS_MS = 500
 
@@ -258,7 +277,7 @@ function FooterPerch() {
   const state = usePetState()
   if (!shown) return null
   const size = petPixels(look.settings.size, phone)
-  const box = Math.max(44, size + (phone ? 14 : 12))
+  const box = Math.max(MIN_PERCH_BOX, size + (phone ? PERCH_PADDING_PHONE : PERCH_PADDING))
   const position = perchStyle(look.settings.position, phone)
   return (
     <div
@@ -400,12 +419,7 @@ function PetBubble({
   }, [chat.open])
 
   if (!text || chat.open) return null
-  const side: CSSProperties =
-    phone || position === 'left'
-      ? { left: (phone ? 8 : 29) + box - 22 }
-      : position === 'right'
-        ? { right: 29 + box - 22 }
-        : { left: `calc(50% + ${box / 2 - 22}px)` }
+  const side = bubbleSide(position, phone, box)
   return (
     <div
       // A track aside repeats what the player already says, so only a reply is announced.
@@ -418,6 +432,14 @@ function PetBubble({
       {text.words}
     </div>
   )
+}
+
+/** Which edge of the perch the bubble hangs from, so it sits above the pet and away from the page edge. */
+function bubbleSide(position: PetPosition, phone: boolean, box: number): CSSProperties {
+  if (phone || position === 'left')
+    return { left: (phone ? PHONE_PERCH_INSET : PERCH_INSET) + box - BUBBLE_OVERLAP }
+  if (position === 'right') return { right: PERCH_INSET + box - BUBBLE_OVERLAP }
+  return { left: `calc(50% + ${box / 2 - BUBBLE_OVERLAP}px)` }
 }
 
 function bubbleFor(
@@ -537,7 +559,7 @@ function ChatPopover({
             ? 'bottom-[-7px] border-r border-b border-line-strong'
             : 'top-[-7px] border-t border-l border-line-strong',
         )}
-        style={{ left: place.arrowLeft - 7 }}
+        style={{ left: place.arrowLeft - ARROW_HALF }}
       />
       <div className="absolute inset-0 overflow-hidden rounded-[16px] border border-line-strong shadow-[0_20px_60px_color-mix(in_oklab,var(--color-shadow)_47%,transparent)]">
         <ChatPanel layout="popover" onClose={onClose} autoFocus />
@@ -647,8 +669,11 @@ function QuickMenu({
     if (!element) return
     const width = element.offsetWidth
     const height = element.offsetHeight
-    const left = Math.min(Math.max(8, at.x), window.innerWidth - width - 8)
-    const top = Math.min(Math.max(8, at.y - height - 8), window.innerHeight - height - 8)
+    const left = Math.min(Math.max(MENU_MARGIN, at.x), window.innerWidth - width - MENU_MARGIN)
+    const top = Math.min(
+      Math.max(MENU_MARGIN, at.y - height - MENU_MARGIN),
+      window.innerHeight - height - MENU_MARGIN,
+    )
     setPlace({ left, top })
     element.querySelector<HTMLElement>('[role^="menuitem"]')?.focus()
   }, [at])
@@ -810,19 +835,19 @@ function useNewReplySound(unread: boolean, enabled: boolean, playing: boolean) {
     try {
       const context = new AudioContext()
       const gain = context.createGain()
-      gain.gain.value = 0.04
+      gain.gain.value = CHIRP_VOLUME
       gain.connect(context.destination)
 
-      ;[880, 1320].forEach((frequency, index) => {
+      CHIRP_HZ.forEach((frequency, index) => {
         const tone = context.createOscillator()
         tone.type = 'sine'
         tone.frequency.value = frequency
         tone.connect(gain)
-        const start = context.currentTime + index * 0.09
+        const start = context.currentTime + index * CHIRP_STEP_S
         tone.start(start)
-        tone.stop(start + 0.08)
+        tone.stop(start + CHIRP_TONE_S)
       })
-      setTimeout(() => void context.close(), 400)
+      setTimeout(() => void context.close(), CHIRP_CLOSE_MS)
     } catch {
       /* No audio output, or the browser refused one. A chirp is not worth an error. */
     }

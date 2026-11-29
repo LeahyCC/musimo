@@ -14,7 +14,7 @@ import { useBotChat } from './bot-chat'
 import type { LogEntry } from './bot-chat'
 import { headerButton, softButton } from './chat-buttons'
 import { Composer } from './chat-composer'
-import { DiscoveryBar } from './chat-discovery'
+import { arrowStep, DiscoveryBar } from './chat-discovery'
 import { Centered, Locked } from './chat-locked'
 import { ChatSettings } from './chat-settings'
 import { Pet } from './pet'
@@ -22,6 +22,20 @@ import type { PetState } from './pet-mood'
 import { ResultCard } from './result-card'
 import { LIKE_STARTER, STARTERS } from './starters'
 import { usePetLook, usePetState } from './use-pet'
+
+/** Title-bar pet size in pixels: the small bitmap pet in Win95 look, the full pet otherwise. */
+const TITLE_PET_PIXEL = 16
+const TITLE_PET = 32
+/** The log counts as scrolled to the end within this many pixels of the bottom. */
+const AT_END_SLACK = 48
+/** Delay between the three waiting dots starting their bounce, in seconds. */
+const DOT_STAGGER_S = 0.2
+
+const RETRY_LABEL = {
+  'replace': 'Replace upcoming instead',
+  'retry': 'Try again',
+  'send-again': 'Send again',
+} as const
 
 export type ChatLayout = 'popover' | 'sheet' | 'page'
 
@@ -60,6 +74,10 @@ export function ChatPanel({
   const win95 = look.pixel
   const name = chat.name
   const status = statusLine(chat, settings)
+  const title = win95 ? `${name} - Music bot` : name
+  let statusBarText = 'Ready'
+  if (chat.thinking) statusBarText = 'Thinking...'
+  else if (chat.locked) statusBarText = status.text
   const router = useRouter()
   const navigate = useNavigate()
   // Back to the page before, when Musimo has one. Opened from a bookmark or after a reload there
@@ -93,7 +111,7 @@ export function ChatPanel({
           <Pet
             kind={look.settings.kind}
             state={petState}
-            size={win95 ? 16 : 32}
+            size={win95 ? TITLE_PET_PIXEL : TITLE_PET}
             motion={look.motion}
             pixel={look.pixel}
             paint={look.paint}
@@ -101,7 +119,7 @@ export function ChatPanel({
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-body leading-[1.25] font-[550]" data-bot="title">
-            {settings ? 'Chat settings' : win95 ? `${name} - Music bot` : name}
+            {settings ? 'Chat settings' : title}
           </h2>
           <p
             role="status"
@@ -165,7 +183,7 @@ export function ChatPanel({
           data-bot="status-bar"
           className="grid shrink-0 grid-cols-[1fr_auto_auto] gap-[2px] pt-[2px]"
         >
-          <span>{chat.thinking ? 'Thinking...' : chat.locked ? status.text : 'Ready'}</span>
+          <span>{statusBarText}</span>
           <span className="whitespace-nowrap">{chat.model || 'No model'}</span>
           <span className="whitespace-nowrap">Up to 2,000 characters</span>
         </div>
@@ -231,12 +249,7 @@ export function ScopeBar({ flush = false }: { flush?: boolean }) {
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     const order = SCOPES.filter((scope) => available(scope.id))
     const at = order.findIndex((scope) => scope.id === chat.shownScope)
-    const step =
-      event.key === 'ArrowRight' || event.key === 'ArrowDown'
-        ? 1
-        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-          ? -1
-          : 0
+    const step = arrowStep(event.key)
     if (!step || !order.length) return
     event.preventDefault()
     const next = order[(at + step + order.length) % order.length]
@@ -327,7 +340,7 @@ export function Conversation({
     const element = logRef.current
     if (!element) return
     const track = () => {
-      atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48
+      atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < AT_END_SLACK
     }
     const observer = new ResizeObserver(() => {
       if (atEnd.current) element.scrollTop = element.scrollHeight
@@ -358,6 +371,8 @@ export function Conversation({
     />
   )
 
+  const welcome = !chat.locked && first
+
   return (
     <div
       ref={logRef}
@@ -370,9 +385,8 @@ export function Conversation({
         flush ? 'gap-[18px] pt-[20px]' : 'gap-[14px] px-[14px] pt-[14px]',
       )}
     >
-      {chat.locked ? (
-        <Locked petState={petState} />
-      ) : first ? (
+      {chat.locked && <Locked petState={petState} />}
+      {welcome && (
         <Centered
           pet={
             <Pet
@@ -420,11 +434,12 @@ export function Conversation({
             })}
           </div>
         </Centered>
-      ) : (
+      )}
+      {!chat.locked &&
+        !first &&
         chat.log.map((entry) => (
           <Entry key={entry.id} entry={entry} latest={entry === latest} small={small} card={card} />
-        ))
-      )}
+        ))}
       {!chat.locked && chat.thinking && <Waiting small={small} />}
     </div>
   )
@@ -513,11 +528,7 @@ function Entry({
                 disabled={busy || chat.locked !== null}
                 onClick={() => chat.retry(entry)}
               >
-                {entry.next === 'replace'
-                  ? 'Replace upcoming instead'
-                  : entry.next === 'retry'
-                    ? 'Try again'
-                    : 'Send again'}
+                {RETRY_LABEL[entry.next]}
               </Button>
             </div>
           )}
@@ -525,6 +536,51 @@ function Entry({
       </div>
     </div>
   )
+}
+
+/** The newest result renders as the live card; an older one as the line it leaves. */
+function ResultSlot({
+  entry,
+  card,
+}: {
+  entry: Extract<LogEntry, { kind: 'reply' }>
+  card: CardPlace
+}) {
+  const chat = useBotChat()
+  const phone = usePhone()
+  const win95 = usePetLook().pixel
+  if (!(entry.id === chat.cardId && chat.reply)) {
+    return (
+      <div className="flex items-center gap-[10px] rounded-[10px] border border-dashed border-line-strong px-[11px] py-[8px] text-tiny text-muted">
+        <ListMusic size={14} aria-hidden="true" className="shrink-0" />
+        <span className="flex-1">{entry.card}</span>
+        <span className="whitespace-nowrap text-faint">Replaced</span>
+      </div>
+    )
+  }
+
+  if (card === 'draft') {
+    return (
+      <p className="m-0 flex items-center gap-[8px] text-tiny text-muted" data-bot="draft-note">
+        <ListMusic size={14} aria-hidden="true" className="shrink-0" />
+        {/* The room page stacks its Draft under the chat below the tablet edge. */}
+        <span>
+          The draft is <span className="max-tablet:hidden">on the right</span>
+          <span className="hidden max-tablet:inline">below</span>. Nothing plays until you say so.
+        </span>
+      </p>
+    )
+  }
+
+  if (phone && !win95) {
+    // Out to the reply's left edge, under the pet's face, so the songs get the width.
+    return (
+      <div className="-ml-[32px] min-w-0">
+        <ResultCard reply={chat.reply} />
+      </div>
+    )
+  }
+  return <ResultCard reply={chat.reply} />
 }
 
 /** A result's card, or the line it leaves once replaced; and a question's quick replies. */
@@ -540,40 +596,10 @@ function ReplyExtras({
   card: CardPlace
 }) {
   const chat = useBotChat()
-  const phone = usePhone()
-  const win95 = usePetLook().pixel
+
   return (
     <>
-      {entry.card &&
-        (entry.id === chat.cardId && chat.reply ? (
-          card === 'draft' ? (
-            <p
-              className="m-0 flex items-center gap-[8px] text-tiny text-muted"
-              data-bot="draft-note"
-            >
-              <ListMusic size={14} aria-hidden="true" className="shrink-0" />
-              {/* The room page stacks its Draft under the chat below the tablet edge. */}
-              <span>
-                The draft is <span className="max-tablet:hidden">on the right</span>
-                <span className="hidden max-tablet:inline">below</span>. Nothing plays until you say
-                so.
-              </span>
-            </p>
-          ) : phone && !win95 ? (
-            // Out to the reply's left edge, under the pet's face, so the songs get the width.
-            <div className="-ml-[32px] min-w-0">
-              <ResultCard reply={chat.reply} />
-            </div>
-          ) : (
-            <ResultCard reply={chat.reply} />
-          )
-        ) : (
-          <div className="flex items-center gap-[10px] rounded-[10px] border border-dashed border-line-strong px-[11px] py-[8px] text-tiny text-muted">
-            <ListMusic size={14} aria-hidden="true" className="shrink-0" />
-            <span className="flex-1">{entry.card}</span>
-            <span className="whitespace-nowrap text-faint">Replaced</span>
-          </div>
-        ))}
+      {entry.card && <ResultSlot entry={entry} card={card} />}
       {entry.note && <p className="m-0 text-small leading-[1.5] text-muted">{entry.note}</p>}
       {latest && entry.suggestions.length > 0 && (
         <div role="group" aria-label="Quick replies" className="flex flex-wrap gap-[8px]">
@@ -604,7 +630,7 @@ function Waiting({ small }: { small: (state: PetState) => ReactNode }) {
     const timer = setInterval(() => setNow(Date.now()), SECOND_MS)
     return () => clearInterval(timer)
   }, [])
-  const seconds = chat.startedAt ? Math.max(0, Math.round((now - chat.startedAt) / 1000)) : 0
+  const seconds = chat.startedAt ? Math.max(0, Math.round((now - chat.startedAt) / SECOND_MS)) : 0
   const moving = look.motion !== 'off'
 
   if (chat.cold)
@@ -643,7 +669,9 @@ function Waiting({ small }: { small: (state: PetState) => ReactNode }) {
               key={i}
               className="size-[5px] rounded-full bg-muted"
               style={
-                moving ? { animation: `pet-dot 1.2s ease-in-out ${i * 0.2}s infinite` } : undefined
+                moving
+                  ? { animation: `pet-dot 1.2s ease-in-out ${i * DOT_STAGGER_S}s infinite` }
+                  : undefined
               }
             />
           ))}

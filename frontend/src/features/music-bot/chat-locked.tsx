@@ -166,8 +166,12 @@ export function Locked({ petState }: { petState: PetState }) {
   )
 }
 
+/** Too few seconds of scanning give a rate that swings wildly, so no estimate before this. */
+const MIN_SCAN_SECONDS = 5
+const SECONDS_PER_MINUTE = 60
+
 /** A rough "minutes left" from the scan's own rate, or null before there is a rate to go by. */
 function scanMinutesLeft(done: number, total: number, elapsed: number): number | null {
-  if (!total || done <= 0 || elapsed <= 5 || done >= total) return null
-  return Math.max(1, Math.round((total - done) / (done / elapsed) / 60))
+  if (!total || done <= 0 || elapsed <= MIN_SCAN_SECONDS || done >= total) return null
+  return Math.max(1, Math.round((total - done) / (done / elapsed) / SECONDS_PER_MINUTE))
 }

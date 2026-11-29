@@ -3,6 +3,11 @@ import { CloudOff } from 'lucide-react'
 import { cx } from '../../lib/cx'
 import { usePlayer } from './player'
 
+function actionLabel(failed: boolean, saving: boolean) {
+  if (!failed) return 'Reload'
+  return saving ? 'Saving…' : 'Retry'
+}
+
 /**
  * A failed queue save (the player also shows it as a toast), at the head of Up next, in the room's
  * dock and on the Now Playing page alike. It follows `queueTrouble`, not the notice, which the next
@@ -30,7 +35,7 @@ export function QueueSaveStrip({ className }: { className?: string }) {
         className="h-[28px] shrink-0 rounded-[6px] border-0 bg-warn/15 px-[8px] text-small font-medium text-warn disabled:opacity-60 coarse:min-h-11"
         onClick={failed ? player.retryQueueSave : () => location.reload()}
       >
-        {failed ? (player.queueSaving ? 'Saving…' : 'Retry') : 'Reload'}
+        {actionLabel(failed, player.queueSaving)}
       </button>
     </div>
   )

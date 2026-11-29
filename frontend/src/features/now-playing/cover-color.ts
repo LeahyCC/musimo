@@ -7,6 +7,20 @@ import type { Rgb } from '../../theme/color'
 const SAMPLE = 24
 const MAX_CACHED = 40
 
+const CHANNEL_MAX = 255
+const RGBA_STRIDE = 4
+const ALPHA_OFFSET = 3
+/** Pixels less opaque than this (of 255) are see-through and carry no color. */
+const MIN_ALPHA = 128
+/** Near-black and near-white cutoffs, of 255. */
+const NEAR_BLACK = 24
+const NEAR_WHITE = 232
+/** Keeping the top 3 bits of each channel gives 8 levels, so 8 * 8 * 8 = 512 buckets. */
+const BUCKET_DROP_BITS = 5
+const BUCKET_BITS = 3
+/** Extra weight a fully saturated pixel gets over a grey one (grey is 1, saturated is 3). */
+const SATURATION_BONUS = 2
+
 type Bucket = { weight: number; count: number; r: number; g: number; b: number }
 
 /**
@@ -18,17 +32,20 @@ type Bucket = { weight: number; count: number; r: number; g: number; b: number }
  */
 export function dominantColor(data: ArrayLike<number>): Rgb | null {
   const buckets = new Map<number, Bucket>()
-  for (let at = 0; at + 3 < data.length; at += 4) {
+  for (let at = 0; at + ALPHA_OFFSET < data.length; at += RGBA_STRIDE) {
     const r = data[at] ?? 0
     const g = data[at + 1] ?? 0
     const b = data[at + 2] ?? 0
-    if ((data[at + 3] ?? 0) < 128) continue
+    if ((data[at + ALPHA_OFFSET] ?? 0) < MIN_ALPHA) continue
     const high = Math.max(r, g, b)
     const low = Math.min(r, g, b)
-    if (high < 24 || low > 232) continue
-    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)
+    if (high < NEAR_BLACK || low > NEAR_WHITE) continue
+    const key =
+      ((r >> BUCKET_DROP_BITS) << (2 * BUCKET_BITS)) |
+      ((g >> BUCKET_DROP_BITS) << BUCKET_BITS) |
+      (b >> BUCKET_DROP_BITS)
     const bucket = buckets.get(key) ?? { weight: 0, count: 0, r: 0, g: 0, b: 0 }
-    bucket.weight += 1 + (2 * (high - low)) / 255
+    bucket.weight += 1 + (SATURATION_BONUS * (high - low)) / CHANNEL_MAX
     bucket.count += 1
     bucket.r += r
     bucket.g += g

@@ -8,6 +8,8 @@ import type { PetState } from './pet-mood'
 import { petMotion, petPaint, usePetSettings } from './pet-settings'
 import type { PetMotion, PetPaint, PetSettings } from './pet-settings'
 
+/** Added to the wait so the timer fires just after the mood's deadline, not just before it. */
+const WAKE_SLACK_MS = 50
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)'
 const subscribeReduced = (notify: () => void) => {
   const query = window.matchMedia(REDUCED_QUERY)
@@ -69,7 +71,7 @@ export function usePetState(): PetState {
 
   useEffect(() => {
     if (mood.until === null) return
-    const wait = Math.max(0, mood.until - Date.now()) + 50
+    const wait = Math.max(0, mood.until - Date.now()) + WAKE_SLACK_MS
     const timer = setTimeout(() => setTick((tick) => tick + 1), wait)
     return () => clearTimeout(timer)
   }, [mood.until])

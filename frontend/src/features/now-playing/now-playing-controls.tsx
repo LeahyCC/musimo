@@ -24,7 +24,7 @@ import { PlayIcon, playLabel } from '../player/play-icon'
 import { durationText, isPassiveNotice, usePlayer } from '../player/player'
 import { TrackFormatChips } from './about-track'
 import { SleepTimerControl } from './sleep-timer-control'
-import { SeekBar } from './waveform-seek'
+import { FALLBACK_LENGTH_SECONDS, SeekBar } from './waveform-seek'
 
 /* Under the stage on Now Playing: what is playing, and every control the footer player has. The
    footer stands down on this page, so this is the only place they are, and it stays on screen while
@@ -156,7 +156,7 @@ function Seek({
       <SeekBar
         trackId={track.id}
         position={player.position}
-        length={player.length || 30}
+        length={player.length || FALLBACK_LENGTH_SECONDS}
         ready={player.ready}
         onSeek={player.seek}
         tone={tone}

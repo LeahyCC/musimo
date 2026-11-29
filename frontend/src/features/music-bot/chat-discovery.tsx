@@ -13,6 +13,17 @@ import { usePetLook } from './use-pet'
 
 const CHOICES: readonly Discovery[] = ['close', 'balanced', 'explore']
 
+/** How far each arrow key moves along CHOICES. Other keys do nothing. */
+const KEY_STEP: Record<string, number | undefined> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+}
+
+/** 1 or -1 for an arrow key, 0 for anything else. */
+export const arrowStep = (key: string): number => KEY_STEP[key] ?? 0
+
 /** The phone's form of the control, beside the box in the composer. A phone has no room for a row
  *  of its own (the conversation needs the height) or for the scope row's width, so Discovery is one
  *  button-sized select there: a compass, with a dot while it is not Balanced. The native list names
@@ -93,12 +104,7 @@ export function DiscoveryBar({ flush = false }: { flush?: boolean }) {
     )
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
-    const step =
-      event.key === 'ArrowRight' || event.key === 'ArrowDown'
-        ? 1
-        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-          ? -1
-          : 0
+    const step = arrowStep(event.key)
     if (!step) return
     event.preventDefault()
     const at = CHOICES.indexOf(chat.discovery)

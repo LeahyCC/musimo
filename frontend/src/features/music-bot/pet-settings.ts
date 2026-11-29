@@ -150,12 +150,16 @@ export function petPaint(colour: PetColour, scheme: ColorScheme): PetPaint | nul
   return ratio !== null && ratio >= MIN_CONTRAST ? { body, ink } : null
 }
 
+const PET_PIXELS: Record<PetSize, number> = { small: 32, medium: 44, large: 56 }
+const PHONE_PET_PIXELS: Record<PetSize, number> = { small: 24, medium: 30, large: 30 }
+
 /** The drawing's size in pixels. Phones keep to small or medium, whichever is smaller. */
 export function petPixels(size: PetSize, phone: boolean): number {
-  if (phone) return size === 'small' ? 24 : 30
-  return { small: 32, medium: 44, large: 56 }[size]
+  return (phone ? PHONE_PET_PIXELS : PET_PIXELS)[size]
 }
 
 /** "Follow this device" is reduced when the device asks for reduced motion, and full otherwise. */
-export const petMotion = (setting: PetMotionSetting, deviceReduced: boolean): PetMotion =>
-  setting === 'system' ? (deviceReduced ? 'reduced' : 'full') : setting
+export function petMotion(setting: PetMotionSetting, deviceReduced: boolean): PetMotion {
+  if (setting !== 'system') return setting
+  return deviceReduced ? 'reduced' : 'full'
+}

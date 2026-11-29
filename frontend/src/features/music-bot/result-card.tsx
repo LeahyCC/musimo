@@ -40,6 +40,16 @@ const SCOPE_LABELS = {
 /** A card with no stored revision opens on this many songs; Show all lists the rest. */
 const FIRST_SONGS = 5
 
+function eyebrowText(win95: boolean, applied: boolean): string {
+  if (win95) return applied ? 'In your queue' : 'Preview - nothing changed yet'
+  return applied ? 'IN YOUR QUEUE' : 'PREVIEW, NOT APPLIED'
+}
+
+function foldLabel(showAll: boolean, hasPreview: boolean, total: number): string {
+  if (!showAll) return `See all ${total} songs`
+  return hasPreview ? 'Show the sample' : 'Show fewer'
+}
+
 const chipClassName =
   'inline-flex h-[26px] items-center gap-[2px] rounded-pill bg-active py-0 pr-[2px] pl-[10px] text-tiny whitespace-nowrap text-text coarse:h-11'
 
@@ -100,7 +110,7 @@ export function ResultCard({
   // With no stored revision (an empty answer), the card opens on its first few songs as before.
   const sampleIds = preview && !preview.complete ? preview.sampleIds : []
   const sample = reply.tracks.filter((track) => sampleIds.includes(track.id))
-  const opening = preview ? (sample.length ? sample : []) : reply.tracks.slice(0, FIRST_SONGS)
+  const opening = preview ? sample : reply.tracks.slice(0, FIRST_SONGS)
   const foldable = opening.length > 0 && opening.length < reply.tracks.length
   const songs = showAll || !foldable || draft ? reply.tracks : opening
   // Another set and Add a song need a library search to draw from; the server refuses them on a
@@ -165,13 +175,7 @@ export function ResultCard({
             className={cx('font-semibold whitespace-nowrap', !win95 && !applied && 'text-partial')}
             data-bot="eyebrow"
           >
-            {win95
-              ? applied
-                ? 'In your queue'
-                : 'Preview - nothing changed yet'
-              : applied
-                ? 'IN YOUR QUEUE'
-                : 'PREVIEW, NOT APPLIED'}
+            {eyebrowText(win95, applied !== null)}
           </span>
           <span className="whitespace-nowrap">
             {SCOPE_LABELS[reply.plan.scope]}
@@ -228,7 +232,7 @@ export function ResultCard({
         </p>
       )}
 
-      {reply.tracks.length > 0 ? (
+      {reply.tracks.length > 0 && (
         <>
           {win95 ? (
             <SongTable
@@ -315,11 +319,7 @@ export function ResultCard({
                 aria-expanded={showAll}
                 onClick={() => setShowAll((value) => !value)}
               >
-                {showAll
-                  ? preview
-                    ? 'Show the sample'
-                    : 'Show fewer'
-                  : `See all ${reply.tracks.length} songs`}
+                {foldLabel(showAll, preview !== null, reply.tracks.length)}
               </button>
             ) : (
               <span />
@@ -345,7 +345,8 @@ export function ResultCard({
             </div>
           )}
         </>
-      ) : preview?.missing ? null : (
+      )}
+      {reply.tracks.length === 0 && !preview?.missing && (
         <div className="grid gap-[10px]">
           <p className="m-0 text-small leading-[1.5] text-muted">
             None of your library matches all of these filters.
@@ -425,7 +426,7 @@ export function ResultCard({
               ) : (
                 <ListMusic size={14} aria-hidden="true" />
               )}
-              {draft ? 'Save' : win95 ? 'Save as playlist...' : 'Save as playlist'}
+              {draft ? 'Save' : `Save as playlist${win95 ? '...' : ''}`}
             </Button>
           </div>
           {saving && (
@@ -500,9 +501,13 @@ export function ResultCard({
   )
 }
 
+/** A default playlist name lists at most this many filters, cut to a length the server accepts. */
+const NAME_FILTERS = 3
+const MAX_PLAYLIST_NAME = 200
+
 function defaultPlaylistName(filters: string[], fallback = 'Music bot selection'): string {
-  const name = filters.slice(0, 3).join(', ')
-  return (name || fallback).slice(0, 200)
+  const name = filters.slice(0, NAME_FILTERS).join(', ')
+  return (name || fallback).slice(0, MAX_PLAYLIST_NAME)
 }
 
 /** The Windows 95 list view: a table with column headers, as the skin's design draws it. */

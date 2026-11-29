@@ -40,6 +40,11 @@ import { TrashPanel } from './trash-panel'
 import { SettingsSwitch } from './user-settings'
 
 /** The sections in the order the page draws them, which is also the order of Classic's index. */
+// The "saved" bar goes away on its own. Left up it would sit empty at the foot of the page.
+const SAVED_NOTICE_MS = 6 * SECOND_MS
+// Plain-text settings (paths, templates, URLs) are cut here so a stray paste cannot fill the config.
+const TEXT_SETTING_MAX_LENGTH = 400
+
 const SECTIONS: readonly {
   id: string
   title: string
@@ -191,10 +196,21 @@ const controls: {
 /** A settings value as the form holds it: text, a number, a switch, or a list of turned-off sources. */
 type SettingValue = string | number | boolean | string[]
 
+/** The line under a stored secret: a pending removal, a saved one, or none yet. */
+function credentialNotice(
+  removing: boolean,
+  saved: boolean,
+  [removed, present, absent]: [string, string, string],
+): string {
+  if (removing) return removed
+  return saved ? present : absent
+}
+
 /** One value as a person reads it, so a switch reads on or off rather than true or false. */
 function settingText(value: SettingValue | undefined): string {
   if (Array.isArray(value)) return value.join(', ')
-  return typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value)
+  if (typeof value === 'boolean') return value ? 'on' : 'off'
+  return String(value)
 }
 
 function sameSetting(left: SettingValue | undefined, right: SettingValue | undefined): boolean {
@@ -361,7 +377,7 @@ export function SettingsPage() {
   // nothing while still taking room at the foot of the page.
   useEffect(() => {
     if (!saved) return
-    const timer = setTimeout(() => setSaved(false), 6 * SECOND_MS)
+    const timer = setTimeout(() => setSaved(false), SAVED_NOTICE_MS)
     return () => clearTimeout(timer)
   }, [saved])
 
@@ -386,6 +402,61 @@ export function SettingsPage() {
     const entered = typeof value === 'boolean' ? '' : value
     const disabled = setting.locked || save.isPending
     const isSwitch = typeof setting.value === 'boolean'
+    const input = () => {
+      if (isSwitch)
+        return (
+          <Switch
+            id={key}
+            checked={value === true}
+            disabled={disabled}
+            onChange={(e) => edit(key, e.target.checked)}
+          />
+        )
+      if (key === 'destination')
+        return (
+          <FieldSelect
+            id={key}
+            value={entered}
+            disabled={disabled}
+            onChange={(e) => edit(key, e.target.value)}
+          >
+            {diagnostics.data?.disks.slice(1).map((disk) => (
+              <option key={disk.path} value={disk.path} disabled={!disk.writable}>
+                {disk.path}
+                {disk.writable ? '' : ' (read-only)'}
+              </option>
+            ))}
+          </FieldSelect>
+        )
+      if (key === 'output_format')
+        return (
+          <FieldSelect
+            id={key}
+            value={entered}
+            disabled={disabled}
+            onChange={(e) => edit(key, e.target.value)}
+          >
+            <option value="original">Original · no re-encoding</option>
+            <option value="m4a">M4A / AAC</option>
+            <option value="opus">Opus</option>
+            <option value="mp3">MP3 · lossy conversion</option>
+          </FieldSelect>
+        )
+      return (
+        <Field
+          id={key}
+          type={min === undefined ? 'text' : 'number'}
+          min={min}
+          max={max}
+          maxLength={min === undefined ? TEXT_SETTING_MAX_LENGTH : undefined}
+          required={!optional}
+          disabled={disabled}
+          value={entered}
+          className={key === 'naming_template' || key === 'ollama_url' ? 'font-mono' : undefined}
+          onChange={(e) => edit(key, min === undefined ? e.target.value : Number(e.target.value))}
+        />
+      )
+    }
     return (
       <SettingRow
         key={key}
@@ -407,56 +478,17 @@ export function SettingsPage() {
           </>
         }
       >
-        {isSwitch ? (
-          <Switch
-            id={key}
-            checked={value === true}
-            disabled={disabled}
-            onChange={(e) => edit(key, e.target.checked)}
-          />
-        ) : key === 'destination' ? (
-          <FieldSelect
-            id={key}
-            value={entered}
-            disabled={disabled}
-            onChange={(e) => edit(key, e.target.value)}
-          >
-            {diagnostics.data?.disks.slice(1).map((disk) => (
-              <option key={disk.path} value={disk.path} disabled={!disk.writable}>
-                {disk.path}
-                {disk.writable ? '' : ' (read-only)'}
-              </option>
-            ))}
-          </FieldSelect>
-        ) : key === 'output_format' ? (
-          <FieldSelect
-            id={key}
-            value={entered}
-            disabled={disabled}
-            onChange={(e) => edit(key, e.target.value)}
-          >
-            <option value="original">Original · no re-encoding</option>
-            <option value="m4a">M4A / AAC</option>
-            <option value="opus">Opus</option>
-            <option value="mp3">MP3 · lossy conversion</option>
-          </FieldSelect>
-        ) : (
-          <Field
-            id={key}
-            type={min === undefined ? 'text' : 'number'}
-            min={min}
-            max={max}
-            maxLength={min === undefined ? 400 : undefined}
-            required={!optional}
-            disabled={disabled}
-            value={entered}
-            className={key === 'naming_template' || key === 'ollama_url' ? 'font-mono' : undefined}
-            onChange={(e) => edit(key, min === undefined ? e.target.value : Number(e.target.value))}
-          />
-        )}
+        {input()}
       </SettingRow>
     )
   }
+
+  let ollamaStatus = ''
+  if (connection.data)
+    ollamaStatus = `Connected. ${connection.data.models.length} installed models (${connection.data.elapsed_ms} ms).`
+  if (connection.isError) ollamaStatus = connection.error.message
+  if (connection.isPending) ollamaStatus = 'Connecting…'
+  if ('ollama_url' in draft) ollamaStatus = 'Save the address before testing.'
 
   /** The Ollama test sits right under the address it tests. */
   const ollamaTest = (
@@ -474,15 +506,7 @@ export function SettingsPage() {
         Open music bot
       </Link>
       <p role="status" className="text-small text-muted">
-        {'ollama_url' in draft
-          ? 'Save the address before testing.'
-          : connection.isPending
-            ? 'Connecting…'
-            : connection.isError
-              ? connection.error.message
-              : connection.data
-                ? `Connected. ${connection.data.models.length} installed models (${connection.data.elapsed_ms} ms).`
-                : ''}
+        {ollamaStatus}
       </p>
     </SettingsBlock>
   )
@@ -615,11 +639,11 @@ export function SettingsPage() {
         detail={
           <>
             <p className="mt-[7px] text-small text-muted" aria-live="polite">
-              {removeSpotify
-                ? 'The credentials will be removed when you save.'
-                : spotifySaved
-                  ? 'Spotify credentials are saved.'
-                  : 'No Spotify credentials yet.'}
+              {credentialNotice(removeSpotify, spotifySaved, [
+                'The credentials will be removed when you save.',
+                'Spotify credentials are saved.',
+                'No Spotify credentials yet.',
+              ])}
             </p>
             {spotifySaved && (
               <button
@@ -693,11 +717,11 @@ export function SettingsPage() {
         detail={
           <>
             <p className="mt-[7px] text-small text-muted" aria-live="polite">
-              {removeArl
-                ? 'The cookie will be removed when you save.'
-                : arlSaved
-                  ? 'A cookie is saved.'
-                  : 'No Deezer cookie yet.'}
+              {credentialNotice(removeArl, arlSaved, [
+                'The cookie will be removed when you save.',
+                'A cookie is saved.',
+                'No Deezer cookie yet.',
+              ])}
             </p>
             {arlSaved && (
               <button
@@ -764,11 +788,11 @@ export function SettingsPage() {
         detail={
           <>
             <p className="mt-[7px] text-small text-muted" aria-live="polite">
-              {removeCookies
-                ? 'The cookie file will be removed when you save.'
-                : cookieSaved
-                  ? 'A cookie file is saved.'
-                  : 'No YouTube cookie yet.'}
+              {credentialNotice(removeCookies, cookieSaved, [
+                'The cookie file will be removed when you save.',
+                'A cookie file is saved.',
+                'No YouTube cookie yet.',
+              ])}
             </p>
             {cookieSaved && (
               <button

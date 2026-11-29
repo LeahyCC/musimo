@@ -34,6 +34,9 @@ import type { Device, GroupId } from './analysis-format'
 const SECTION_SECONDS = 10
 // The clip needs a moment to start after load, so stopping on the exact 10 s would cut the end.
 const STOP_GRACE_MS = 500
+// Songs between refreshes of the listen lists, so a run in progress does not refetch on every song.
+const LISTEN_REFRESH_EVERY_SONGS = 25
+const STATUS_POLL_MS = 5 * SECOND_MS
 const STATUS_KEY = ['analysis-status'] as const
 
 /** One shared audio element plays a measured 10 s section, and stops the main player first. */
@@ -212,12 +215,36 @@ function SongRow({
   )
 }
 
+function emptyGroupMessage(measured: number, group: GroupId): string {
+  if (measured === 0) return 'Nothing measured yet. Measure 100 songs first.'
+  if (group === 'ambiguous') return 'No songs to check: every reading is sure and fits its energy.'
+  return 'No songs with a sure tempo yet.'
+}
+
+function tempoSwitchHelp(active: boolean, activeRecipe: string | null | undefined): string {
+  if (active) return 'On. Turning it off keeps every measurement.'
+  if (activeRecipe) return `Off for this recipe. Octive is using ${activeRecipe}.`
+  return 'Off. Octive answers from tags alone until you switch it on.'
+}
+
+function measureButtonLabel(queuing: boolean, left: number): string {
+  if (queuing) return 'Queuing…'
+  if (left > 0) return `${left.toLocaleString()} songs waiting`
+  return 'Measure 100 songs'
+}
+
+function waitingSuffix(paused: boolean, etaSeconds: number | null): string {
+  if (paused) return ', paused.'
+  if (etaSeconds !== null) return `, ${spoken(etaSeconds)} left.`
+  return '.'
+}
+
 function Listen({ measured }: { measured: number }) {
   const [group, setGroup] = useState<GroupId>('fastest')
   const preview = usePreview()
-  // Read again every 25 songs, not on every one, while a run is going.
+  // Read again every few songs, not on every one, while a run is going.
   const listen = useQuery({
-    queryKey: ['analysis-listen', Math.floor(measured / 25)],
+    queryKey: ['analysis-listen', Math.floor(measured / LISTEN_REFRESH_EVERY_SONGS)],
     queryFn: ({ signal }) => api('audio-analysis/listen', analysisListenSchema, { signal }),
     placeholderData: (previous) => previous,
   })
@@ -254,13 +281,7 @@ function Listen({ measured }: { measured: number }) {
       )}
       {listen.data && songs.length === 0 ? (
         <SettingsBlock>
-          <p className="text-small text-muted">
-            {listen.data.measured === 0
-              ? 'Nothing measured yet. Measure 100 songs first.'
-              : group === 'ambiguous'
-                ? 'No songs to check: every reading is sure and fits its energy.'
-                : 'No songs with a sure tempo yet.'}
-          </p>
+          <p className="text-small text-muted">{emptyGroupMessage(listen.data.measured, group)}</p>
         </SettingsBlock>
       ) : (
         <ul aria-label={GROUPS.find((item) => item.id === group)?.label}>
@@ -281,7 +302,7 @@ export function SongAnalysisPage() {
   const status = useQuery({
     queryKey: STATUS_KEY,
     queryFn: ({ signal }) => api('audio-analysis/status', analysisStatusSchema, { signal }),
-    refetchInterval: 5 * SECOND_MS,
+    refetchInterval: STATUS_POLL_MS,
   })
   const refresh = () => client.invalidateQueries({ queryKey: STATUS_KEY })
   const turn = useMutation({
@@ -379,11 +400,7 @@ export function SongAnalysisPage() {
               label="Octive uses tempo"
               control="switch"
               help={
-                (data.active
-                  ? 'On. Turning it off keeps every measurement.'
-                  : data.active_recipe
-                    ? `Off for this recipe. Octive is using ${data.active_recipe}.`
-                    : 'Off. Octive answers from tags alone until you switch it on.') +
+                tempoSwitchHelp(data.active, data.active_recipe) +
                 (data.energy
                   ? ' Energy words are on too.'
                   : ' Energy words (calm, intense) stay off: loudness is not a good enough measure yet.')
@@ -420,11 +437,7 @@ export function SongAnalysisPage() {
                 {/* Songs already waiting are the run in progress, so pressing again would only
                     stack another 100 behind them. */}
                 <Button disabled={busy || left > 0} onClick={() => sample.mutate()}>
-                  {sample.isPending
-                    ? 'Queuing…'
-                    : left > 0
-                      ? `${left.toLocaleString()} songs waiting`
-                      : 'Measure 100 songs'}
+                  {measureButtonLabel(sample.isPending, left)}
                 </Button>
               </div>
               {left > 0 && !data.worker?.running && (
@@ -520,11 +533,7 @@ export function SongAnalysisPage() {
               {left > 0 && (
                 <p className="text-small text-muted tabular-nums" role="status">
                   {left.toLocaleString()} waiting
-                  {data.paused
-                    ? ', paused.'
-                    : data.eta_seconds !== null
-                      ? `, ${spoken(data.eta_seconds)} left.`
-                      : '.'}
+                  {waitingSuffix(data.paused, data.eta_seconds)}
                 </p>
               )}
             </SettingsBlock>

@@ -123,6 +123,9 @@ const COLORED_LAYERS = { rest: 'opacity-45', played: '' } as const
  * theme reaches it with no drawing code. The box keeps its height in both states, so the
  * controls below it do not move.
  */
+/** Length the seek bar assumes until the player reports one (a preview clip is 30 s). */
+export const FALLBACK_LENGTH_SECONDS = 30
+
 export function SeekBar({
   trackId,
   position,

@@ -39,11 +39,37 @@ import {
 } from './results'
 import { SearchField } from './search-field'
 import { saveLastSearch, sorts, tabs, validateSearch } from './search-params'
-import type { SearchState } from './search-params'
+import type { SearchState, Tab } from './search-params'
 import { TopResult } from './top-result'
 
 /** How long a query must stand before the home page remembers it. */
 const RECENT_SETTLE_MS = 1200
+
+/** The server's cap on how many album ids one years request accepts. */
+const YEARS_BATCH_SIZE = 50
+// The duration filter is typed in minutes and track durations are in seconds.
+const SECONDS_PER_MINUTE = 60
+// A compact section shows fewer track rows, or room album rows, than it does covers.
+const COMPACT_ROW_LIMIT = 5
+const COMPACT_COVER_LIMIT = 6
+
+/** The result kinds a tab lists. Podcasts have their own list, so they have none here. */
+function kindsForTab(tab: Tab): ResultKind[] {
+  if (tab === 'top') return ['track', 'album', 'artist']
+  if (tab === 'podcast') return []
+  return [tab]
+}
+
+/** The look of a tab chip. The Listening room drops the border and fills the selected one. */
+function tabChipClassName(room: boolean, selected: boolean): string {
+  if (room)
+    return selected
+      ? 'border-0 bg-text text-canvas'
+      : 'border-0 bg-raised text-muted hover:text-text'
+  return selected
+    ? 'border border-good-line bg-active text-text'
+    : 'border border-line bg-transparent text-muted hover:text-text'
+}
 
 const labels = {
   top: 'Top',
@@ -116,12 +142,16 @@ function ResultsSection({
     queryFn: async ({ signal }) => {
       const result: Record<string, number | null> = {}
       // Hydration is independent of first paint and stays inside the server's bounded batch size.
-      for (let start = 0; start < ids.length; start += 50)
+      for (let start = 0; start < ids.length; start += YEARS_BATCH_SIZE)
         Object.assign(
           result,
-          await api(`album-years?ids=${ids.slice(start, start + 50).join(',')}`, yearsSchema, {
-            signal,
-          }),
+          await api(
+            `album-years?ids=${ids.slice(start, start + YEARS_BATCH_SIZE).join(',')}`,
+            yearsSchema,
+            {
+              signal,
+            },
+          ),
         )
       return result
     },
@@ -191,8 +221,8 @@ function ResultsSection({
 
         if (kind === 'track') {
           if (
-            (state.min !== undefined && item.duration < state.min * 60) ||
-            (state.max !== undefined && item.duration > state.max * 60)
+            (state.min !== undefined && item.duration < state.min * SECONDS_PER_MINUTE) ||
+            (state.max !== undefined && item.duration > state.max * SECONDS_PER_MINUTE)
           )
             return false
           if (state.preview && !item.preview) return false
@@ -215,7 +245,10 @@ function ResultsSection({
       })
     }
     return compact
-      ? filtered.slice(0, kind === 'track' || (room && kind === 'album') ? 5 : 6)
+      ? filtered.slice(
+          0,
+          kind === 'track' || (room && kind === 'album') ? COMPACT_ROW_LIMIT : COMPACT_COVER_LIMIT,
+        )
       : filtered
   }, [raw, yearQuery.data, state, kind, compact, coverage, room])
   return (
@@ -340,8 +373,7 @@ function SearchBody({ room }: { room: boolean }) {
     const timer = setTimeout(remember, RECENT_SETTLE_MS)
     return () => clearTimeout(timer)
   }, [searching, state.q])
-  const kinds: ResultKind[] =
-    tab === 'top' ? ['track', 'album', 'artist'] : tab === 'podcast' ? [] : [tab]
+  const kinds = kindsForTab(tab)
   // Called for all three kinds every render, since hooks cannot be conditional; the ones this tab
   // does not show stay disabled.
   const trackResults = useInfiniteQuery({
@@ -436,13 +468,7 @@ function SearchBody({ room }: { room: boolean }) {
               aria-pressed={tab === value}
               className={cx(
                 'h-[32px] flex-none rounded-pill px-[14px] text-body font-medium whitespace-nowrap coarse:min-h-11 max-phone:px-[12px]',
-                room
-                  ? tab === value
-                    ? 'border-0 bg-text text-canvas'
-                    : 'border-0 bg-raised text-muted hover:text-text'
-                  : tab === value
-                    ? 'border border-good-line bg-active text-text'
-                    : 'border border-line bg-transparent text-muted hover:text-text',
+                tabChipClassName(room, tab === value),
               )}
               onClick={() => change({ tab: value })}
             >
@@ -485,12 +511,9 @@ function SearchBody({ room }: { room: boolean }) {
               value={state.explicit ?? 'all'}
               onChange={(e) =>
                 change({
-                  explicit:
-                    e.target.value === 'clean'
-                      ? 'clean'
-                      : e.target.value === 'explicit'
-                        ? 'explicit'
-                        : undefined,
+                  explicit: (['clean', 'explicit'] as const).find(
+                    (choice) => choice === e.target.value,
+                  ),
                 })
               }
             >
@@ -565,12 +588,9 @@ function SearchBody({ room }: { room: boolean }) {
               value={state.library ?? 'all'}
               onChange={(e) =>
                 change({
-                  library:
-                    e.target.value === 'owned'
-                      ? 'owned'
-                      : e.target.value === 'missing'
-                        ? 'missing'
-                        : undefined,
+                  library: (['owned', 'missing'] as const).find(
+                    (choice) => choice === e.target.value,
+                  ),
                 })
               }
             >
@@ -604,31 +624,25 @@ function SearchBody({ room }: { room: boolean }) {
         </div>
       )}
       {!music && <PodcastResults q={state.q.trim()} />}
-      {nothingFound ? (
+      {nothingFound && (
         <p className="py-[30px]" role="status">
           No results for “{state.q}”. Check the spelling or try a shorter search.
         </p>
-      ) : tab === 'top' ? (
+      )}
+      {!nothingFound && tab === 'top' && (
         <TopTab
           state={state}
           room={room}
           topArtist={artistResults.data?.pages[0]?.items[0]}
           change={change}
         />
-      ) : (
-        kinds.length > 0 && (
-          <div className="pt-[4px]">
-            {kinds.map((kind) => (
-              <ResultsSection
-                key={kind}
-                kind={kind}
-                state={state}
-                compact={false}
-                change={change}
-              />
-            ))}
-          </div>
-        )
+      )}
+      {!nothingFound && tab !== 'top' && kinds.length > 0 && (
+        <div className="pt-[4px]">
+          {kinds.map((kind) => (
+            <ResultsSection key={kind} kind={kind} state={state} compact={false} change={change} />
+          ))}
+        </div>
       )}
     </>
   )

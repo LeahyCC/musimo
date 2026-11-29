@@ -1,3 +1,5 @@
+import { SECOND_MS } from '../../lib/time'
+
 // The next track starts this long before the current one ends: about what a buffered element
 // takes to put sound out. Later leaves a gap, earlier an overlap.
 export const HANDOVER_LEAD_MS = 40
@@ -16,7 +18,7 @@ export const LENGTH_TOLERANCE_SECONDS = 2
 export function handoverDelay(left: number, rate: number): number | null {
   if (!Number.isFinite(left) || left > HANDOVER_WINDOW_SECONDS) return null
   if (!Number.isFinite(rate) || rate <= 0) return null
-  return Math.max(0, (left / rate) * 1000 - HANDOVER_LEAD_MS)
+  return Math.max(0, (left / rate) * SECOND_MS - HANDOVER_LEAD_MS)
 }
 
 /** Whether the stream is as long as the library says, so a timed handover cannot cut it short. */

@@ -26,6 +26,12 @@ export type PickerRow = {
   busy: boolean
 }
 
+function rowLabel(busy: boolean | undefined, known: boolean, member: boolean) {
+  if (busy) return 'Saving…'
+  if (!known) return 'Loading…'
+  return member ? 'Added' : 'Add'
+}
+
 function PlaylistPickerRow({
   row,
   trackId,
@@ -51,7 +57,7 @@ function PlaylistPickerRow({
   const known = songs !== undefined
   const member = (songs ?? []).some((item) => item.id === trackId)
   const art = coverSrc(playlist.coverArt)
-  const label = busy ? 'Saving…' : !known ? 'Loading…' : member ? 'Added' : 'Add'
+  const label = rowLabel(busy, known, member)
   return (
     <div className="playlist-picker-row rounded-[10px] px-[8px] py-[8px] hover:bg-hover">
       <div className="flex items-center gap-[12px]">

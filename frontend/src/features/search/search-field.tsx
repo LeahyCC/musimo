@@ -6,6 +6,9 @@ import { Search } from 'lucide-react'
 import { isLinkText, useLinkSheet } from '../links/links'
 import { validateSearch } from './search-params'
 
+// Waits for typing to pause before the search runs.
+const SEARCH_DEBOUNCE_MS = 200
+
 /**
  * The search box that sits in the Listening room's Search page. The room has no search in its top
  * bar, so the page carries one. Classic's search is its top bar's box at every width, so Classic
@@ -71,7 +74,7 @@ export function SearchField() {
             clearTimeout(debounce.current)
             // A link opens its review sheet when pasted or submitted, and is never searched.
             if (isLinkText(value)) return
-            debounce.current = setTimeout(() => go(value), 200)
+            debounce.current = setTimeout(() => go(value), SEARCH_DEBOUNCE_MS)
           }}
         />
         <span className="font-mono text-tiny whitespace-nowrap text-faint max-phone:hidden">

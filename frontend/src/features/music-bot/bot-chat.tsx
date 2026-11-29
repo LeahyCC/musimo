@@ -137,6 +137,16 @@ const LOG_LIMIT = 40
 /** Ollama keeps a model loaded this long after a reply (`keep_alive` in music_bot.py). */
 const WARM_MS = 60_000
 export const MAX_PROMPT = 2000
+/* Length caps on what is read back from the saved log, so a corrupt entry cannot flood the chat. */
+const MAX_REPLY_TEXT = 2000
+const MAX_ERROR_TEXT = 1000
+const MAX_COMMAND_TEXT = 400
+const MAX_CARD_ID = 300
+const MAX_ASIDE = 200
+const MAX_SUGGESTION = 60
+const MAX_SUGGESTIONS = 3
+/** How often the model list is asked for again while the model server is unreachable. */
+const MODELS_RETRY_MS = 30 * SECOND_MS
 
 const historySchema = z
   .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(MAX_PROMPT) }))
@@ -148,30 +158,30 @@ const logEntrySchema = z.discriminatedUnion('kind', [
     id: z.number(),
     kind: z.literal('user'),
     text: z.string().max(MAX_PROMPT),
-    about: z.string().max(300).optional(),
+    about: z.string().max(MAX_CARD_ID).optional(),
   }),
   z.object({
     id: z.number(),
     kind: z.literal('reply'),
-    text: z.string().max(2000),
+    text: z.string().max(MAX_REPLY_TEXT),
     mood: z.enum(['talking', 'happy', 'confused', 'sorry']),
-    suggestions: z.array(z.string().max(60)).max(3).default([]),
+    suggestions: z.array(z.string().max(MAX_SUGGESTION)).max(MAX_SUGGESTIONS).default([]),
     // Set on a search result. The newest one renders as the live card; older ones as this line.
-    card: z.string().max(300).optional(),
-    note: z.string().max(200).optional(),
+    card: z.string().max(MAX_CARD_ID).optional(),
+    note: z.string().max(MAX_ASIDE).optional(),
   }),
   z.object({
     id: z.number(),
     kind: z.literal('command'),
     icon: z.enum(['pause', 'play', 'skip']),
-    text: z.string().max(400),
+    text: z.string().max(MAX_COMMAND_TEXT),
   }),
-  z.object({ id: z.number(), kind: z.literal('note'), text: z.string().max(400) }),
+  z.object({ id: z.number(), kind: z.literal('note'), text: z.string().max(MAX_COMMAND_TEXT) }),
   z.object({
     id: z.number(),
     kind: z.literal('error'),
-    aside: z.string().max(200),
-    text: z.string().max(1000),
+    aside: z.string().max(MAX_ASIDE),
+    text: z.string().max(MAX_ERROR_TEXT),
     tone: z.enum(['danger', 'warn']),
     next: z.enum(['retry', 'send-again', 'replace']).nullable(),
     prompt: z.string().max(MAX_PROMPT).optional(),
@@ -300,8 +310,15 @@ const useModelsQuery = (url: string | undefined) =>
     queryFn: ({ signal }) => api('music-bot/models', botModelsSchema, { signal }),
     retry: false,
     // A model server that comes up later is noticed without a reload.
-    refetchInterval: (query) => (query.state.status === 'error' ? 30 * SECOND_MS : false),
+    refetchInterval: (query) => (query.state.status === 'error' ? MODELS_RETRY_MS : false),
   })
+
+/** What a direct player command says and shows once it has run. */
+const DIRECT_DONE = {
+  pause: { text: 'Paused', icon: 'pause' },
+  resume: { text: 'Playing', icon: 'play' },
+  skip: { text: 'Skipped', icon: 'skip' },
+} as const
 
 const trackLabel = (track: LibraryTrack) => `${track.title} · ${track.artist}`
 
@@ -616,18 +633,12 @@ export function MusicBotProvider({ children }: { children: ReactNode }) {
           if (action === 'skip') player.next()
           else if ((action === 'pause') === player.playing) player.toggle()
           const upcoming = player.queue[player.currentIndex + 1]
-          said = action === 'pause' ? 'Paused.' : action === 'resume' ? 'Playing.' : 'Skipped.'
+          const done = DIRECT_DONE[action]
+          said = `${done.text}.`
           push({
             kind: 'command',
-            icon: action === 'pause' ? 'pause' : action === 'resume' ? 'play' : 'skip',
-            text:
-              action === 'pause'
-                ? 'Paused'
-                : action === 'resume'
-                  ? 'Playing'
-                  : upcoming
-                    ? `Skipped to ${trackLabel(upcoming)}`
-                    : 'Skipped',
+            icon: done.icon,
+            text: action === 'skip' && upcoming ? `Skipped to ${trackLabel(upcoming)}` : done.text,
           })
           landed('happy')
         }
@@ -1448,14 +1459,14 @@ export function MusicBotProvider({ children }: { children: ReactNode }) {
   }
 
   const installed = models.data?.models
-  const locked: BotChat['locked'] =
-    scan?.status === 'scanning'
-      ? 'busy'
-      : models.isError || settings.isError
-        ? 'offline'
-        : settings.data && (!model || (installed !== undefined && !installed.includes(model)))
-          ? 'nomodel'
-          : null
+  const locked = lockReason()
+
+  function lockReason(): BotChat['locked'] {
+    if (scan?.status === 'scanning') return 'busy'
+    if (models.isError || settings.isError) return 'offline'
+    const modelMissing = !model || (installed !== undefined && !installed.includes(model))
+    return settings.data && modelMissing ? 'nomodel' : null
+  }
 
   const latestReply = useMemo(() => {
     const last = [...log].reverse().find((entry) => entry.kind === 'reply')

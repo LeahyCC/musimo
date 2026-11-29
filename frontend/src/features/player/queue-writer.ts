@@ -1,6 +1,12 @@
+import { SECOND_MS } from '../../lib/time'
 import { listenerId, withListener } from '../listener/identity'
 
 /** The name a save will write, fixed before any await. */
+/** The server's answer when another browser owns the saved queue. */
+export const HTTP_CONFLICT = 409
+/** A save that has not answered by now is dropped, so one hung request cannot block the next. */
+const QUEUE_SAVE_TIMEOUT_MS = 8 * SECOND_MS
+
 export type QueueSave = {
   listener: string
   generation: number
@@ -60,7 +66,10 @@ export class QueueWriter {
         }
         this.pending = null
         try {
-          const signal = AbortSignal.any([AbortSignal.timeout(8000), controller.signal])
+          const signal = AbortSignal.any([
+            AbortSignal.timeout(QUEUE_SAVE_TIMEOUT_MS),
+            controller.signal,
+          ])
           if (this.epoch === null) {
             const response = await fetch(
               '/api/player/queue/writer',
@@ -111,7 +120,7 @@ export class QueueWriter {
             break
           }
 
-          if (response.status === 409) {
+          if (response.status === HTTP_CONFLICT) {
             // Another browser owns the queue now. Do not reclaim it with old local state.
             this.replaced = true
             this.discardPending()

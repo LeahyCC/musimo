@@ -10,11 +10,12 @@ import type { z } from 'zod'
 import { api, lyricsSchema } from '../../api'
 import type { LibraryTrack } from '../../api'
 import { cx } from '../../lib/cx'
+import { SECOND_MS } from '../../lib/time'
 import { Button, IconButton } from '../../ui'
 import { PlayIcon, playLabel } from '../player/play-icon'
 import { artUrl, durationText, remember, stored, usePlayer } from '../player/player'
 import { pageKeyIsFree } from './now-playing-shortcuts'
-import { SeekBar } from './waveform-seek'
+import { FALLBACK_LENGTH_SECONDS, SeekBar } from './waveform-seek'
 
 type LyricLine = z.infer<typeof lyricsSchema>['items'][number]['line'][number]
 
@@ -26,6 +27,8 @@ const HOLD_MS = 4000
 // The player reports its clock a few times a second, so a line that starts a hair after a seek
 // target still counts as reached.
 const SEEK_SLACK = 0.05
+// The active line sits this fraction of the way down the box (a third), so upcoming lines show.
+const ACTIVE_LINE_BOX_FRACTION = 1 / 3
 const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'])
 
 /** Saved timing nudges, track id to seconds. Anything unreadable is treated as nothing saved. */
@@ -74,8 +77,14 @@ export function currentLineIndex(starts: readonly (number | undefined)[], second
   return found
 }
 
+function offsetSign(seconds: number): string {
+  if (seconds > 0) return '+'
+  if (seconds < 0) return '-'
+  return ''
+}
+
 export function formatOffset(seconds: number) {
-  const sign = seconds > 0 ? '+' : seconds < 0 ? '-' : ''
+  const sign = offsetSign(seconds)
   return `${sign}${Math.abs(seconds).toFixed(1)} s`
 }
 
@@ -110,6 +119,17 @@ const regionClassName = (variant: Variant) =>
     : 'relative min-h-0 flex-1 overflow-auto overscroll-contain max-phone:max-h-[60dvh] max-phone:flex-none'
 /* In the tabs the current line is a size up from the rest, as the prototypes draw it. The room's
    sizes follow the stage card's width (`cqi`), which is a size container for them. */
+const lineToneClassName = (active: boolean, dimmed: boolean) => {
+  if (active) return 'font-semibold text-text'
+  return dimmed ? 'text-faint hover:text-text' : 'text-muted hover:text-text'
+}
+
+function emptyLyricsMessage(isFetching: boolean, isError: boolean): string {
+  if (isFetching) return 'Searching for lyrics…'
+  if (isError) return 'Lyrics could not be loaded.'
+  return 'No lyrics found for this track.'
+}
+
 const lineSizeClassName = (variant: Variant, active: boolean) => {
   if (variant === 'view') return 'text-center text-[clamp(1.75rem,3.2vw,3rem)] leading-tight'
   if (variant === 'room')
@@ -159,11 +179,7 @@ const SyncedLine = memo(function SyncedLine({
       className={cx(
         'block w-full rounded-md border-0 bg-transparent px-[8px] py-[6px] transition-colors motion-reduce:transition-none',
         lineSizeClassName(variant, active),
-        active
-          ? 'font-semibold text-text'
-          : passed && variant !== 'view'
-            ? 'text-faint hover:text-text'
-            : 'text-muted hover:text-text',
+        lineToneClassName(active, passed && variant !== 'view'),
       )}
       onClick={() => onSeek(at)}
     >
@@ -208,7 +224,8 @@ function SyncedLines({
   const seekTo = useCallback((seconds: number) => seekRef.current(seconds), [])
 
   const starts = useMemo(
-    () => lines.map((line) => (line.start === undefined ? undefined : line.start / 1000 + offset)),
+    () =>
+      lines.map((line) => (line.start === undefined ? undefined : line.start / SECOND_MS + offset)),
     [lines, offset],
   )
   const active = currentLineIndex(starts, player.position + SEEK_SLACK)
@@ -224,7 +241,7 @@ function SyncedLines({
       line.getBoundingClientRect().top -
       box.getBoundingClientRect().top +
       box.scrollTop -
-      box.clientHeight / 3
+      box.clientHeight * ACTIVE_LINE_BOX_FRACTION
     box.scrollTo({ top: Math.max(0, top), behavior })
   }, [])
 
@@ -380,7 +397,7 @@ function StripSeek({ trackId }: { trackId: string }) {
       <SeekBar
         trackId={trackId}
         position={player.position}
-        length={player.length || 30}
+        length={player.length || FALLBACK_LENGTH_SECONDS}
         ready={player.ready}
         onSeek={player.seek}
       />
@@ -511,11 +528,7 @@ export const LyricsPanel = memo(function LyricsPanel({
     return (
       <div className="flex flex-col items-start gap-[12px]">
         <p role="status" className="py-[8px] text-section text-text">
-          {lyrics.isFetching
-            ? 'Searching for lyrics…'
-            : lyrics.isError
-              ? 'Lyrics could not be loaded.'
-              : 'No lyrics found for this track.'}
+          {emptyLyricsMessage(lyrics.isFetching, lyrics.isError)}
         </p>
         <Button onClick={() => void lyrics.refetch()} disabled={lyrics.isFetching}>
           Search again

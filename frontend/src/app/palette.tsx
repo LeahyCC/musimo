@@ -62,6 +62,13 @@ const rowClassName =
 // No colours here: each row picks one pair, since `cx` does not merge two of the same property.
 const tileClassName = 'grid size-[32px] shrink-0 place-items-center overflow-hidden rounded-[8px]'
 
+// Waits for typing to pause before the library is asked.
+const LOOKUP_DEBOUNCE_MS = 200
+// A short list of song matches fits in the palette beside the pages and actions.
+const SONG_RESULT_COUNT = 5
+// Typing the same few letters again within this time reuses the earlier matches.
+const SONG_STALE_MS = 30 * SECOND_MS
+
 const OPEN_EVENT = 'musimo:open-palette'
 
 /** Opens the palette from a button, such as the Listening room's header search. */
@@ -89,19 +96,22 @@ export function CommandPalette() {
   // The library is only asked once typing pauses, and never for a link, which is not a search.
   useEffect(() => {
     const term = text.trim()
-    const timer = setTimeout(() => setLookup(open && !link && term.length >= 2 ? term : ''), 200)
+    const timer = setTimeout(
+      () => setLookup(open && !link && term.length >= 2 ? term : ''),
+      LOOKUP_DEBOUNCE_MS,
+    )
     return () => clearTimeout(timer)
   }, [text, open, link])
   const songs = useQuery({
     queryKey: ['palette-songs', lookup],
     queryFn: ({ signal }) =>
       api(
-        `library/tracks/search?q=${encodeURIComponent(lookup)}&size=5`,
+        `library/tracks/search?q=${encodeURIComponent(lookup)}&size=${SONG_RESULT_COUNT}`,
         libraryTrackSearchSchema,
         { signal },
       ),
     enabled: Boolean(lookup),
-    staleTime: 30 * SECOND_MS,
+    staleTime: SONG_STALE_MS,
   })
 
   const rescan = useMutation({

@@ -1,3 +1,5 @@
+import { HOUR_MS } from '../../lib/time'
+
 /**
  * Fetches upcoming songs ahead of time, one at a time, so they are ready before their turn.
  *
@@ -29,6 +31,8 @@ export const ACCOUNT_PREPARE_TIMEOUT_MS = 120_000
 /** True once the next Deezer song should be prepared: the last minute of a song, all of a short one. */
 export const accountPrepareDue = (length: number, time: number) =>
   Number.isFinite(length) && length > 0 && length - time <= ACCOUNT_PREFETCH_LEAD_SECONDS
+const BYTES_PER_MB = 1024 * 1024
+const HTTP_PARTIAL_CONTENT = 206
 /**
  * How much of a library song to fetch ahead. Chrome's disk cache drops an entry past a size limit,
  * so a whole large FLAC could be downloaded and then thrown away. A range request instead lands as
@@ -36,12 +40,12 @@ export const accountPrepareDue = (length: number, time: number) =>
  * start of the song is served from it while the rest streams as usual. A few MB is tens of seconds
  * of lossless audio, plenty to start on.
  */
-export const PREFETCH_BYTES = 4 * 1024 * 1024
+export const PREFETCH_BYTES = 4 * BYTES_PER_MB
 /**
  * How long a fetched key counts as fetched. Matches the hour of the backend's `STREAM_CACHE`
  * max-age: after that the cached copy is stale, so the song is worth fetching again.
  */
-export const PREFETCH_FRESH_MS = 60 * 60 * 1000
+export const PREFETCH_FRESH_MS = HOUR_MS
 // Keys remembered as fetched, so a song is not fetched twice within the hour. Oldest go first.
 const REMEMBERED_KEYS = 100
 
@@ -167,7 +171,7 @@ export async function fetchIntoCache(
   }
   // A server or proxy that ignores Range answers 200 with the whole file. Stop after the part this
   // wanted rather than download all of it.
-  const partial = response.status === 206
+  const partial = response.status === HTTP_PARTIAL_CONTENT
   const reader = response.body.getReader()
   let read = 0
   for (;;) {

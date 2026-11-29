@@ -43,7 +43,7 @@ import type { LibraryPlaylist, LibraryTrack, MusicResult } from '../../api'
 import { cx } from '../../lib/cx'
 import { formatMinutesSeconds } from '../../lib/format'
 import { useLayout } from '../../lib/layout'
-import { SECOND_MS } from '../../lib/time'
+import { MINUTE_MS, SECOND_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import { IconButton, iconButtonClassName, useToast } from '../../ui'
 import type { ToastAction, ToastTone } from '../../ui'
@@ -81,7 +81,7 @@ import {
 } from './play-history'
 import { PlayIcon, playLabel } from './play-icon'
 import { PlaylistPicker } from './playlist-picker'
-import { type QueueSave, QueueWriter } from './queue-writer'
+import { HTTP_CONFLICT, type QueueSave, QueueWriter } from './queue-writer'
 import {
   playsAlbumInOrder,
   replayGainHasPeak,
@@ -296,6 +296,29 @@ export function useNowPlayingTakesOver() {
   return nowPlayingTakesOver(pathname, loaded)
 }
 
+/** Deezer previews are 30 second clips, so that is the length of a preview before its metadata loads. */
+export const PREVIEW_SECONDS = 30
+/** Where the volume starts, and what a stored volume that is not a number falls back to. */
+const DEFAULT_VOLUME = 0.7
+/** The diagnostics answer changes rarely, so a recent one is reused rather than refetched. */
+const DIAGNOSTICS_STALE_MS = 30 * SECOND_MS
+/** Past this many toasts the dedupe map is cleared, so it cannot grow without bound. */
+const TOAST_DEDUPE_CAP = 20
+/** `fillThenPlay` stops asking the server for more of the deck after this many tries. */
+const FILL_ATTEMPTS_MAX = 8
+/** Previous restarts the song when more than this far in, and only goes back a track before it. */
+const RESTART_AFTER_SECONDS = 4
+/** The queue is saved each time the playing position crosses a multiple of this. */
+const QUEUE_SAVE_INTERVAL_SECONDS = 10
+/** The longest a new playlist name may be. */
+const PLAYLIST_NAME_MAX_LENGTH = 200
+/** FNV-1a 32 bit constants: the start value and the multiplier of each step. */
+const FNV_OFFSET_BASIS = 0x811c9dc5
+const FNV_PRIME = 0x01000193
+const HEX_RADIX = 16
+/** What one press of the repeat button moves to. */
+const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' }
+
 const LIBRARY_NOTICE = 'Your music library'
 const RESTORED_NOTICE = 'Queue restored. Press play to continue.'
 /** Why the queue is not saved: a save that did not land, or another browser took it over. */
@@ -329,12 +352,12 @@ export function queueSource(origin: string, edited: boolean, playingAdded: boole
 /** A fingerprint of the songs in the queue and their order, so saved positions know what they fit. */
 export function queueHash(ids: readonly string[]) {
   // FNV-1a over the joined ids. Not secure, only a cheap way to notice that the queue changed.
-  let hash = 0x811c9dc5
+  let hash = FNV_OFFSET_BASIS
   const text = ids.join('\n')
   for (let at = 0; at < text.length; at += 1) {
-    hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193)
+    hash = Math.imul(hash ^ text.charCodeAt(at), FNV_PRIME)
   }
-  return `${ids.length}:${(hash >>> 0).toString(16)}`
+  return `${ids.length}:${(hash >>> 0).toString(HEX_RADIX)}`
 }
 
 /**
@@ -762,7 +785,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const diagnostics = useQuery({
     queryKey: ['diagnostics'],
     queryFn: ({ signal }) => api('diagnostics', diagnosticsSchema, { signal }),
-    staleTime: 30 * SECOND_MS,
+    staleTime: DIAGNOSTICS_STALE_MS,
   })
   const listen = diagnostics.data?.deezer_listen
   const listenRef = useRef(listen)
@@ -810,7 +833,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // while there is no running graph.
   function outputLevel(element: HTMLAudioElement | null): { volume: number; gain: number } | null {
     const { volume: set, shuffle: shuffled, replay } = levelling.current
-    const base = Number.isFinite(set) ? Math.max(0, Math.min(1, set)) : 0.7
+    const base = Number.isFinite(set) ? Math.max(0, Math.min(1, set)) : DEFAULT_VOLUME
     if (!element) return { volume: base, gain: 1 }
     if (element === previewAudio.current) return { volume: base * sleepGain.current, gain: 1 }
     const slot: Slot = element === libraryA.current ? 0 : 1
@@ -896,7 +919,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [playing, setPlaying] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const [position, setPosition] = useState(0)
-  const [length, setLength] = useState(30)
+  const [length, setLength] = useState(PREVIEW_SECONDS)
   const [ready, setReady] = useState(false)
   const [volume, setVolume] = useState(() => Number(stored('musimo.player-volume', '0.7')))
   const [muted, setMuted] = useState(false)
@@ -925,7 +948,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setNoticeText(text)
       if (!tone) return
       toasts.current.get(text)?.()
-      if (toasts.current.size > 20) toasts.current.clear()
+      if (toasts.current.size > TOAST_DEDUPE_CAP) toasts.current.clear()
       toasts.current.set(text, toast.show({ tone, text, action }))
     },
     [toast],
@@ -1152,12 +1175,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   function clearQueueTrouble() {
     queueFailureShown.current = null
     setQueueTrouble(null)
+    const libraryLabel =
+      libraryCurrent.current?.origin === 'deezer' ? 'Deezer account' : LIBRARY_NOTICE
     setNoticeText((now) =>
-      now === QUEUE_SAVE_FAILED || now === QUEUE_REPLACED
-        ? libraryCurrent.current?.origin === 'deezer'
-          ? 'Deezer account'
-          : LIBRARY_NOTICE
-        : now,
+      now === QUEUE_SAVE_FAILED || now === QUEUE_REPLACED ? libraryLabel : now,
     )
     for (const text of [QUEUE_SAVE_FAILED, QUEUE_REPLACED]) {
       toasts.current.get(text)?.()
@@ -1192,7 +1213,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const body = JSON.stringify({
       ids,
       current: libraryCurrent.current.id,
-      position: Math.round(at * 1000),
+      position: Math.round(at * SECOND_MS),
     })
     const write = () => persistQueue(body, begun)
     // The writer reports its own failures, timed or not. This request is not the writer's, so its
@@ -1222,7 +1243,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (!response) return false
         if (generation !== queueSave.current) return false
         if (!response.ok) {
-          if (announce && response.status !== 409) queueSaveFailed()
+          if (announce && response.status !== HTTP_CONFLICT) queueSaveFailed()
           return false
         }
         // The deck fingerprint has to match the queue that was actually stored.
@@ -1552,10 +1573,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     sleepGain.current = 1
     // The clock is the wall clock, so pausing does not stop a minutes timer.
-    const endsAt = choice.kind === 'minutes' ? Date.now() + choice.minutes * 60_000 : 0
+    const endsAt = choice.kind === 'minutes' ? Date.now() + choice.minutes * MINUTE_MS : 0
     sleepRef.current = { choice, endsAt }
     setSleepChoice(choice)
-    setSleepLeft(choice.kind === 'minutes' ? choice.minutes * 60 : 0)
+    setSleepLeft(choice.kind === 'minutes' ? (choice.minutes * MINUTE_MS) / SECOND_MS : 0)
     setNotice(`Sleep timer set for ${sleepChoiceLabel(choice)}.`, 'info')
     ensureTicking()
   }
@@ -1563,7 +1584,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Seconds until the timer's fade should reach silence. Infinity while the timer is not in its last
   // stretch, which the fade reads as full level.
   function sleepSecondsLeft(timer: SleepTimer): number {
-    if (timer.choice.kind === 'minutes') return (timer.endsAt - Date.now()) / 1000
+    if (timer.choice.kind === 'minutes') return (timer.endsAt - Date.now()) / SECOND_MS
     const playing = mode.current === 'library' ? library() : null
     if (!playing) return Infinity
     if (timer.choice.kind === 'queue' && indexRef.current < queueRef.current.length - 1)
@@ -1637,11 +1658,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const reloadFailed = last?.reloading === true
     if (element.error?.code !== MediaError.MEDIA_ERR_NETWORK && !reloadFailed) return false
     // A failed reload has nothing loaded, so it goes back to where the drop was.
-    const at = reloadFailed
-      ? last.at
-      : Number.isFinite(element.currentTime)
-        ? element.currentTime
-        : 0
+    const playedTo = Number.isFinite(element.currentTime) ? element.currentTime : 0
+    const at = reloadFailed ? last.at : playedTo
     // An error does not pause the element, so a first drop asks the element. A failed reload has
     // already had its play cut short, and play and pause since are kept on the record.
     const resume = last ? last.resume : !element.paused
@@ -2113,7 +2131,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const startDeck = deck.current
     const startLoads = libraryLoads.current
     const movedOn = () => deck.current !== startDeck || libraryLoads.current !== startLoads
-    for (let attempt = 0; attempt < 8; attempt += 1) {
+    for (let attempt = 0; attempt < FILL_ATTEMPTS_MAX; attempt += 1) {
       const before = queueRef.current.length
       const result = await extendDeck()
       if (movedOn()) return
@@ -2222,12 +2240,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (mode.current === 'preview' && previewCurrent.current)
       throw new Error('Close the catalog preview before applying a music bot selection.')
     const old = libraryCurrent.current ? queueRef.current : []
-    const count =
-      action === 'play' || !libraryCurrent.current
-        ? 0
-        : action === 'replace'
-          ? indexRef.current + 1
-          : old.length
+    const keptCount = action === 'replace' ? indexRef.current + 1 : old.length
+    const count = action === 'play' || !libraryCurrent.current ? 0 : keptCount
     const refusal = queueOverflow(Math.max(0, count), tracks.length)
     if (refusal) throw new Error(refusal)
     const before = {
@@ -2290,7 +2304,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       queueSave.current += 1
       void persistQueue(JSON.stringify({ ids: [], current: '', position: 0 }))
         .then((response) => {
-          if (response && !response.ok && response.status !== 409) queueSaveFailed()
+          if (response && !response.ok && response.status !== HTTP_CONFLICT) queueSaveFailed()
         })
         .catch(() => queueSaveFailed())
     } else {
@@ -2455,7 +2469,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setLibraryTrack(null)
     setTrack(item)
     setPosition(0)
-    setLength(30)
+    setLength(PREVIEW_SECONDS)
     previewStage.current = item.preview ? 0 : 1
     if (item.preview) {
       setNotice(item.spotify_id ? 'Spotify preview' : 'Deezer preview')
@@ -2478,7 +2492,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   function previous() {
     if (mode.current !== 'library') return
     const playing = library()
-    if (playing && playing.currentTime > 4) {
+    if (playing && playing.currentTime > RESTART_AFTER_SECONDS) {
       playing.currentTime = 0
       return
     }
@@ -2491,16 +2505,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // What the control shows. A track's time left is the seek bar's own clock; an album or queue adds
   // the songs still to come; a minutes timer counts down on its own.
   const trackLeft = Math.max(0, length - position)
+
+  function sleepRemaining(choice: SleepChoice) {
+    if (choice.kind === 'minutes') return sleepLeft
+    if (choice.kind === 'track') return trackLeft
+    const afterCurrent = queue
+      .slice(currentIndex + 1)
+      .reduce((total, item) => total + item.duration, 0)
+    return trackLeft + afterCurrent
+  }
+
   const sleep: SleepStatus | null = sleepChoice
     ? {
         choice: sleepChoice,
-        remaining:
-          sleepChoice.kind === 'minutes'
-            ? sleepLeft
-            : sleepChoice.kind === 'track'
-              ? trackLeft
-              : trackLeft +
-                queue.slice(currentIndex + 1).reduce((total, item) => total + item.duration, 0),
+        remaining: sleepRemaining(sleepChoice),
       }
     : null
 
@@ -2542,7 +2560,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }
 
   function cycleRepeat() {
-    setRepeat(repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off')
+    setRepeat(NEXT_REPEAT[repeat])
   }
 
   function stop() {
@@ -2662,7 +2680,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       sourceRef.current = RESTORED_SOURCE
       // Only the ids came back, so the songs queued by hand are found again by their places.
       chosen.current = decodeChosen(saved.entry, stored(placeKey(CHOSEN_KEY), ''))
-      loadLibrary(index, false, saved.position / 1000)
+      loadLibrary(index, false, saved.position / SECOND_MS)
       setNotice(RESTORED_NOTICE)
       return true
     } catch {
@@ -2701,7 +2719,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // album in order), and the queue or position in it.
   useEffect(() => {
     applyVolume()
-    const value = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0.7
+    const value = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : DEFAULT_VOLUME
     remember('musimo.player-volume', String(value))
   }, [volume, muted, replaySettings, shuffle, queue, currentIndex, libraryTrack])
 
@@ -2786,7 +2804,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const activeAlbum = libraryTrack?.album ?? track?.album
   const activeArt = libraryTrack ? artUrl(libraryTrack) : track?.art
   const isLibrary = Boolean(libraryTrack)
-  const seekMax = length || 30
+  const seekMax = length || PREVIEW_SECONDS
   // The seek and volume bars draw their played portion from --progress, since WebKit has no
   // pseudo-element for a range's progress.
   const seekStyle = {
@@ -2820,6 +2838,65 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     observer.observe(footer)
     return () => observer.disconnect()
   }, [activeTitle, hidden])
+
+  // A library track links to the library's pages, a preview to the catalog's, else plain text.
+  function titleLink() {
+    if (isLibrary) return <Link to="/now-playing">{activeTitle}</Link>
+    if (track?.album_id) {
+      return (
+        <Link
+          to="/albums/$albumId"
+          params={{ albumId: String(track.album_id) }}
+          search={{ track: track.id }}
+        >
+          {track.title}
+        </Link>
+      )
+    }
+    return activeTitle ?? 'A little listening goes a long way.'
+  }
+
+  function artistLink() {
+    if (libraryTrack?.artistId) {
+      return (
+        <Link to="/library/artists/$artistId" params={{ artistId: libraryTrack.artistId }}>
+          {activeArtist}
+        </Link>
+      )
+    }
+
+    if (track?.artist_id) {
+      return (
+        <Link to="/artists/$artistId" params={{ artistId: String(track.artist_id) }}>
+          {activeArtist}
+        </Link>
+      )
+    }
+    return activeArtist
+  }
+
+  function albumLink() {
+    if (libraryTrack?.albumId) {
+      return (
+        <Link to="/library/albums/$albumId" params={{ albumId: libraryTrack.albumId }}>
+          {activeAlbum}
+        </Link>
+      )
+    }
+
+    if (track?.album_id) {
+      return (
+        <Link to="/albums/$albumId" params={{ albumId: String(track.album_id) }}>
+          {activeAlbum}
+        </Link>
+      )
+    }
+    return activeAlbum
+  }
+
+  const titleNode = titleLink()
+  const artistNode = artistLink()
+  const albumNode = albumLink()
 
   const cover = activeArt ? (
     <img className="size-[48px] rounded-md max-phone:size-[40px]" src={activeArt} alt="" />
@@ -2971,8 +3048,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const retries = networkRetries.current
         if (retries.item && seconds >= retries.at + NETWORK_RECOVERED_SECONDS) endNetworkRetries()
 
-        if (Math.floor(seconds / 10) !== lastSavedSecond.current) {
-          lastSavedSecond.current = Math.floor(seconds / 10)
+        if (Math.floor(seconds / QUEUE_SAVE_INTERVAL_SECONDS) !== lastSavedSecond.current) {
+          lastSavedSecond.current = Math.floor(seconds / QUEUE_SAVE_INTERVAL_SECONDS)
           saveQueue()
         }
 
@@ -3044,7 +3121,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!libraryTrack) return
     const name = newPlaylistName.trim()
     if (name.length < 1) return
-    if (name.length > 200) return
+    if (name.length > PLAYLIST_NAME_MAX_LENGTH) return
     createPlaylist.mutate(name)
   }
 
@@ -3141,54 +3218,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             cover
           )}
           <span className="min-w-0">
-            <strong className="block truncate text-body font-semibold">
-              {isLibrary ? (
-                <Link to="/now-playing">{activeTitle}</Link>
-              ) : track?.album_id ? (
-                <Link
-                  to="/albums/$albumId"
-                  params={{ albumId: String(track.album_id) }}
-                  search={{ track: track.id }}
-                >
-                  {track.title}
-                </Link>
-              ) : (
-                (activeTitle ?? 'A little listening goes a long way.')
-              )}
-            </strong>
+            <strong className="block truncate text-body font-semibold">{titleNode}</strong>
             {activeArtist && (
               <small className="mt-[3px] block truncate text-small text-muted max-phone:mt-[1px] max-phone:max-w-full max-phone:leading-[1.3]">
-                {libraryTrack?.artistId ? (
-                  <Link
-                    to="/library/artists/$artistId"
-                    params={{ artistId: libraryTrack.artistId }}
-                  >
-                    {activeArtist}
-                  </Link>
-                ) : track?.artist_id ? (
-                  <Link to="/artists/$artistId" params={{ artistId: String(track.artist_id) }}>
-                    {activeArtist}
-                  </Link>
-                ) : (
-                  activeArtist
-                )}
+                {artistNode}
                 {activeAlbum && (
                   <span>
                     {' · '}
-                    {libraryTrack?.albumId ? (
-                      <Link
-                        to="/library/albums/$albumId"
-                        params={{ albumId: libraryTrack.albumId }}
-                      >
-                        {activeAlbum}
-                      </Link>
-                    ) : track?.album_id ? (
-                      <Link to="/albums/$albumId" params={{ albumId: String(track.album_id) }}>
-                        {activeAlbum}
-                      </Link>
-                    ) : (
-                      activeAlbum
-                    )}
+                    {albumNode}
                   </span>
                 )}
               </small>
@@ -3342,9 +3379,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           <IconButton
             size="compact"
             className="max-phone:hidden"
-            aria-label={
-              isLibrary ? (muted ? 'Unmute' : 'Mute') : muted ? 'Unmute preview' : 'Mute preview'
-            }
+            aria-label={`${muted ? 'Unmute' : 'Mute'}${isLibrary ? '' : ' preview'}`}
             onClick={toggleMute}
           >
             {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}

@@ -11,6 +11,14 @@ import { Pet } from './pet'
 import type { PetState } from './pet-mood'
 import { usePetLook } from './use-pet'
 
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+function memoryText(memory: ReturnType<typeof useBotChat>['memory']): string {
+  if (memory === undefined) return 'Checking what I remember.'
+  if (memory.songs === 0) return 'I am not remembering any songs.'
+  return `I am remembering ${plural(memory.songs, 'song', 'songs')} from ${plural(memory.results, 'answer', 'answers')}.`
+}
+
 /** Model, connection test, the rules the bot reads the library by, Clear chat, and the forget
  *  control for the songs it remembers showing, which the server keeps for every device. */
 export function ChatSettings({ petState }: { petState: PetState }) {
@@ -162,11 +170,7 @@ export function ChatSettings({ petState }: { petState: PetState }) {
           left out. It is not a taste score: plays and skips are not counted.
         </p>
         <p role="status" className="m-0 text-small text-muted" data-bot="memory-status">
-          {chat.memory === undefined
-            ? 'Checking what I remember.'
-            : chat.memory.songs === 0
-              ? 'I am not remembering any songs.'
-              : `I am remembering ${chat.memory.songs} ${chat.memory.songs === 1 ? 'song' : 'songs'} from ${chat.memory.results} ${chat.memory.results === 1 ? 'answer' : 'answers'}.`}
+          {memoryText(chat.memory)}
         </p>
         <Button
           variant="danger"
