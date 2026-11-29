@@ -111,6 +111,10 @@ export function queueEntryKey(track: LibraryTrack) {
   return `${track.id}-${key}`
 }
 
+/**
+ * Which catalog row a preview belongs to. A Spotify id is its own key, so it is never compared
+ * with a Deezer track id, including when that Spotify id is only digits.
+ */
 export function previewIdentity(item: { id: number; spotify_id?: string }) {
   return item.spotify_id ? `spotify:${item.spotify_id}` : `deezer:${item.id}`
 }
