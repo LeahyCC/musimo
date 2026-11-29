@@ -67,11 +67,11 @@ Most held-out genres have only one or two positives. These denominators are too 
 - G23: Colin selected electronic, hip-hop and soul/funk/R&B. EffNet retained only hip-hop; CLAP suggested pop. The frozen maximum of two proposals cannot fully represent this three-label answer.
 - G28: Colin labelled electronic. EffNet added soul/funk/R&B; CLAP suggested hip-hop/pop; source tags were absent.
 
-Full missing/extra-label lists for every model and both splits are in [label-evaluation.json](../runtime/genre-trial/label-evaluation.json). This is a multilabel error analysis, not a single-class confusion matrix.
+Full missing/extra-label lists for every model and both splits are in `runtime/genre-trial/label-evaluation.json` (local, not in git). This is a multilabel error analysis, not a single-class confusion matrix.
 
 ## Evidence and next decision
 
-The original export is preserved as [colin-answers-2026-10-14.json](../runtime/genre-trial/colin-answers-2026-10-14.json). Its SHA-256 is `94b7fc17db9fda6566653b2892c12abcdee20e9a02479f1729ea5cb69325a8b0`. The manifest matches the frozen trial, all 28 IDs are valid, and all 26 held-out prediction files still match their pre-label checksums. Browser test annotations were not used.
+The original export is preserved as `runtime/genre-trial/colin-answers-2026-10-14.json` (local, not in git). Its SHA-256 is `94b7fc17db9fda6566653b2892c12abcdee20e9a02479f1729ea5cb69325a8b0`. The manifest matches the frozen trial, all 28 IDs are valid, and all 26 held-out prediction files still match their pre-label checksums. Browser test annotations were not used.
 
 Reproduce from the repository root:
 

@@ -4,7 +4,7 @@
 
 This is the build plan for the UI refactor designed in Claude Design (project "Musimo", file `Musimo Refactor.dc.html`). The exported prototypes live in [design/ui-refactor](../design/ui-refactor). They are the visual spec. This file is the build spec: what we ship, in what order, and who owns which files.
 
-**Status, 18 October 2026: every phase below is done.** Phases 0 to 2 merged into `feature/ui-refactor` card by card, and Phase 3, the final check, is recorded in [ui-verification.md](../ui-verification.md#both-layouts-18-october-2026). The one PR from `feature/ui-refactor` into `main` is what is left.
+**Status, 18 October 2026: every phase below is done.** Phases 0 to 2 merged into `feature/ui-refactor` card by card, and Phase 3, the final check, is recorded in [ui-verification.md](ui-verification-log.md#both-layouts-18-october-2026). The one PR from `feature/ui-refactor` into `main` is what is left.
 
 All work lands on the `feature/ui-refactor` branch. Each card opens its own PR into that branch. When every card is merged, one PR takes `feature/ui-refactor` into `main`.
 
