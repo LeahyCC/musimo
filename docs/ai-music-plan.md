@@ -27,7 +27,7 @@ Chat -> local Ollama model -> validated plan -------+
 
 ## Ollama request options
 
-From `backend/library/music_bot.py`:
+From `backend/library/bot_ollama.py`:
 
 - Every chat sends `keep_alive: "60s"`.
 - `num_ctx` is the model's own context from `/api/show`, capped by the `music_bot_context_cap` setting (default 32768). When the model names none, 8192 is sent.

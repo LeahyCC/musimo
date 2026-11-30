@@ -248,7 +248,7 @@ Limits on a chat request: prompt 2,000 characters, history 8 messages, tag conte
 
 ### Ollama calls
 
-`backend/library/music_bot.py`, through the shared `httpx` client:
+`backend/library/bot_ollama.py`, through the shared `httpx` client:
 
 | Call                          | Deadline | Notes                                        |
 | ----------------------------- | -------- | -------------------------------------------- |
@@ -264,7 +264,7 @@ Limits on a chat request: prompt 2,000 characters, history 8 messages, tag conte
 
 ## Preview and confirm in the browser
 
-`features/music-bot/bot-chat.tsx` and `proposals.ts`. Every playback action goes through `PlayerProvider`.
+`features/music-bot/bot-chat.tsx`, `use-bot-commit.ts` (the confirm and apply flow) and `proposals.ts`. Every playback action goes through `PlayerProvider`.
 
 ```text
 answer -> proposal, revision 1 -> card shows that stored revision
@@ -290,7 +290,7 @@ Play / Play next / Add to queue / Replace upcoming / Save as playlist
 
 ## Storage
 
-Tables in `backend/core/store.py`. All hold suggestion state, not history.
+Tables are created in `backend/core/schema.py` and read or written by `backend/core/proposal_records.py`. All hold suggestion state, not history.
 
 | Table                    | Schema | Holds                                                                                                                 |
 | ------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------- |
