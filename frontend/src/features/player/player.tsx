@@ -152,7 +152,6 @@ type ExtendResult = 'added' | 'skipped' | 'idle' | 'failed'
 
 /** Deezer previews are 30 second clips, so that is the length of a preview before its metadata loads. */
 export const PREVIEW_SECONDS = 30
-const SECONDS_PER_MINUTE = 60
 /** Where the volume starts, and what a stored volume that is not a number falls back to. */
 const DEFAULT_VOLUME = 0.7
 /** How long a diagnostics answer counts as fresh before it is fetched again. */
@@ -216,9 +215,6 @@ const streamUrl = (track: LibraryTrack) =>
     ? `/api/player/account/${encodeURIComponent(track.id)}/file`
     : `/api/player/stream/${encodeURIComponent(track.id)}`
 
-const secondsLeft = (element: HTMLAudioElement) =>
-  Number.isFinite(element.duration) ? element.duration - element.currentTime : Infinity
-
 // Not in every browser's Navigator type. A true `saveData` is the listener asking not to spend
 // data on things they have not asked for.
 const dataSaverOn = () =>
@@ -240,7 +236,6 @@ type Crossfade = {
   out: number
   in: number
 }
-type SleepTimer = { choice: SleepChoice; endsAt: number }
 
 // How often the fades are recomputed. Fine enough that a five second fade has no steps to hear.
 const ENVELOPE_TICK_MS = 100
@@ -263,9 +258,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const handoverClock = useRef<HandoverClock | null>(null)
   // Set while the old track is still fading out under the new one. See `Crossfade`.
   const fadingOut = useRef<Crossfade | null>(null)
-  // The sleep timer, and the level its last five seconds have brought everything down to.
-  const sleepRef = useRef<SleepTimer | null>(null)
-  const sleepGain = useRef(1)
   // Recomputes the fades while either is running, and stops itself when neither is.
   const envelopeTimer = useRef<number | undefined>(undefined)
   const tickRef = useRef<() => void>(() => undefined)
@@ -302,15 +294,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // A library shuffle bigger than the saved queue. Null for an album, a playlist, or a short list.
   const deck = useRef<Deck | null>(null)
   const extendJob = useRef<Promise<ExtendResult> | null>(null)
-  // Bumped on every queue save so an older response cannot count as the latest one.
-  const queueSave = useRef(0)
-  const queueWriter = useRef<QueueWriter | null>(null)
   // Fetches the songs after the playing one ahead of their turn. See `prefetchAhead`.
   const [prefetcher] = useState(() => new TrackPrefetcher())
-  // The queue saves itself every 10 seconds while music plays, so a server that is down would
-  // raise the same toast each time. It is said once per kind, until a save goes through again.
-  // This only gates the toast; `queueTrouble` is what the page shows.
-  const queueFailureShown = useRef<QueueTrouble>(null)
   // The collection that filled the queue. Edits leave it alone; `queueSource` says what it counts as.
   const sourceRef = useRef('')
   const editedRef = useRef(false)
@@ -480,13 +465,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return value === 'all' || value === 'one' ? value : 'off'
   })
   const [notice, setNoticeText] = useState('Choose a track to start listening.')
-  // Kept apart from `notice`: the next song or a reconnect replaces that line, and the strip must
-  // not go with it while saves are still failing.
-  const [queueTrouble, setQueueTrouble] = useState<QueueTrouble>(null)
-  // A Retry in flight. The ref is what stops a second press in the same tick, before the state
-  // has redrawn the button as disabled.
-  const [queueSaving, setQueueSaving] = useState(false)
-  const retrying = useRef(false)
   const toast = useToast()
   // The toasts still up, by text, so a message that comes again replaces itself rather than stacking.
   const toasts = useRef(new Map<string, () => void>())
@@ -506,10 +484,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   )
   const replaySettings = useReplayGainSettings()
   const crossfadeSeconds = useCrossfadeSeconds()
-  // What the timer was set to, and for a minutes timer the whole seconds it has left. The running
-  // timer itself is `sleepRef`; these two exist to redraw the control.
-  const [sleepChoice, setSleepChoice] = useState<SleepChoice | null>(null)
-  const [sleepLeft, setSleepLeft] = useState(0)
   // What the volume needs, kept where the functions below (some run from timers and one-off
   // effects) read the latest of it rather than the render they were made in.
   const levelling = useRef({ volume, muted, shuffle, replay: replaySettings })
@@ -621,145 +595,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (error instanceof DOMException && error.name !== 'NotAllowedError') return
       setNotice('Press play when you are ready.', 'info')
     })
-  }
-
-  // Retry saves the queue as it is now, not as it was when the failure happened.
-  // With nothing loaded there is no queue for Retry to send, so the toast goes without it.
-  // Every failed save comes here, the timed ones, the edits' and the writer's own, and the toast
-  // is raised once until a save goes through: a server that is down fails them all, and a toast
-  // that came back after each one would never leave. Up next's strip keeps saying it meanwhile.
-  // Only a toast with Retry closes the gate: one without it (nothing loaded) offers nothing to
-  // act on, so it must not hide the one that does once a song is loaded.
-  function queueSaveFailed() {
-    setQueueTrouble('failed')
-    if (queueFailureShown.current === 'failed') return
-    const canRetry = libraryCurrent.current !== null
-    if (canRetry) queueFailureShown.current = 'failed'
-    setNotice(
-      QUEUE_SAVE_FAILED,
-      'warn',
-      canRetry ? { label: 'Retry', run: retryQueueSave } : undefined,
-    )
-  }
-
-  // `announce` is for an edit the listener just made: it is the one save whose failure they need
-  // to hear about, since the queue on screen would then differ from the one that restores.
-  function writer(): QueueWriter {
-    queueWriter.current ??= new QueueWriter((replaced) => {
-      if (!replaced) {
-        queueSaveFailed()
-        return
-      }
-      setQueueTrouble('replaced')
-      if (queueFailureShown.current === 'replaced') return
-      queueFailureShown.current = 'replaced'
-      setNotice(QUEUE_REPLACED, 'warn')
-    })
-
-    return queueWriter.current
-  }
-
-  function persistQueue(body: string, begun?: QueueSave): Promise<Response | null> {
-    return writer()
-      .save(body, begun)
-      .then((response) => {
-        if (response?.ok) clearQueueTrouble()
-        return response
-      })
-  }
-
-  // Any save that lands, a timed one or Retry, means the queue is stored. The strip, the toast and
-  // the line must stop saying otherwise, or the page reads "not saved" over a saved queue.
-  function clearQueueTrouble() {
-    queueFailureShown.current = null
-    setQueueTrouble(null)
-    const libraryLabel =
-      libraryCurrent.current?.origin === 'deezer' ? 'Deezer account' : LIBRARY_NOTICE
-    setNoticeText((now) =>
-      now === QUEUE_SAVE_FAILED || now === QUEUE_REPLACED ? libraryLabel : now,
-    )
-    for (const text of [QUEUE_SAVE_FAILED, QUEUE_REPLACED]) {
-      toasts.current.get(text)?.()
-      toasts.current.delete(text)
-    }
-  }
-
-  function saveQueue(announce = false): Promise<boolean> {
-    if (mode.current !== 'library' || !libraryCurrent.current) return Promise.resolve(false)
-    const generation = ++queueSave.current
-    // Fixed before the account-tracks wait. A switch can reset the writer while that
-    // request is still out, and this snapshot must not be written onto the next name.
-    const begun = writer().begin()
-    const ids = queueRef.current.map((item) => item.id)
-    const remembered = queueRef.current.flatMap((item) =>
-      item.origin === 'deezer' && item.deezerId
-        ? [
-            {
-              id: item.deezerId,
-              title: item.title,
-              artist: item.artist,
-              album: item.album,
-              duration: item.duration,
-              art: item.coverArt ?? '',
-            },
-          ]
-        : [],
-    )
-    const deckAtSave = deck.current
-    // Until a load's seek lands the element sits at 0, and a reload that failed stays there.
-    const at = pendingSeek.current || (library()?.currentTime ?? 0)
-    const body = JSON.stringify({
-      ids,
-      current: libraryCurrent.current.id,
-      position: Math.round(at * SECOND_MS),
-    })
-    const write = () => persistQueue(body, begun)
-    // The writer reports its own failures, timed or not. This request is not the writer's, so its
-    // failure is raised here, on a timed save too: without it the queue would stay unsaved silently.
-    let rememberFailed = false
-    const ready = remembered.length
-      ? fetch(
-          '/api/player/account/tracks',
-          withListener({
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tracks: remembered }),
-          }),
-        )
-          .then((response) => {
-            // A queue of dz- ids is dropped on restore when these rows were never saved.
-            if (!response.ok) throw new Error('The queue could not be saved.')
-          })
-          .catch((error: unknown) => {
-            rememberFailed = true
-            throw error
-          })
-      : Promise.resolve()
-    return ready
-      .then(write)
-      .then((response) => {
-        if (!response) return false
-        if (generation !== queueSave.current) return false
-        if (!response.ok) {
-          if (announce && response.status !== HTTP_CONFLICT) queueSaveFailed()
-          return false
-        }
-        // The deck fingerprint has to match the queue that was actually stored.
-        if (deckAtSave && deck.current === deckAtSave) writeDeck(deckAtSave, ids)
-        return true
-      })
-      .catch(() => {
-        if (generation === queueSave.current && (announce || rememberFailed)) queueSaveFailed()
-        return false
-      })
-  }
-
-  // What was queued by hand is not in the saved queue, which holds ids only. Keep it beside the
-  // fingerprint of the queue it belongs to, and let the restore check that the two still match.
-  function saveChosen() {
-    const saved = encodeChosen(queueRef.current, chosen.current)
-    if (saved) remember(placeKey(CHOSEN_KEY), saved)
-    else forget(placeKey(CHOSEN_KEY))
   }
 
   // Tells the rest of the app which collection the queue counts as coming from right now. It
@@ -1022,72 +857,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     if (repeat === 'one') loadLibrary(indexRef.current)
     else next()
-  }
-
-  // Whether a track or queue sleep timer ends when the playing track does.
-  function sleepEndsAfterTrack() {
-    const kind = sleepRef.current?.choice.kind
-    if (kind === 'track') return true
-    return kind === 'queue' && indexRef.current >= queueRef.current.length - 1
-  }
-
-  // The playing track ran out under a sleep timer. It has been reported like any finished track;
-  // playback pauses, and the track that would have followed is loaded ready, so pressing play
-  // carries on from there rather than replaying what the listener fell asleep to.
-  function sleepAtTrackEnd(finished: HTMLAudioElement) {
-    finished.pause()
-    cancelHandover()
-    if (repeat === 'one') loadLibrary(indexRef.current, false)
-    else next(false)
-    clearSleep()
-    setNotice(SLEEP_ENDED_NOTICE, 'info')
-    saveQueue()
-  }
-
-  // A minutes timer ran out, possibly in the middle of a track or a crossfade.
-  function sleepPause() {
-    cancelHandover()
-    fadingOut.current?.element.pause()
-    fadingOut.current = null
-    for (const element of elements()) element?.pause()
-    clearSleep()
-    setNotice(SLEEP_ENDED_NOTICE, 'info')
-  }
-
-  // Forgets the timer and puts the level back. Whatever ends a timer calls this after it has paused,
-  // so the level only comes back once nothing is playing.
-  function clearSleep() {
-    sleepRef.current = null
-    sleepGain.current = 1
-    setSleepChoice(null)
-    applyVolume()
-  }
-
-  function startSleep(choice: SleepChoice | null) {
-    if (!choice) {
-      clearSleep()
-      setNotice(SLEEP_CANCELLED_NOTICE, 'info')
-      return
-    }
-    sleepGain.current = 1
-    // The clock is the wall clock, so pausing does not stop a minutes timer.
-    const endsAt = choice.kind === 'minutes' ? Date.now() + choice.minutes * MINUTE_MS : 0
-    sleepRef.current = { choice, endsAt }
-    setSleepChoice(choice)
-    setSleepLeft(choice.kind === 'minutes' ? choice.minutes * SECONDS_PER_MINUTE : 0)
-    setNotice(`Sleep timer set for ${sleepChoiceLabel(choice)}.`, 'info')
-    ensureTicking()
-  }
-
-  // Seconds until the timer's fade should reach silence. Infinity while the timer is not in its last
-  // stretch, which the fade reads as full level.
-  function sleepSecondsLeft(timer: SleepTimer): number {
-    if (timer.choice.kind === 'minutes') return (timer.endsAt - Date.now()) / SECOND_MS
-    const playing = mode.current === 'library' ? library() : null
-    if (!playing) return Infinity
-    if (timer.choice.kind === 'queue' && indexRef.current < queueRef.current.length - 1)
-      return Infinity
-    return secondsLeft(playing)
   }
 
   function ensureTicking() {
@@ -2000,26 +1769,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // The interval reads the latest render's copy, not the one it was started from.
   tickRef.current = tickEnvelope
 
-  // What the control shows. A track's time left is the seek bar's own clock; an album or queue adds
-  // the songs still to come; a minutes timer counts down on its own.
-  const trackLeft = Math.max(0, length - position)
-
-  function sleepRemaining(choice: SleepChoice) {
-    if (choice.kind === 'minutes') return sleepLeft
-    if (choice.kind === 'track') return trackLeft
-    const afterCurrent = queue
-      .slice(currentIndex + 1)
-      .reduce((total, item) => total + item.duration, 0)
-    return trackLeft + afterCurrent
-  }
-
-  const sleep: SleepStatus | null = sleepChoice
-    ? {
-        choice: sleepChoice,
-        remaining: sleepRemaining(sleepChoice),
-      }
-    : null
-
   const audioElement = useCallback(() => current(), [])
 
   function seek(seconds: number) {
@@ -2510,20 +2259,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       },
     }
-  }
-
-  // Retry is asked for, so a failure is said again even though the last one already was.
-  // A retry that lands is cleared by `persistQueue`, like any other save.
-  // One at a time: a save can wait up to its deadline, and each press would start another.
-  function retryQueueSave() {
-    if (retrying.current) return
-    retrying.current = true
-    setQueueSaving(true)
-    if (queueFailureShown.current === 'failed') queueFailureShown.current = null
-    void saveQueue(true).finally(() => {
-      retrying.current = false
-      setQueueSaving(false)
-    })
   }
 
   return (
