@@ -305,15 +305,21 @@ test('the next two songs are fetched ahead from the fifth second, long before th
   )
   await restoreQueue(page, [alpha, bravo, charlie, delta])
   const prefetched = prefetchedStreams(page)
-  // One second before the point, and well before the last 15 seconds when the standby loads.
-  await playToTheEnd(page, PREFETCH_AFTER_SECONDS - 1)
+  // Three seconds before the point, and well before the last 15 seconds when the standby loads.
+  // WebKit on Linux plays on for about a second before a seek lands, so one second of room would
+  // put the start past the second this test watches.
+  await playToTheEnd(page, PREFETCH_AFTER_SECONDS - 3)
+  // Checked every 50 ms, so the check lands inside that one second. The default intervals grow to
+  // a second apart by then and can land after the point.
   await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          (window as unknown as { ticksBeforePrefetch: { ticks: number } }).ticksBeforePrefetch
-            .ticks,
-      ),
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { ticksBeforePrefetch: { ticks: number } }).ticksBeforePrefetch
+              .ticks,
+        ),
+      { intervals: [50] },
     )
     .toBeGreaterThanOrEqual(2)
   expect(prefetched).toEqual([])
@@ -649,9 +655,10 @@ test.describe('a Deezer song that loads while a prepare is running', () => {
     // Past the cap for another song's prepare, and still waiting: this one is the song's own.
     await page.clock.runFor(ACCOUNT_PREFETCH_WAIT_MS + 1)
     expect(account.posted).toEqual(['dz-9'])
-    await page.clock.runFor(ACCOUNT_PREPARE_TIMEOUT_MS - ACCOUNT_PREFETCH_WAIT_MS - 2)
-    expect(account.posted).toEqual(['dz-9'])
-    await page.clock.runFor(1)
+    // Asked for by the prepare's deadline. The end is not pinned to the millisecond: that deadline
+    // started with the prepare, a moment before Next. WebKit ends the wait there, while Chromium
+    // under this test's route ends it on the wait's own timer, started at Next.
+    await page.clock.runFor(ACCOUNT_PREPARE_TIMEOUT_MS - ACCOUNT_PREFETCH_WAIT_MS - 1)
     await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-9'])
   })
 })
@@ -911,7 +918,8 @@ async function fireNetworkError(page: Page) {
 /**
  * Plays the restored queue from `seconds` in, and waits until the stream is really playing there.
  * `playToTheEnd` returns once play is pressed, which can be before the first metadata is in, and
- * a drop then would race the song's own first load.
+ * a drop then would race the song's own first load. It asks for data at the current position, not
+ * future data: WebKit on Linux reports HAVE_CURRENT_DATA for much of the time a song plays.
  */
 async function playFrom(page: Page, seconds: number, path = '/') {
   await playToTheEnd(page, seconds, path)
@@ -921,7 +929,7 @@ async function playFrom(page: Page, seconds: number, path = '/') {
         .locator('audio.library-audio[data-role="active"]')
         .evaluate(
           (element: HTMLAudioElement, at) =>
-            element.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA &&
+            element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
             !element.seeking &&
             element.currentTime >= at,
           seconds,
@@ -942,22 +950,23 @@ async function reloadSince(page: Page, from: number) {
 
 /**
  * Waits for the player to load song A again after a drop logged from entry `from`: emptied and
- * started afresh, then moved back to where it stopped once the metadata was in, in that order.
- * With `playing` it also waits for it to play.
+ * started afresh, in that order, then moved back to where it stopped once the metadata was in.
+ * With `playing` it also waits for it to play. Seeked and playing may come in either order:
+ * WebKit on Linux starts playing at the new position and reports the seek a moment later.
  */
 async function waitForReload(page: Page, from: number, playing: boolean) {
-  const wanted = [
-    'emptied',
-    'loadstart',
-    'loadedmetadata',
-    'seeked',
-    ...(playing ? ['playing'] : []),
-  ]
+  const wanted = ['emptied', 'loadstart', 'loadedmetadata']
+  const after = ['seeked', ...(playing ? ['playing'] : [])]
   await expect
     .poll(async () => {
       let next = 0
-      for (const entry of await reloadSince(page, from)) if (entry.type === wanted[next]) next += 1
-      return next >= wanted.length
+      const rest = new Set<string>()
+      for (const entry of await reloadSince(page, from)) {
+        if (next < wanted.length) {
+          if (entry.type === wanted[next]) next += 1
+        } else if (after.includes(entry.type)) rest.add(entry.type)
+      }
+      return next === wanted.length && rest.size === after.length
     })
     .toBe(true)
 }
@@ -1046,6 +1055,10 @@ test('a reload the server refuses is tried again rather than skipping the song',
   page,
 }) => {
   skipWithoutAudio()
+  test.skip(
+    test.info().project.use.defaultBrowserType === 'webkit' && process.platform === 'darwin',
+    'WebKit on macOS loads media outside page.route, so the refused reload cannot be made.',
+  )
   await logMedia(page)
   await restoreQueue(page, [alpha, bravo])
   await playFrom(page, 10)
@@ -1295,9 +1308,10 @@ test('the count of reloads starts again once the song has played five seconds pa
 
   const first = await expectReloadAfter(page, NETWORK_RETRY_DELAY_MS)
   await waitForReload(page, first.from, true)
-  // A second short of the distance: the connection has not yet shown it holds, so the count goes on
-  // and this second drop waits twice as long.
-  await seekActive(page, first.at + NETWORK_RECOVERED_SECONDS - 1)
+  // Short of the distance: the connection has not yet shown it holds, so the count goes on and this
+  // second drop waits twice as long. Three seconds short, because WebKit on Linux plays on for about
+  // a second before a seek lands.
+  await seekActive(page, first.at + NETWORK_RECOVERED_SECONDS - 3)
   const second = await expectReloadAfter(page, NETWORK_RETRY_DELAY_MS * 2)
   await waitForReload(page, second.from, true)
 
