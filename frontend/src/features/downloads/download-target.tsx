@@ -155,10 +155,13 @@ export function DownloadTarget({
       {problem && (
         <>
           {' '}
-          <AlertTriangle size={14} aria-hidden="true" className="inline-block align-[-2px]" />{' '}
-          <Link to="/settings" hash="library">
-            not available
-          </Link>
+          {/* The icon moves to the next line with its link, never without it. */}
+          <span className="whitespace-nowrap">
+            <AlertTriangle size={14} aria-hidden="true" className="inline-block align-[-2px]" />{' '}
+            <Link to="/settings" hash="library">
+              not available
+            </Link>
+          </span>
         </>
       )}
     </small>
