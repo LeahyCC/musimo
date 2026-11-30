@@ -84,11 +84,22 @@ test('an unavailable destination is flagged on one line', async ({ page }) => {
   const target = page.locator('.album-actions .download-target')
   const warning = target.getByRole('link', { name: 'not available' })
   await expect(warning).toBeVisible()
-  // The warning icon sits on the same line as its link rather than on a line of its own.
-  const icon = await target.locator('svg').boundingBox()
-  const link = await warning.boundingBox()
-  if (!icon || !link) throw new Error('Missing warning measurements')
-  expect(Math.abs(icon.y + icon.height / 2 - (link.y + link.height / 2))).toBeLessThan(6)
+  // The warning icon stays on its link's line, at the page's own width and as the line narrows
+  // enough to wrap. Both boxes are read in one call: the live-updates banner above the page leaves
+  // once the stream opens, so between two calls the page can move and skew the comparison.
+  const splitAt = await warning.evaluate((link) => {
+    const line = link.closest<HTMLElement>('.download-target')
+    const icon = line?.querySelector('svg')
+    if (!line || !icon) throw new Error('Missing warning icon')
+    const centre = (box: DOMRect) => box.y + box.height / 2
+    // '' is the page's own width. The rest runs from 300px down to 100px, one pixel at a time.
+    const widths = ['', ...Array.from({ length: 201 }, (_, step) => `${300 - step}px`)]
+    return widths.filter((width) => {
+      line.style.width = width
+      return Math.abs(centre(icon.getBoundingClientRect()) - centre(link.getClientRects()[0]!)) >= 6
+    })
+  })
+  expect(splitAt).toEqual([])
 })
 
 for (const ownedCount of [0, 1, 2]) {
