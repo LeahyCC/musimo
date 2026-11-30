@@ -39,7 +39,7 @@ Order: prove missing-album suggestions on a fixture library, then the page and i
 - V2 2A model runs against the sealed suite, then 3A (persona) and 4A (audio evidence) ([V2 gates](v2-gates.md)).
 - A perceived-intensity measure, so energy words can turn on. 0.5.1 keeps energy off because loudness is not intensity.
 - An embedding recipe for "more like this" and phrase search.
-- Genre exclusion: the bot cannot do "no hip hop". `music_bot.py` has `exclude_artists` but no `exclude_genres`.
+- Genre exclusion: the bot cannot do "no hip hop". `bot_plan.py` has `exclude_artists` but no `exclude_genres`.
 
 ## Library
 

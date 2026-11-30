@@ -18,7 +18,7 @@ features/visualizer/visualizer-presets.ts    the base pack's preset names, and s
 features/player/audio-graph.ts               the one AudioContext, and the bus the library elements feed
 features/visualizer/milkdrop-stage.tsx       butterchurn and the presets themselves, loaded lazily
 features/now-playing/now-playing-popout.tsx  mounts the stage, keeps the chosen preset
-features/player/player.tsx                   routeToAnalyser: each library element into the bus
+features/player/media-handlers.ts            routeToAnalyser: each library element into the bus
 ```
 
 Paths are under `frontend/src/`. `features/visualizer/butterchurn.d.ts` types the parts Musimo calls, since neither package ships types. Both packages are 3.0 betas, pinned exactly.

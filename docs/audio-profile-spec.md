@@ -159,7 +159,7 @@ The caps come from `.env`: `MUSIMO_WORKER_CPUS`, `MUSIMO_WORKER_MEMORY`, `MUSIMO
 
 ## How the bot ranks
 
-`SearchPlan` (`backend/library/music_bot.py`) carries the audio fields below, all empty by default. While a recipe setting is empty, the prompt keeps the refusal: mood, energy, tempo, instruments and vocals are `unsupported`, and genres never stand in for them. The service enforces it too: a plan that fills one anyway becomes `unsupported` with its fields cleared.
+`SearchPlan` (`backend/library/bot_plan.py`) carries the audio fields below, all empty by default. While a recipe setting is empty, the prompt keeps the refusal: mood, energy, tempo, instruments and vocals are `unsupported`, and genres never stand in for them. The service enforces it too: a plan that fills one anyway becomes `unsupported` with its fields cleared.
 
 With a scalar recipe active (`backend/library/audio_profile.py` holds the bands):
 
@@ -275,10 +275,11 @@ The licences of the analysis pieces are in [third-party notices](../THIRD_PARTY_
 | Path                                                                     | Job                                                                |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | `backend/core/audio_recipes.py`                                          | Recipe registry and the settings check                             |
-| `backend/core/store.py`                                                  | The tables; drops a removed song's rows                            |
+| `backend/core/schema.py`                                                 | The tables                                                         |
+| `backend/core/store.py`                                                  | Drops a removed song's rows                                        |
 | `backend/library/audio_profile.py`                                       | Rows, lease and queue, energy bands, cosine                        |
 | `backend/api/audio_worker_api.py`                                        | The internal lease routes                                          |
-| `backend/library/music_bot.py`                                           | `SearchPlan`, `system_prompt`, `AudioGates`, `MusicBot.resolve`    |
+| `backend/library/bot_plan.py`, `bot_prompts.py`, `bot_select.py`         | `SearchPlan`, `AudioGates`, `system_prompt`, `MusicBot.resolve`    |
 | `backend/library/selection.py`                                           | The seeded draw and the refinement order                           |
 | `backend/library/audio_analysis.py`, `backend/api/audio_analysis_api.py` | The Song analysis page's service and routes                        |
 | `frontend/src/features/analysis/`                                        | The page                                                           |

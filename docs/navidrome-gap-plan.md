@@ -43,7 +43,7 @@ Left:
 
 ## Phase 2. Show files the browser cannot play
 
-- [x] `codec` and `flac_id3` columns on `library_files`. Track rows show `playbackWarning` from `backend/library/player.py` for ALAC, WMA, AIFF and FLAC with ID3 tags.
+- [x] `codec` and `flac_id3` columns on `library_files`. Track rows show `playbackWarning` from `backend/library/songs.py` for ALAC, WMA, AIFF and FLAC with ID3 tags.
 - [ ] Play all and Shuffle skip flagged rows and say how many were left out.
 - [x] `Tagger.prepare` checks the probed codec, not only the extension, before copying a file unchanged, so an ALAC `.m4a` is not passed off as AAC.
 - [ ] "Convert for playback" on a flagged row or album: reuse the download ffmpeg path (`backend/jobs/tagging.py`), write a new file in `m4a`, `opus` or `mp3`, keep the original, confirm first, show progress, allow cancel and retry. The new file is a new song; say so in the confirm step. Never transcode inside the stream route.
