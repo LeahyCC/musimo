@@ -19,7 +19,7 @@ import {
 import type { LibraryTrack, MusicResult } from '../../api'
 import { formatMinutesSeconds } from '../../lib/format'
 import { useLayout } from '../../lib/layout'
-import { MINUTE_MS, SECOND_MS } from '../../lib/time'
+import { SECOND_MS } from '../../lib/time'
 import { usePhone } from '../../lib/use-phone'
 import { useToast } from '../../ui'
 import type { ToastAction, ToastTone } from '../../ui'
@@ -49,7 +49,7 @@ import {
 import { crossfadeSpan } from './crossfade'
 import { useCrossfadeSeconds } from './crossfade-settings'
 import { fadeInGain, fadeOutGain, rampDown } from './fades'
-import { HANDOVER_WINDOW_SECONDS, handoverDelay, lengthsAgree } from './handover'
+import { HANDOVER_WINDOW_SECONDS, handoverDelay, lengthsAgree, secondsLeft } from './handover'
 import { createHandoverClock } from './handover-clock'
 import type { HandoverClock } from './handover-clock'
 import { NETWORK_RECOVERED_SECONDS, NETWORK_RETRIES, NETWORK_RETRY_DELAY_MS } from './network-retry'
@@ -70,21 +70,15 @@ import {
   failureLimitNotice,
   LIBRARY_NOTICE,
   MAX_FAILURES,
-  QUEUE_REPLACED,
-  QUEUE_SAVE_FAILED,
-  type QueueTrouble,
   RECONNECTING_NOTICE,
   RESTORED_NOTICE,
   skippedNotice,
-  SLEEP_CANCELLED_NOTICE,
-  SLEEP_ENDED_NOTICE,
   SLEEP_QUEUE_LOST_NOTICE,
 } from './player-notices'
 import { forget, readDeck, remember, stored } from './player-storage'
 import {
   decodeChosen,
   EDITED_SOURCE,
-  encodeChosen,
   indexAfterMove,
   playNextPosition,
   previewIdentity,
@@ -92,7 +86,7 @@ import {
   queueSource,
   RESTORED_SOURCE,
 } from './queue-model'
-import { HTTP_CONFLICT, type QueueSave, QueueWriter } from './queue-writer'
+import { HTTP_CONFLICT } from './queue-writer'
 import {
   playsAlbumInOrder,
   replayGainHasPeak,
@@ -103,8 +97,7 @@ import { useReplayGainSettings } from './replay-gain-settings'
 import { dropForRoom, needsMore, QUEUE_LIMIT, SHUFFLE_FETCH, stillWaiting } from './shuffle-deck'
 import type { Deck } from './shuffle-deck'
 import { shuffled, shuffleFrom, unshuffle } from './shuffle-order'
-import { SLEEP_FADE_SECONDS, sleepChoiceLabel } from './sleep-timer'
-import type { SleepChoice, SleepStatus } from './sleep-timer'
+import { SLEEP_FADE_SECONDS } from './sleep-timer'
 import {
   ACCOUNT_PREPARE_TIMEOUT_MS,
   accountPrepareDue,
@@ -115,6 +108,8 @@ import {
   TrackPrefetcher,
   upcomingIndexes,
 } from './track-prefetch'
+import { useQueueSave } from './use-queue-save'
+import { useSleepTimer } from './use-sleep-timer'
 
 // Every name other files import from here keeps working; the code now lives in the modules below.
 export {
@@ -482,8 +477,65 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     [toast],
   )
+  // Called here, the first place `setNotice` exists. Neither hook has an effect, so where it sits
+  // cannot change the order the provider's effects run in.
+  const {
+    queueSave,
+    queueWriter,
+    queueTrouble,
+    queueSaving,
+    queueSaveFailed,
+    persistQueue,
+    clearQueueTrouble,
+    saveQueue,
+    saveChosen,
+    retryQueueSave,
+  } = useQueueSave({
+    mode,
+    libraryCurrent,
+    queueRef,
+    deck,
+    chosen,
+    pendingSeek,
+    toasts,
+    library,
+    writeDeck,
+    setNotice,
+    setNoticeText,
+  })
   const replaySettings = useReplayGainSettings()
   const crossfadeSeconds = useCrossfadeSeconds()
+  const {
+    sleepRef,
+    sleepGain,
+    setSleepLeft,
+    sleep,
+    sleepEndsAfterTrack,
+    sleepAtTrackEnd,
+    sleepPause,
+    clearSleep,
+    startSleep,
+    sleepSecondsLeft,
+  } = useSleepTimer({
+    mode,
+    indexRef,
+    queueRef,
+    fadingOut,
+    library,
+    elements,
+    queue,
+    currentIndex,
+    position,
+    length,
+    repeat,
+    setNotice,
+    applyVolume,
+    cancelHandover,
+    ensureTicking,
+    loadLibrary,
+    next,
+    saveQueue,
+  })
   // What the volume needs, kept where the functions below (some run from timers and one-off
   // effects) read the latest of it rather than the render they were made in.
   const levelling = useRef({ volume, muted, shuffle, replay: replaySettings })
