@@ -136,7 +136,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     def resolve(self, query: SearchPlan, request: BotRequest | None = None) -> dict[str, object]:
-        with patch("backend.library.music_bot.datetime") as clock:
+        with patch("backend.library.bot_select.datetime") as clock:
             clock.now.return_value = self.now
             clock.fromisoformat.side_effect = datetime.fromisoformat
             return self.bot.resolve(query, request or BotRequest(prompt="fixture"))

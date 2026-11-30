@@ -815,7 +815,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
 
     def test_a_capped_search_says_not_found_rather_than_proven(self) -> None:
         # Three songs cannot reach 1,000 seconds, but the library could.
-        with patch("backend.library.music_bot.CANDIDATE_CAP", 3):
+        with patch("backend.library.bot_select.CANDIDATE_CAP", 3):
             result = self.timed("at_least", 1000, seed=1)
         report = self.report(result)
         self.assertEqual((report["candidates"], report["candidates_capped"]), (3, True))
