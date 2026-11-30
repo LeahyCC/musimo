@@ -30,6 +30,12 @@ const EARLY_END = 5
 // player.tsx keeps this to itself, so the value is repeated here: if it changes, the cap test
 // below fails and says so.
 const ACCOUNT_PREFETCH_WAIT_MS = 30_000
+// How far short of the prepare's deadline its own song is checked as still waiting. That deadline
+// starts with the prepare. The clock then runs on while the test polls for that request, and
+// `holdClock` moves it a second more, so the deadline can fall a few seconds before Next's.
+const DEADLINE_SLACK_MS = 5_000
+// Long enough for a request the page has already sent to reach this test's route.
+const ROUTE_SETTLE_MS = 500
 
 /** A Deezer account song, as the queue holds it. */
 const deezerSong = (deezerId: number, title: string) =>
@@ -571,6 +577,16 @@ async function deezerAccount(page: Page, hold: string[]) {
   return { posted, release: (id: string) => releases.get(id)?.() }
 }
 
+/**
+ * What the account has been asked for, once any request the page already sent has reached the
+ * route. Chromium can hand a request over just after `clock.runFor` returns, so checking at once
+ * would miss one. The clock is held, so the page itself moves no further meanwhile.
+ */
+async function settledPosts(page: Page, account: { posted: string[] }) {
+  await page.waitForTimeout(ROUTE_SETTLE_MS)
+  return account.posted
+}
+
 test('no Deezer song is prepared ahead while a Deezer song is still being asked for', async ({
   page,
   isMobile,
@@ -641,7 +657,7 @@ test.describe('a Deezer song that loads while a prepare is running', () => {
     await expect(page.getByRole('contentinfo')).toContainText('Foxtrot')
 
     await page.clock.runFor(ACCOUNT_PREFETCH_WAIT_MS - 1)
-    expect(account.posted).toEqual(['dz-9'])
+    expect(await settledPosts(page, account)).toEqual(['dz-9'])
     await page.clock.runFor(1)
     await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-8'])
   })
@@ -654,11 +670,16 @@ test.describe('a Deezer song that loads while a prepare is running', () => {
 
     // Past the cap for another song's prepare, and still waiting: this one is the song's own.
     await page.clock.runFor(ACCOUNT_PREFETCH_WAIT_MS + 1)
-    expect(account.posted).toEqual(['dz-9'])
+    expect(await settledPosts(page, account)).toEqual(['dz-9'])
+    // Still waiting just short of the deadline, so a wait cut much shorter fails here.
+    await page.clock.runFor(
+      ACCOUNT_PREPARE_TIMEOUT_MS - ACCOUNT_PREFETCH_WAIT_MS - 1 - DEADLINE_SLACK_MS,
+    )
+    expect(await settledPosts(page, account)).toEqual(['dz-9'])
     // Asked for by the prepare's deadline. The end is not pinned to the millisecond: that deadline
-    // started with the prepare, a moment before Next. WebKit ends the wait there, while Chromium
-    // under this test's route ends it on the wait's own timer, started at Next.
-    await page.clock.runFor(ACCOUNT_PREPARE_TIMEOUT_MS - ACCOUNT_PREFETCH_WAIT_MS - 1)
+    // started with the prepare, before Next. WebKit ends the wait there, while Chromium under this
+    // test's route ends it on the wait's own timer, started at Next.
+    await page.clock.runFor(DEADLINE_SLACK_MS)
     await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-9'])
   })
 })
