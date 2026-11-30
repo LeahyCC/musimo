@@ -24,3 +24,7 @@ export function handoverDelay(left: number, rate: number): number | null {
 /** Whether the stream is as long as the library says, so a timed handover cannot cut it short. */
 export const lengthsAgree = (stream: number, library: number) =>
   !(library > 0 && Math.abs(stream - library) > LENGTH_TOLERANCE_SECONDS)
+
+/** Seconds until the element reaches its end, or Infinity while its length is not known. */
+export const secondsLeft = (element: HTMLAudioElement) =>
+  Number.isFinite(element.duration) ? element.duration - element.currentTime : Infinity
