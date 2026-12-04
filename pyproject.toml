@@ -26,6 +26,11 @@ dev = [
     "ruff==0.17.6",
 ]
 
+[tool.uv]
+# Floors for CVE-2026-144304: certifi 2026.6.17 is bad, and pip 26.2.1 vendors it. pip only
+# arrives through pip-audit (dev), certifi through httpx.
+constraint-dependencies = ["certifi>=2026.10.19", "pip>=26.2.2"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
