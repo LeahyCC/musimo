@@ -32,6 +32,7 @@ from scripts.interpreter_eval import (
     _as_dict,
     _outcome,
     check_controls,
+    fixed_id,
     invalid_reply,
     load_split,
     markdown,
@@ -472,9 +473,19 @@ class ContextTests(unittest.TestCase):
             check_controls(body, thinking=True)
 
     def run_fake_model(
-        self, split: str, sent: list[object] | None = None, data: dict[str, object] | None = None
+        self,
+        split: str,
+        sent: list[object] | None = None,
+        data: dict[str, object] | None = None,
+        *,
+        cases: tuple[str, ...] = ("d001",),
+        runs: int = 1,
+        bodies: list[object] | None = None,
     ) -> dict[str, object]:
-        """Run evaluate() on one case against a fake model that always answers `{}`."""
+        """Run evaluate() against a fake model that always answers `{}`.
+
+        `sent` collects each chat's `num_ctx` and `bodies` each whole chat request.
+        """
         sent = [] if sent is None else sent
 
         def ollama(request: httpx.Request) -> httpx.Response:
@@ -485,12 +496,18 @@ class ContextTests(unittest.TestCase):
             if request.url.path == "/api/chat":
                 body = json.loads(request.content)
                 sent.append(body.get("options", {}).get("num_ctx"))
+                if bodies is not None:
+                    bodies.append(body)
                 reply = {"role": "assistant", "content": "{}"}
                 return httpx.Response(200, json={"message": reply, "done": True})
             return httpx.Response(404)
 
         args = argparse.Namespace(
-            split=split, case=["d001"], ollama_url="http://ollama.test", model="fake:1b", runs=1
+            split=split,
+            case=list(cases),
+            ollama_url="http://ollama.test",
+            model="fake:1b",
+            runs=runs,
         )
         split_data = (
             mock.patch.object(interpreter_eval, "load_split", return_value=data)
@@ -533,6 +550,30 @@ class ContextTests(unittest.TestCase):
         # A dev run keeps the raw reply and why it failed validation.
         self.assertEqual(first["raw_reply"], "{}")
         self.assertIn("action", str(first["validation_error"]))
+
+    def test_two_runs_send_the_model_the_same_requests(self) -> None:
+        # The app's song and proposal ids are random, and the model reads them in its context.
+        # With them left in, one commit and one model answered a case two ways. d035 has a
+        # playing song (s05), d039 a queue and d044 an open proposal.
+        cases = ("d035", "d039", "d044")
+        first: list[object] = []
+        second: list[object] = []
+        self.run_fake_model("dev", cases=cases, bodies=first)
+        self.run_fake_model("dev", cases=cases, bodies=second)
+        self.assertTrue(first)
+        self.assertEqual(first, second)
+        sent_text = json.dumps(first)
+        self.assertIn(fixed_id("tr-", "song:s05"), sent_text)
+        self.assertIn(fixed_id("pr-", "proposal:d044"), sent_text)
+        self.assertRegex(fixed_id("tr-", "song:s05"), r"^tr-[0-9a-f]{16}$")
+
+    def test_a_second_run_of_a_case_sends_the_same_requests(self) -> None:
+        # d044 stores a new proposal before each run, and that proposal's id is in the context.
+        sent: list[object] = []
+        self.run_fake_model("dev", cases=("d044",), runs=2, bodies=sent)
+        half = len(sent) // 2
+        self.assertTrue(half)
+        self.assertEqual(sent[:half], sent[half:])
 
     def test_a_held_out_run_never_saves_the_raw_reply(self) -> None:
         # The dev data stands in for the sealed split, which this test must never open.
