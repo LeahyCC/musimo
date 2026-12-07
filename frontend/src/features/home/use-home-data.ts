@@ -84,16 +84,21 @@ export type LibraryState = 'loading' | 'empty' | 'filled'
  * Whether Home shows the dashboard or the first-run page. When the player answers, an empty album
  * list is an empty library. When it does not, the scan's own file count is the only other signal
  * the app has.
+ *
+ * "Loading" is only the wait for each first answer (`isFetched`), never `isPending`. A request
+ * that failed has no data, so it is pending again on every refetch, and the dashboard's own hooks
+ * refetch it when they mount. Treating that as loading took the dashboard down, which let the
+ * request fail again and put the dashboard back, thousands of times a second.
  */
 export function useLibraryState(): LibraryState {
   const capabilities = useCapabilities()
   const diagnostics = useDiagnostics()
   const fresh = useFreshAlbums()
-  if (capabilities.isPending) return 'loading'
+  if (!capabilities.isFetched) return 'loading'
   if (capabilities.data?.available) {
-    if (fresh.isPending) return 'loading'
+    if (!fresh.isFetched) return 'loading'
     return fresh.data && fresh.data.total === 0 ? 'empty' : 'filled'
   }
-  if (diagnostics.isPending) return 'loading'
+  if (!diagnostics.isFetched) return 'loading'
   return diagnostics.data?.library.total_files === 0 ? 'empty' : 'filled'
 }

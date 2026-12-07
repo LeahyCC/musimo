@@ -102,3 +102,29 @@ test('the listening room shows the name in the top bar', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Listening as Listener' })).toBeVisible()
   await expect(rail).not.toContainText('Listener')
 })
+
+// Home and the shell ask for albums three times as the page starts. A loop asks thousands of times.
+const MOST_ALBUM_REQUESTS = 5
+const SETTLE_MS = 1000
+const QUIET_MS = 2000
+
+test('before a name is chosen, Home asks for the library and then stops', async ({ page }) => {
+  // The listener fixture saves a name before each load. This runs after it and takes the name
+  // away, so the page starts the way a new browser does on an install that already has names.
+  await page.addInitScript(() => {
+    localStorage.removeItem('musimo.listener')
+    localStorage.removeItem('musimo.listener-name')
+  })
+  let asked = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/library/albums') asked += 1
+  })
+  await page.goto('/')
+  await expect(names(page)).toBeVisible()
+  await expect.poll(() => asked).toBeGreaterThan(0)
+  await page.waitForTimeout(SETTLE_MS)
+  const settled = asked
+  expect(settled).toBeLessThanOrEqual(MOST_ALBUM_REQUESTS)
+  await page.waitForTimeout(QUIET_MS)
+  expect(asked).toBe(settled)
+})
