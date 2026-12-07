@@ -15,7 +15,7 @@ dependencies = [
   "mutagen==1.48.1",
   "watchdog==7.1.0",
   "tzdata==2026.6",
-  "numpy==2.5.4",
+  "numpy==2.5.5",
 ]
 
 [dependency-groups]
