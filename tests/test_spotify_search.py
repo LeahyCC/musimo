@@ -227,7 +227,7 @@ class SpotifySearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(missed.status_code, 404)
         self.assertEqual(missed.json()["detail"], "No Deezer match for “Track 0” by Someone Else.")
         self.assertTrue(calls)
-        self.assertTrue(all(call.startswith("api.deezer.com/") for call in calls))
+        self.assertEqual({call.split("/", 1)[0] for call in calls}, {"api.deezer.com"})
 
     async def test_a_different_isrc_is_not_the_recording(self) -> None:
         def transport(request: httpx.Request) -> httpx.Response:
