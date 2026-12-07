@@ -23,10 +23,10 @@ dependencies = [
     { name = "soxr" },
     { name = "torch", version = "2.7.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-18-musimo-beat-worker-cpu'" },
     { name = "torch", version = "2.7.1+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-18-musimo-beat-worker-gpu'" },
-    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
     { name = "torchaudio", version = "2.7.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-18-musimo-beat-worker-cpu'" },
     { name = "torchaudio", version = "2.7.1+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-18-musimo-beat-worker-gpu'" },
-    { name = "torchaudio", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "torchaudio", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d1/c4/7ce01e047c1e8d99490e95172d710e08901c24fb24e19a5dd4f885177c99/beat_this-1.1.0.tar.gz", hash = "sha256:3017c741f972972a650edcaccfe5760687fe4f5587feaa98896d90f866c2435c", size = 40635, upload-time = "2026-04-14T10:16:39.5Z" }
 wheels = [
@@ -38,7 +38,7 @@ name = "cuda-bindings"
 version = "13.4.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "cuda-pathfinder", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c2/f8/332443cf969734551891cdbd93657eaeaf747ac2b7dd73feb3422701b02b/cuda_bindings-13.4.4-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:433efa31e33c2868621b5f6036bd3bf5de9c45c5546cb1361a5f6ff3415b8bb5", size = 7172184, upload-time = "2026-10-14T12:35:22.817Z" },
@@ -62,43 +62,43 @@ wheels = [
 
 [package.optional-dependencies]
 cublas = [
-    { name = "nvidia-cublas", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-cuda-nvrtc", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cublas", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 cudart = [
-    { name = "nvidia-cuda-runtime", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cuda-runtime", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 cufft = [
-    { name = "nvidia-cufft", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cufft", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 cufile = [
-    { name = "nvidia-cufile", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cufile", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cuda-cupti", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 curand = [
-    { name = "nvidia-curand", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-curand", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 cusolver = [
-    { name = "nvidia-cublas", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-cusolver", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-cusparse", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cublas", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cusolver", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cusparse", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 cusparse = [
-    { name = "nvidia-cusparse", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cusparse", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 nvjitlink = [
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 nvrtc = [
-    { name = "nvidia-cuda-nvrtc", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvtx", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 
 [[package]]
@@ -112,11 +112,11 @@ wheels = [
 
 [[package]]
 name = "filelock"
-version = "4.2.4"
+version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d8/28/3893324bcadf8f89b1616637468d766af3f625008c0735bf704fdfa86617/filelock-4.2.4.tar.gz", hash = "sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d", size = 652444, upload-time = "2026-10-19T01:57:51.001Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/bf/a895b0b8e83d0a64d134f658e393e83998abfc22bbb8b58181ce55268706/filelock-4.3.0.tar.gz", hash = "sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1", size = 742199, upload-time = "2026-11-22T02:15:03.187Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/1b/5e74289a1878e666bb4b65fe5805a04cafcac2aa5f519ef1ead67ef91c56/filelock-4.2.4-py3-none-any.whl", hash = "sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e", size = 162475, upload-time = "2026-10-19T01:57:49.419Z" },
+    { url = "https://files.pythonhosted.org/packages/68/66/870b527908a06c7ec0e91239bd2c4d0bb22921efd4f915428b4e47d461a6/filelock-4.3.0-py3-none-any.whl", hash = "sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979", size = 244553, upload-time = "2026-11-22T02:15:01.667Z" },
 ]
 
 [[package]]
@@ -219,7 +219,7 @@ name = "nvidia-cublas"
 version = "13.1.1.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cuda-nvrtc", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3b/cd/154ca20c38269e05eff77c1464e6c1da89f50a6390b565e9d82e06bc11e1/nvidia_cublas-13.1.1.3-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:37936a16db8fe4ac1f065c2139360608a543a09275cb1a1af612e08cfa065436", size = 423138758, upload-time = "2026-04-08T18:46:58.655Z" },
@@ -297,7 +297,7 @@ name = "nvidia-cudnn-cu13"
 version = "9.24.0.43"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cublas", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5c/ba/791cffd048fe5b044e620df55267e3e95c0e6e07d50b41e377c03dfc910f/nvidia_cudnn_cu13-9.24.0.43-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:71f181cd810e90f9b6023b01186fe82d13d65f0ec098581ee201d39fad769e4b", size = 553099438, upload-time = "2026-07-02T16:27:42.58Z" },
@@ -308,7 +308,7 @@ name = "nvidia-cufft"
 version = "12.0.0.61"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a8/2f/7b57e29836ea8714f81e9898409196f47d772d5ddedddf1592eadb8ab743/nvidia_cufft-12.0.0.61-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:6c44f692dce8fd5ffd3e3df134b6cdb9c2f72d99cf40b62c32dde45eea9ddad3", size = 214085489, upload-time = "2025-09-04T08:31:56.044Z" },
@@ -362,9 +362,9 @@ name = "nvidia-cusolver"
 version = "12.0.4.66"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-cusparse", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cublas", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cusparse", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5f/67/cba3777620cdacb99102da4042883709c41c709f4b6323c10781a9c3aa34/nvidia_cusolver-12.0.4.66-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:0a759da5dea5c0ea10fd307de75cdeb59e7ea4fcb8add0924859b944babf1112", size = 200941980, upload-time = "2025-09-04T08:33:22.767Z" },
@@ -388,7 +388,7 @@ name = "nvidia-cusparse"
 version = "12.6.3.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fa/18/623c77619c31d62efd55302939756966f3ecc8d724a14dab2b75f1508850/nvidia_cusparse-12.6.3.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:2b3c89c88d01ee0e477cb7f82ef60a11a4bcd57b6b87c33f789350b59759360b", size = 145942937, upload-time = "2025-09-04T08:33:58.029Z" },
@@ -485,7 +485,7 @@ dependencies = [
     { name = "einops" },
     { name = "torch", version = "2.7.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-18-musimo-beat-worker-cpu'" },
     { name = "torch", version = "2.7.1+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "extra == 'extra-18-musimo-beat-worker-gpu'" },
-    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a9/fd/00a8b8f5d3e6aafbd10d76ea2cd64529a6d98e6daf2485722bf63836294c/rotary_embedding_torch-0.8.6.tar.gz", hash = "sha256:691753c846b87f719a6a1394bd5a16137b8f8b57c1bccb2dff2975f6bb142a6c", size = 7279, upload-time = "2024-11-27T13:19:21.777Z" }
 wheels = [
@@ -588,20 +588,20 @@ resolution-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 dependencies = [
-    { name = "cuda-bindings", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "curand", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "filelock", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "fsspec", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "jinja2", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "networkx", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-cudnn-cu13", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-cusparselt-cu13", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-nccl-cu13", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "nvidia-nvshmem-cu13", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "setuptools", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "sympy", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "triton", version = "3.8.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
-    { name = "typing-extensions", marker = "(extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu') or (extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "cuda-bindings", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "curand", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "filelock", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "fsspec", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "jinja2", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "networkx", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cudnn-cu13", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-cusparselt-cu13", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nccl-cu13", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "nvidia-nvshmem-cu13", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "setuptools", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "sympy", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "triton", version = "3.8.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
+    { name = "typing-extensions", marker = "(extra != 'extra-18-musimo-beat-worker-cpu' and extra != 'extra-18-musimo-beat-worker-gpu') or (extra == 'extra-18-musimo-beat-worker-cpu' and extra == 'extra-18-musimo-beat-worker-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/fd/c470857d0dfc5d4c94430658b3eed60fd5292b0bf596a8aae7b9fd66d674/torch-2.14.1-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:23011fe29a99b591eabb3a31a25080c62e2c2f0690a3c798744e5489dae50451", size = 554618695, upload-time = "2026-09-30T17:53:06.8Z" },
