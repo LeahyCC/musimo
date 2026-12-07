@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # Firefox in 1.65.2 crashes in the Song analysis accessibility test on the CI runner
+      # (3 of 4 tries on 2026-12-07; 1.63.0 never has). Take this out to try a later release.
+      - dependency-name: '@playwright/test'
+        versions: ['1.64.x', '1.65.x']
   - package-ecosystem: uv
     directory: /
     schedule:

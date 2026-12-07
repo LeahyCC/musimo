@@ -16,6 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY beat/requirements-${VARIANT}.lock ./requirements.lock
+# The image's own pip may vendor certifi 2026.6.17 (CVE-2026-144304). Lift it before the install.
+RUN pip install --no-cache-dir "pip>=26.2.2"
 RUN case "$VARIANT" in cpu) index=cpu ;; gpu) index=cu128 ;; *) exit 1 ;; esac \
     && pip install --no-cache-dir --require-hashes \
         --extra-index-url "https://download.pytorch.org/whl/$index" -r requirements.lock

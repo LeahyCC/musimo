@@ -57,7 +57,7 @@ test('live Ollama interprets, refines and applies real library songs through the
     await expect(proposal.getByRole('listitem')).toHaveCount(2, { timeout: 100_000 })
     await expect(proposal).not.toContainText('Bot Played Today')
     await expect(proposal).not.toContainText('Bot Eighties')
-    await expect(page.getByText(/59\.0 minutes short/).first()).toBeVisible()
+    await expect(page.getByText(/can be about 60\.0 minutes/).first()).toBeVisible()
     await proposal
       .getByRole('listitem')
       .filter({ hasText: 'Bot Harbor' })
