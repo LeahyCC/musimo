@@ -1,4 +1,6 @@
 import asyncio
+import errno
+import logging
 import os
 import shutil
 import time
@@ -26,6 +28,18 @@ PLAYER_CACHE_SECONDS = 30
 PROBE_COOLDOWN_SECONDS = 5
 # Deezer track the catalog test fetches.
 PROBE_TRACK_ID = 3135556
+
+logger = logging.getLogger(__name__)
+
+# What the write test shows for each failure. The operating system's own text names server paths,
+# so it goes to the log and the page gets one of these.
+_WRITE_FAILURES = {
+    errno.EACCES: "Musimo is not allowed to write to the destination folder",
+    errno.EPERM: "Musimo is not allowed to write to the destination folder",
+    errno.EROFS: "The destination folder is read-only",
+    errno.ENOSPC: "The destination disk is full",
+}
+_WRITE_FAILED = "Could not write to the destination folder. The server log has the reason."
 
 
 def install_diagnostics_routes(
@@ -142,10 +156,11 @@ def install_diagnostics_routes(
                 "error": None,
                 "elapsed_ms": round((time.monotonic() - t0) * 1000, 1),
             }
-        except Exception as e:
+        except OSError as exc:
+            logger.warning("Destination write test failed: %s", exc)
             return {
                 "success": False,
-                "error": str(e),
+                "error": _WRITE_FAILURES.get(exc.errno or 0, _WRITE_FAILED),
                 "elapsed_ms": round((time.monotonic() - t0) * 1000, 1),
             }
 
