@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start at the Diagnostics page: it checks library roots, the destination (with a write test), the last scan, the player, the YouTube helper and the last download.
+Start at the Diagnostics page: it checks library roots, the destination (with a write test), the last scan, the player, the YouTube helper and the last download. A failed write test says whether Musimo is not allowed to write, the folder is read-only or the disk is full. Any other cause is in the server log.
 
 ## The page does not open
 

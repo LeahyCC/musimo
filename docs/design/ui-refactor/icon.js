@@ -25,7 +25,8 @@
       const t = await cache[n]
       if (this.getAttribute('n') !== n) return
       const tpl = document.createElement('template')
-      tpl.innerHTML = t.replace(/<!--[\s\S]*?-->/g, '').trim()
+      // The licence comment at the top of each file is harmless in a template: only the svg is used.
+      tpl.innerHTML = t.trim()
       const svg = tpl.content.querySelector('svg')
       if (!svg) return
       svg.setAttribute('width', s)

@@ -9,9 +9,9 @@ einops==0.8.1 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     #   beat-this
     #   musimo-beat-worker
     #   rotary-embedding-torch
-filelock==4.2.4 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
-    --hash=sha256:301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e \
-    --hash=sha256:c6d8663535e1650ee430507b4ffbac7b464dd64b7647ea0112a9f406499d163d
+filelock==4.3.0 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
+    --hash=sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1 \
+    --hash=sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979
     # via torch
 fsspec==2026.9.0 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:0f08147951c8cb31d844c3547d631053b127863b60be04cf06e121333ee0e2fe \
@@ -51,9 +51,7 @@ rotary-embedding-torch==0.8.6 ; platform_machine == 'x86_64' and sys_platform ==
 setuptools==84.2.0 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:6f445ca2ce864605f81e223f262b4c94ffcb9a4a63473bae0ed7be5aab0291da \
     --hash=sha256:8cc107ac7a403105dc8d6477664171f36135fab26adf8b5e0edaebc313f39b21
-    # via
-    #   torch
-    #   triton
+    # via torch
 soxr==0.5.0.post1 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:7092b9f3e8a416044e1fa138c8172520757179763b85dc53aa9504f4813cff73 \
     --hash=sha256:a3f16810dd649ab1f433991d2a9661e9e6a116c2b4101039b53b3c3e90a094fc
@@ -64,15 +62,15 @@ sympy==1.14.0 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:d3d3fe8df1e5a0b42f0e7bdf50541697dbe7d23746e894990c030e2b05e72517 \
     --hash=sha256:e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5
     # via torch
-torch==2.7.1+cpu ; platform_machine == 'x86_64' and sys_platform == 'linux' \
-    --hash=sha256:8f8b3cfc53010a4b4a3c7ecb88c212e9decc4f5eeb6af75c3c803937d2d60947
+torch==2.10.0+cpu ; platform_machine == 'x86_64' and sys_platform == 'linux' \
+    --hash=sha256:ee40b8a4b4b2cf0670c6fd4f35a7ef23871af956fecb238fbf5da15a72650b1d
     # via
     #   beat-this
     #   musimo-beat-worker
     #   rotary-embedding-torch
     #   torchaudio
-torchaudio==2.7.1+cpu ; platform_machine == 'x86_64' and sys_platform == 'linux' \
-    --hash=sha256:65bf843345ae05629b7f71609bab0808004dabfce6cf48ea508a5d4f5419ca74
+torchaudio==2.10.0+cpu ; platform_machine == 'x86_64' and sys_platform == 'linux' \
+    --hash=sha256:502b19a5bd0ef8fc97adf06c24146c5e2b94bc3c43b768174407c031cd21c3a5
     # via
     #   beat-this
     #   musimo-beat-worker

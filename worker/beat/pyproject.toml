@@ -1,7 +1,8 @@
 # The tempo-beat-v1 worker images' dependencies, locked once for the CPU and once for CUDA.
 # The code is ../audio_worker; this project only pins what the images install. The versions are
-# the ones the analyser bake-off measured (docs/analyzer-bakeoff.md). CUDA 12.8 is the first
-# build with RTX 50-series (sm_120) support.
+# the ones the analyser bake-off measured (docs/analyzer-bakeoff.md), except torch and torchaudio:
+# the bake-off ran 2.7.1, and 2.10.0 is the first release with the fix for GHSA-63cw-57p8-fm3p.
+# CUDA 12.8 is the first build with RTX 50-series (sm_120) support.
 [project]
 name = "musimo-beat-worker"
 version = "0.5.1"
@@ -16,8 +17,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-cpu = ["torch==2.7.1", "torchaudio==2.7.1"]
-gpu = ["torch==2.7.1", "torchaudio==2.7.1"]
+cpu = ["torch==2.10.0", "torchaudio==2.10.0"]
+gpu = ["torch==2.10.0", "torchaudio==2.10.0"]
 
 [tool.uv]
 package = false

@@ -1,3 +1,4 @@
+import errno
 import os
 import tempfile
 import unittest
@@ -240,6 +241,36 @@ class FoundationTests(unittest.TestCase):
                 self.assertIsNone(result["error"])
                 self.assertGreaterEqual(result["elapsed_ms"], 0)
                 self.assertFalse(list((music / ".musimo").glob("*.tmp")))
+
+    def test_destination_write_probe_hides_the_system_error_text(self) -> None:
+        failures = [
+            (errno.EACCES, "Musimo is not allowed to write to the destination folder"),
+            (errno.ENOSPC, "The destination disk is full"),
+            (
+                errno.EIO,
+                "Could not write to the destination folder. The server log has the reason.",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder).resolve()
+            music = data / "music"
+            music.mkdir()
+            with (
+                patch.dict("os.environ", {"MUSIMO_LIBRARY_ROOTS": str(music)}),
+                TestClient(create_app(data)) as client,
+            ):
+                client.patch("/api/settings", json={"destination": str(music)})
+                for code, shown in failures:
+                    refused = OSError(code, "system text", str(music / "secret.tmp"))
+                    with (
+                        self.subTest(code=code),
+                        patch("backend.api.diagnostics_api.Path.write_text", side_effect=refused),
+                        self.assertLogs("backend.api.diagnostics_api", level="WARNING") as logged,
+                    ):
+                        result = client.post("/api/diagnostics/test/destination").json()
+                        self.assertFalse(result["success"])
+                        self.assertEqual(result["error"], shown)
+                        self.assertIn("secret.tmp", logged.output[0])
 
     def test_destination_write_probe_returns_expected_structure(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

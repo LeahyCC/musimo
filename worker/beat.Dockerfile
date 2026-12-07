@@ -5,8 +5,11 @@
 FROM python:3.12-slim-bookworm
 ARG VARIANT=cpu
 # One native thread each for numpy and friends. torch's own thread count is set by the worker
-# from MUSIMO_WORKER_THREADS or the container's CPU quota.
+# from MUSIMO_WORKER_THREADS or the container's CPU quota. TORCHINDUCTOR_CACHE_DIR is set because
+# torch 2.10 otherwise names that folder after the user at import, and the container's user id
+# (1000, or PUID) has no name, so the import fails.
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp TORCH_HOME=/tmp/torch \
+    TORCHINDUCTOR_CACHE_DIR=/tmp/torch/inductor \
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
     MUSIMO_AUDIO_RECIPE=tempo-beat-v1 MUSIMO_BEAT_CHECKPOINT=/opt/beat-this/final0.ckpt
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
