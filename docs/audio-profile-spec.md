@@ -76,7 +76,7 @@ Its tempo is too coarse to use: at this hop librosa can only return 60 × 22050 
 
 ### `tempo-beat-v1`
 
-Beat This! 1.1.0 (CPJKU, MIT code and weights), checkpoint `final0`, SHA-256 `8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331`, without its DBN. Code: `worker/audio_worker/beat.py`. It is the [bake-off's](analyzer-bakeoff.md#method) method, nothing retuned.
+Beat This! 1.1.0 (CPJKU, MIT code and weights), checkpoint `final0`, SHA-256 `8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331`, without its DBN. Code: `worker/audio_worker/beat.py`. It is the [bake-off's](analyzer-bakeoff.md#method) method, nothing retuned. The images run torch 2.10.0; the bake-off ran 2.7.1. Twelve library songs gave the same tempo and energy on both, on the CPU and on an RTX 5090.
 
 ```
 song ──► skip?  podcast / podcasts / spoken word genre       → skipped
