@@ -13,6 +13,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libchrom
 COPY --from=deno /deno /usr/local/bin/deno
 WORKDIR /app
 COPY requirements.lock ./
+# The image's own pip may vendor certifi 2026.6.17 (CVE-2026-144304). Lift it before the install.
+RUN pip install --no-cache-dir "pip>=26.2.2"
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY backend/ ./backend/
 # scripts/enqueue_audio_trial.py queues songs for the audio worker from inside the container.

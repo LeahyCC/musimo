@@ -4,13 +4,13 @@ version = "0.5.1"
 description = "A self-hosted music library companion"
 requires-python = ">=3.12"
 dependencies = [
-  "fastapi==0.165.0",
+  "fastapi==0.165.2",
   # Transitive via fastapi, pinned so pydantic-core is a release with a CPython 3.15 wheel (the
   # python:3.15-slim image has no compiler to build it).
   "pydantic==2.14.4",
-  "uvicorn==0.55.0",
-  "httpx==0.28.1",
-  "yt-dlp[default,curl-cffi]==2026.11.23",
+  "uvicorn==0.56.0",
+  "httpx==0.29.0",
+  "yt-dlp[default,curl-cffi]==2026.12.6",
   "bgutil-ytdlp-pot-provider==2.0.2",
   "mutagen==1.48.1",
   "watchdog==7.1.1",
@@ -25,6 +25,11 @@ dev = [
     "pip-audit==2.10.1",
     "ruff==0.17.6",
 ]
+
+[tool.uv]
+# Floors for CVE-2026-144304: certifi 2026.6.17 is bad, and pip 26.2.1 vendors it. pip only
+# arrives through pip-audit (dev), certifi through httpx.
+constraint-dependencies = ["certifi>=2026.10.19", "pip>=26.2.2"]
 
 [tool.mypy]
 python_version = "3.12"
