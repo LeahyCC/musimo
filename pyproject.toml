@@ -13,7 +13,7 @@ dependencies = [
   "yt-dlp[default,curl-cffi]==2026.11.23",
   "bgutil-ytdlp-pot-provider==2.0.2",
   "mutagen==1.48.1",
-  "watchdog==7.1.0",
+  "watchdog==7.1.1",
   "tzdata==2026.6",
   "numpy==2.5.5",
 ]
