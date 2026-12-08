@@ -42,15 +42,15 @@ The report is `evals/interpreter/reports/<date>-<model>.json` with a Markdown ta
 
 `scripts/interpreter_eval.py` is the command line. Each job has its own file beside it in `scripts/`.
 
-| File                          | What it does                                                        |
-| ----------------------------- | ------------------------------------------------------------------- |
-| `interpreter_eval_suite.py`   | Reads the suite files, checks the seal, narrows the label data      |
-| `interpreter_eval_library.py` | Builds the temporary library, fixes the ids, sets each case's state |
-| `interpreter_eval_runner.py`  | Checks the model, sends the cases, checks controls, times and VRAM  |
-| `interpreter_eval_faults.py`  | Injects the faults and records each call                            |
-| `interpreter_eval_score.py`   | Scores one answer against its label                                 |
-| `interpreter_eval_summary.py` | Counts a run's scores against the pass marks                        |
-| `interpreter_eval_report.py`  | Writes the JSON report and the Markdown table                       |
+| File                          | What it does                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| `interpreter_eval_suite.py`   | Reads the suite files, checks the seal, narrows the label data                          |
+| `interpreter_eval_library.py` | Builds the temporary library, fixes the ids, measures the songs, sets each case's state |
+| `interpreter_eval_runner.py`  | Checks the model, sends the cases, checks controls, times and VRAM                      |
+| `interpreter_eval_faults.py`  | Injects the faults and records each call                                                |
+| `interpreter_eval_score.py`   | Scores one answer against its label                                                     |
+| `interpreter_eval_summary.py` | Counts a run's scores against the pass marks                                            |
+| `interpreter_eval_report.py`  | Writes the JSON report and the Markdown table                                           |
 
 `tests/test_interpreter_scoring.py` pins every score and the summary for a fixed set of answers.
 
@@ -88,7 +88,7 @@ State the harness sets up before the prompt. Each is left out when it is the def
 
 - `playing`: the song playing, or none. `paused`: whether it is paused.
 - `queue`: the songs after the playing one.
-- `recipes`: the audio recipes turned on (`tempo_energy`, `sound`). `tempo_energy` turns on both tempo and the `audio_energy` setting; it predates their split into `audio_scalar_recipe` (tempo) and `audio_energy` (energy, off by default). None by default: the server ships with analysis off.
+- `recipes`: the audio recipes turned on (`tempo_energy`, `sound`). `tempo_energy` turns on both tempo and the `audio_energy` setting; it predates their split into `audio_scalar_recipe` (tempo) and `audio_energy` (energy, off by default). None by default: the server ships with analysis off. The songs already have measured rows for both (see [Run details](#run-details)), so turning a recipe on gives the engine something to read.
 - `previous`: the open proposal, as its merged filters, scope and songs. The harness stores it first, so every case is independent and one bad answer cannot spoil the next.
 - `fault`: an outage the harness injects. `timeout`, `malformed` (not JSON), `schema` (JSON in the wrong shape), `truncated` (output cut off), `invented_id` (a song id the library does not have), `offline` (Ollama unreachable) and `truncated_history` (the chat history the model sees is cut, while the stored proposal keeps its filters).
 
@@ -121,6 +121,7 @@ These were fixed before any run.
 
 - The run stops before scoring when the model thinks and `/api/show` lists no off switch, or when an interpreter request does not send `think: false`, temperature 0, seed 42 and `num_ctx` 8192. A model that cannot turn thinking off cannot be evaluated as the gates require.
 - Song and proposal ids are fixed. A song's id is made from its key and a stored proposal's id from the case id (`fixed_id` in `scripts/interpreter_eval_library.py`), in place of the app's random ones. The model reads those ids in its context, and with random ids the same commit and model answered a case differently from one run to the next (`qwen3.5:9b` on d035, 7 December 2026). A case now sends the same request on every run, so one that still changes between runs is the model itself. Runs from before that date had random ids and can differ by a case.
+- Every song is measured, since 8 December 2026. The library has a fresh done row for each song under `tempo-beat-v1` and under the eval's own sound recipe, with a tempo (60 to 180 BPM), an energy and a three-number sound vector made from the song's key (`fixed_measurement` in `scripts/interpreter_eval_library.py`). Nothing is analysed and the values mean nothing about the songs: they are the same on every run and spread out, so "calmer", "faster", a tempo band and a BPM range each match some songs and not others. The rows are read only while a case has that recipe on, and the model is never shown them, so no request changed. Before this the library had no rows, and the engine refused a correct comparison with the playing song ("The reference song has not been measured"), so a case with a recipe on (d034) failed for every model. Runs from before that date score those cases as refused. The sound recipe's text encoder is still a stand-in that gives every phrase the same vector, so a case that describes a sound gets a list but not a meaningful order.
 - The runner sets `music_bot_context_cap` to 8192 in its temporary settings, so the app's model-sized context (up to 32768) does not change the request. It ignores any `MUSIMO_*` variables in your shell.
 - Faults are injected by a transport in front of Ollama, so `interpreter.py` and `music_bot.py` are not changed to fake them. The faults that replace the model's answer replace the one repair too.
 - Timed cases call `MusicBot.chat` in process, which is the server clock the gates mean, including the hop to Ollama. `X-Musimo-Listener` is needed only on the HTTP route: a missing or unknown header on `/api/music-bot/chat` is a 401 (`tests/test_interpreter_eval.py`).

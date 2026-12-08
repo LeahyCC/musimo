@@ -22,6 +22,7 @@ Owner answers are marked **Colin**. The rest are recommendations Colin signed of
 - Shortlist rule: two to four instruct models in that range that Ollama can run with structured JSON output, at Q4_K_M or Q5_K_M, whose licence allows personal use. Each must fit in VRAM with `num_ctx` 8192 and no CPU offload. llama3.1:8b passed 20/20 in the [earlier check](history/music-bot-review-fixes.md) and is kept as the baseline, not as a candidate.
 - Each model runs with temperature 0 and a fixed seed. Each case runs three times so the report shows whether answers change between runs.
 - Note, 7 December 2026: the runner now gives the eval library fixed song and proposal ids. They were random on every run and the model reads them, so one case in 68 could move between two runs of the same commit. Runs from before this date can differ by a case for that reason. No pass mark changes.
+- Note, 8 December 2026: the runner now gives every song in the eval library a fixed, made-up tempo, energy and sound row. The library had none, so with a recipe on the engine refused a correct comparison with the playing song, and such a case (d034 on the development split) failed for every model. Runs from before this date score recipe cases as refused. No pass mark changes.
 
 ### The prompt suite
 
