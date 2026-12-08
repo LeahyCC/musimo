@@ -93,6 +93,17 @@ Events have increasing IDs and a bounded replay window. A stale or future cursor
 
 Queue saves coalesce to one active request plus one pending snapshot. `POST /api/player/queue/writer` hands out an epoch, and `PUT /api/player/queue` sends it with a rising sequence. SQLite rejects a stale write with 409 in the same transaction as the replacement, so an older tab cannot overwrite a newer one. A replaced writer must refresh.
 
+## Music bot
+
+```text
+routes ──> chat (MusicBot) ──> Ollama
+             │
+             v
+           proposals ──> engine ──> song picking (Selector) ──> store, player, audio profiles
+```
+
+The code depends one way, left to right and top to bottom. The chat (`backend/library/music_bot.py`) makes the one model call and hands the engine an intent. The engine (`engine.py`) and the proposals (`proposals.py`) run on the song picking (`Selector` in `bot_select.py`), which reads the library and calls no model. Nothing below the chat imports it, and `tests/test_music_bot_layers.py` keeps it that way. The file list is in [Music bot API](music-bot-api.md#where-the-code-lives).
+
 ## Shown-song memory
 
 Moved to [Music bot API](music-bot-api.md#shown-song-memory).

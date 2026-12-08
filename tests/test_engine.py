@@ -20,6 +20,8 @@ from test_player import tag, write_wav
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.audio_recipes import SCALAR_RECIPE, Recipe, registered
 from backend.core.store import Store
+from backend.library.bot_plan import ARTIST_CAP, BotRequest, Kept, Search, SearchPlan
+from backend.library.bot_select import Selector
 from backend.library.duration import (
     ABOUT_WINDOW,
     CANDIDATE_CAP,
@@ -46,7 +48,7 @@ from backend.library.engine_contract import (
 )
 from backend.library.index import Library
 from backend.library.interpreter import FilterSet
-from backend.library.music_bot import ARTIST_CAP, BotRequest, Kept, MusicBot, Search, SearchPlan
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 from backend.library.selection import RELEVANCE_RATIO, SEED_LIMIT, SHOWN_LIMIT
 
@@ -108,8 +110,9 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(500)
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
-        self.engine = Engine(self.bot)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
+        self.engine = Engine(self.selector)
         self.now = datetime(2026, 10, 14, 12, tzinfo=ZoneInfo("Pacific/Honolulu"))
 
     async def asyncTearDown(self) -> None:
@@ -393,7 +396,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             "similar_to_current": False,
             "explanation": "",
         }
-        return self.bot.resolve(
+        return self.selector.resolve(
             SearchPlan.model_validate(base | query).search(),
             BotRequest(prompt="legacy", **request),  # type: ignore[arg-type]
             self.now,
@@ -541,7 +544,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.snapshot(gone)["catalogue"], self.snapshot(likes)["catalogue"])
 
     def test_a_snapshot_that_moves_is_read_again_then_refused(self) -> None:
-        real = self.bot.resolve
+        real = self.selector.resolve
         calls: list[int] = []
 
         def moving(
@@ -559,7 +562,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             self.store.bump_library_revision()
             return reply
 
-        with patch.object(self.bot, "resolve", moving):
+        with patch.object(self.selector, "resolve", moving):
             error = self.refused(PLAIN | {"seed": 1})
         self.assertEqual((error.code, error.status), ("snapshot_changed", 409))
         self.assertEqual(len(calls), 3)
@@ -579,7 +582,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
                 self.store.bump_library_revision()
             return reply
 
-        with patch.object(self.bot, "resolve", once):
+        with patch.object(self.selector, "resolve", once):
             result = self.engine.run(intent(seed=1))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(self.part(result, "catalogue")["revision"], self.store.library_revision())

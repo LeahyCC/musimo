@@ -265,7 +265,7 @@ class ProposalOwnerTests(unittest.TestCase):
             self.assertIsNone(self.store.proposal_revision(proposal_id, None))
             with self.assertRaises(ForeignListener):
                 self.store.proposal_receipt("op-owner-01")
-            proposals = Proposals(_Bot(self.store))  # type: ignore[arg-type]
+            proposals = Proposals(_Selector(self.store))  # type: ignore[arg-type]
             with self.assertRaises(EngineError) as refused:
                 proposals.commit(
                     proposal_id,
@@ -281,7 +281,7 @@ class ProposalOwnerTests(unittest.TestCase):
         with scope(self.first):
             again = self.store.proposal_receipt("op-owner-01")
             self.assertEqual(again, stored)
-            proposals = Proposals(_Bot(self.store))  # type: ignore[arg-type]
+            proposals = Proposals(_Selector(self.store))  # type: ignore[arg-type]
             replay = proposals.commit(
                 proposal_id,
                 {
@@ -298,7 +298,7 @@ class ProposalOwnerTests(unittest.TestCase):
             self.assertEqual(body["ids"], [SONG])
 
 
-class _Bot:
+class _Selector:
     def __init__(self, store: Store) -> None:
         self.store = store
 

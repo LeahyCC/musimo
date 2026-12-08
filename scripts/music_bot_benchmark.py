@@ -15,8 +15,10 @@ from mutagen.id3 import TALB, TCON, TDRC, TIT2, TPE1
 from mutagen.wave import WAVE
 
 from backend.core.store import Store
+from backend.library.bot_plan import BotRequest, SearchPlan
+from backend.library.bot_select import Selector
 from backend.library.index import Library
-from backend.library.music_bot import BotRequest, MusicBot, SearchPlan
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 
 
@@ -333,7 +335,7 @@ async def measure(url: str, models: list[str]) -> dict[str, object]:
                 await player.add_playlist_song(str(liked["id"]), sid)
             await player.scrobble(ids["Today"], True)
             async with httpx.AsyncClient() as client:
-                bot = MeasuredBot(store, player, client)
+                bot = MeasuredBot(Selector(store, player), client)
                 for model in models:
                     store.update({"ollama_model": model})
                     # Do not evict models used by other local applications. Only label a call

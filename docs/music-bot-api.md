@@ -8,7 +8,7 @@ The source of truth is [`backend/library/engine_contract.py`](../backend/library
 words ──> POST chat ──> Ollama, one schema call ──> Interpretation ──> to_intent ──┐
                                                                                    v
 client ──> POST intent ──────────────────────────────────────────────────> Engine.run
-                                                                     (MusicBot.resolve)
+                                                                     (Selector.resolve)
 POST proposals ──> revision 1 ──> revisions (refine) or edits ──> revision n
                                                                      │
                        POST commit ──> playlist saved, or a queue receipt
@@ -37,6 +37,33 @@ Every route is under `/api/music-bot/`.
 
 No route plays, queues or records history. A browser that cancels gets 499 and nothing is written.
 
+## Where the code lives
+
+Imports point down only. The chat is on top, and nothing below it imports it.
+
+```text
+api/music_bot_api.py          the routes
+  │
+library/music_bot.py          MusicBot, the chat: one Ollama call, then the engine or an edit
+  │   bot_ollama.py             the trip to Ollama
+  │   bot_prompts.py            the system prompt
+  │   interpreter.py            the model's answer ──> an intent
+  v
+library/proposals.py          Proposals: stored revisions, edits, commit, shown-song memory
+  v
+library/engine.py             Engine: checks an intent, runs it, records the snapshot
+  v
+library/bot_select.py         Selector: resolve picks the songs, validate rechecks them
+  v
+library/bot_plan.py           Search, the audio gates, the chat's request and plan shapes
+library/engine_contract.py    the intent, the filters, the errors, the registry
+```
+
+- `Selector` reads the library through the store, the player and the audio profiles. It calls no model.
+- `Engine` and `Proposals` are built on a `Selector`. `MusicBot` is built on one too, with the Ollama client, and makes its own `Engine` and `Proposals` from it.
+- The intent, proposal and validate routes use the chat's `selector`, so they answer with no model in the way.
+- `tests/test_music_bot_layers.py` fails when one of these files imports a file above it, or imports another of them inside a function.
+
 ## An intent
 
 ```json
@@ -60,7 +87,7 @@ No route plays, queues or records history. A browser that cancels gets 499 and n
 - `context`: `current_id`, `reference_id`, `proposal_ids`, `queue_ids`, `shown_ids`, and the edit fields `keep_ids`, `pinned_ids`, `add_count`.
 - `explanation`: the question or refusal, for `clarify` and `unsupported`.
 
-The intent is the whole request, with no follow-up merging. `library/engine.py` hands `MusicBot.resolve` the intent's own filters (in a `Search`, with the action and scope) and a `BotRequest` for the songs it is about. Nothing is copied into another model on the way. The chat goes through the same call, so identity, the artist cap, the named-artist exception, the relevance window, missing-file skipping and refinement order are the same as the chat's.
+The intent is the whole request, with no follow-up merging. `library/engine.py` hands `Selector.resolve` (`library/bot_select.py`) the intent's own filters (in a `Search`, with the action and scope) and a `BotRequest` for the songs it is about. Nothing is copied into another model on the way. The chat goes through the same call, so identity, the artist cap, the named-artist exception, the relevance window, missing-file skipping and refinement order are the same as the chat's.
 
 The reply has `status: ok`, `ids` (ordered `tr-` ids), `tracks`, the totals and summary, `duration` (null without `total_length`), the drawn `seed`, the `intent` as run with that seed (post it back to repeat the selection), the [`plan`](#the-plan-object), `state_changed: false` and a `snapshot`.
 
@@ -68,12 +95,12 @@ The reply has `status: ok`, `ids` (ordered `tr-` ids), `tracks`, the totals and 
 
 ```text
 SearchFilters   engine_contract.py   the filters a person can ask for, written once
-  ├─ Filters      engine_contract.py   an intent's: adds exclude_ids and discovery ──> MusicBot.resolve
+  ├─ Filters      engine_contract.py   an intent's: adds exclude_ids and discovery ──> Selector.resolve
   ├─ FilterSet    interpreter.py       what the model fills in ──> to_intent ──> Filters
   └─ SearchPlan   bot_plan.py          the chat's flat `plan` on the wire
 ```
 
-`Filters`, `FilterSet` and `SearchPlan` are subclasses of `SearchFilters` and list no filter of their own, apart from the two an intent adds. `MusicBot.resolve` and the picking code in `bot_select.py` read `Filters`. `SCALAR_FIELDS` (the fields a tempo recipe answers) and `reversed_range` (the range check) sit beside the class.
+`Filters`, `FilterSet` and `SearchPlan` are subclasses of `SearchFilters` and list no filter of their own, apart from the two an intent adds. `Selector.resolve` and the rest of the picking code in `bot_select.py` read `Filters`. `SCALAR_FIELDS` (the fields a tempo recipe answers) and `reversed_range` (the range check) sit beside the class.
 
 A new filter touches these places:
 

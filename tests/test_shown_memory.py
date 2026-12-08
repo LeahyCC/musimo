@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.store import SCHEMA_VERSION, SHOWN_IDS, SHOWN_RESULTS, Store
+from backend.library.bot_select import Selector
 from backend.library.engine import Engine, parse_intent
 from backend.library.engine_contract import Intent
 from backend.library.music_bot import MusicBot
@@ -45,6 +46,7 @@ class ShownMemoryTests(unittest.IsolatedAsyncioTestCase):
     # Set by the engine tests' setup.
     root: Path
     store: Store
+    selector: Selector
     bot: MusicBot
     ids: dict[str, str]
     engine: Engine
@@ -127,7 +129,7 @@ class ShownMemoryTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "state.sqlite3"
         self.store.close()
         self.store = Store(path)
-        self.bot.store = self.store
+        self.selector.store = self.store
         self.assertEqual(self.store.shown_memory(), before)
 
     async def test_the_same_presentation_twice_is_one_entry(self) -> None:
@@ -200,10 +202,10 @@ class ShownMemoryTests(unittest.IsolatedAsyncioTestCase):
         body = {"proposal_id": proposal["id"], "revision": proposal["revision"]}
         # The route asks just before it writes, so a client that went away leaves nothing.
         with self.assertRaises(Cancelled):
-            Proposals(self.bot).present(body, lambda: True)
+            Proposals(self.selector).present(body, lambda: True)
         self.assertEqual(self.store.shown_memory(), (0, []))
         # The same body, not cancelled, is then recorded once.
-        self.assertTrue(Proposals(self.bot).present(body, lambda: False)["recorded"])
+        self.assertTrue(Proposals(self.selector).present(body, lambda: False)["recorded"])
 
     async def test_a_dropped_connection_returns_499(self) -> None:
         proposal = await self.library_result(seed=1, filters={"limit": 4})

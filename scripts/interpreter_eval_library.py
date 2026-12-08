@@ -18,9 +18,9 @@ from mutagen.wave import WAVE
 from backend.core import proposal_records
 from backend.core.audio_recipes import Recipe
 from backend.core.store import Store
+from backend.library.bot_plan import BotRequest
 from backend.library.engine_contract import CONTRACT_VERSION, Context, Filters, Intent
 from backend.library.index import Library
-from backend.library.music_bot import BotRequest
 from backend.library.player import Player
 from scripts.interpreter_eval_suite import SUITE, _as_dict, _ids, first_spelling, read_json
 

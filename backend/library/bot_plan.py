@@ -1,4 +1,4 @@
-"""What `MusicBot.resolve` runs on, the chat's request and plan shapes, and the tempo and
+"""What `Selector.resolve` runs on, the chat's request and plan shapes, and the tempo and
 energy gates that read the filters.
 
 The filters themselves are defined once, in engine_contract.py. `Search` is what resolve is
@@ -26,7 +26,7 @@ from backend.library.audio_profile import (
     energy_band,
     tempo_band,
 )
-from backend.library.bot_ollama import BotError
+from backend.library.bot_error import BotError
 from backend.library.duration import Item, Outcome, TotalLength, bounds
 from backend.library.engine_contract import (
     Action,
@@ -167,7 +167,7 @@ def transport_command(prompt: str) -> Literal["pause", "resume", "skip"] | None:
 
 @dataclass(frozen=True)
 class Search:
-    """What `MusicBot.resolve` runs: what to do, where to look and the contract's filters.
+    """What `Selector.resolve` runs: what to do, where to look and the contract's filters.
     The engine builds one from an intent. Nothing here is a wire shape.
 
     `add_count` and `suggestions` are things only the old chat plan could say, and the engine
