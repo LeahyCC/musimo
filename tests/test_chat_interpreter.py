@@ -554,14 +554,101 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(filters["genres"], ["Soul & Funk"])
         self.assertNotIn("Jazz", filters["genres"])
 
-    async def test_latest_proposal_beats_a_previous_plan(self) -> None:
+    async def test_latest_proposal_beats_an_older_pages_card_plan(self) -> None:
+        # An older page names no proposal. It sends its card's songs and plan.
         self.make_proposal()
-        await self.chat(BotRequest(prompt="fixture", previous=plan(genres=["Jazz"])))
+        await self.chat(
+            BotRequest(
+                prompt="fixture",
+                previous=plan(genres=["Jazz"]),
+                proposal_ids=[self.ids["Rock Bottom Ada Vance"]],
+            )
+        )
         previous = self.sent_previous()
         assert isinstance(previous, dict)
         filters = previous["filters"]
         assert isinstance(filters, dict)
         self.assertEqual(filters["genres"], ["Soul & Funk"])
+
+    async def search_then_nothing(self, **second: object) -> tuple[str, dict[str, object]]:
+        """A search that finds songs and is stored as the page stores it, then a follow-up
+        to that card that finds none. Returns the proposal id and the empty answer."""
+        self.interpretation(filters={"genres": ["Soul & Funk"], "year_from": 1980})
+        first = await self.chat(BotRequest(prompt="80s soul"))
+        made = Proposals(self.selector).create(first["intent"], lambda: False)
+        proposal = made["proposal"]
+        assert isinstance(proposal, dict)
+        proposal_id = str(proposal["id"])
+        self.interpretation(**second)
+        empty = await self.chat(
+            BotRequest.model_validate(
+                {
+                    "prompt": "jazz from 1920, not Orchard",
+                    "previous": first["plan"],
+                    "proposal_ids": self.ids_of(first),
+                    "proposal_id": proposal_id,
+                }
+            )
+        )
+        self.assertEqual(empty["action"], "search")
+        self.assertEqual(empty["tracks"], [])
+        return proposal_id, empty
+
+    def after_nothing(self, prompt: str, empty: dict[str, object]) -> BotRequest:
+        # An empty result stores no proposal, so the page has no id and no songs to send.
+        return BotRequest.model_validate(
+            {"prompt": prompt, "previous": empty["plan"], "proposal_ids": []}
+        )
+
+    async def test_a_followup_keeps_the_filters_of_a_search_that_found_nothing(self) -> None:
+        jazz = {"genres": ["Jazz"], "year_from": 1920, "exclude_artists": ["Orchard"]}
+        _, empty = await self.search_then_nothing(filters=jazz)
+        self.interpretation(filters=jazz | {"year_from": 1930})
+        await self.chat(self.after_nothing("ok, the 1930s then", empty))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        self.assertNotIn("proposal_id", previous)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["genres"], ["Jazz"])
+        self.assertEqual(filters["year_from"], 1920)
+        self.assertEqual(filters["exclude_artists"], ["Orchard"])
+
+    async def test_an_edit_after_a_search_that_found_nothing_leaves_the_older_list(self) -> None:
+        proposal_id, empty = await self.search_then_nothing(filters={"genres": ["Jazz"]})
+        self.interpretation(action="edit", edit={"kind": "add", "count": 1})
+        result = await self.chat(self.after_nothing("add one", empty))
+        self.assertEqual(result["action"], "clarify")
+        self.assertNotIn("stored", result)
+        latest = self.store.proposal_revision(proposal_id, None)
+        assert latest is not None
+        self.assertEqual(latest["revision"], 1)
+
+    async def test_a_refinement_that_found_nothing_can_still_narrow_the_same_list(self) -> None:
+        _, empty = await self.search_then_nothing(scope="proposal", filters={"genres": ["Jazz"]})
+        self.interpretation(scope="proposal", filters={"genres": ["Soul & Funk"]})
+        result = await self.chat(self.after_nothing("only the soul then", empty))
+        # The model is told about the empty refinement, and the list it narrowed is still used.
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        self.assertEqual(previous["scope"], "proposal")
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["genres"], ["Jazz"])
+        self.assertEqual(result["action"], "search")
+        self.assertEqual(self.ids_of(result), [self.ids["Rock Bottom Ada Vance"]])
+
+    async def test_a_followup_keeps_the_length_of_a_search_that_found_nothing(self) -> None:
+        length = {"mode": "about", "seconds": 3600}
+        _, empty = await self.search_then_nothing(
+            filters={"genres": ["Jazz"], "total_length": length}
+        )
+        await self.chat(self.after_nothing("ok, soul then", empty))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["total_length"], length)
 
     async def test_no_card_does_not_pull_the_latest_proposal(self) -> None:
         self.make_proposal()
