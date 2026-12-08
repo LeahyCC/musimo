@@ -93,6 +93,34 @@ describe('the beat clock', () => {
     expect(60 / clock.period).toBeCloseTo(120, 0)
   })
 
+  // A real dance track's intro: a clap on every other beat and nothing between. The onsets
+  // repeat every 0.94 s and not at all every 0.47 s, and the beat is still 128.
+  it('reads onsets on every other beat as the beat, at twice their rate', () => {
+    const beat = 60 / 128
+    const clock = createBeatClock(HOP)
+    run(clock, 0, 30, pulse(2 * beat))
+    expect(60 / clock.period).toBeCloseTo(128, 0)
+    expect(clock.steady).toBe(true)
+  })
+
+  // The same track's drop: a kick on every beat, with a clap on every other beat that hits far
+  // harder. Half the tempo fits those onsets better. Moving to it would halve the bar count.
+  it('holds its tempo when every other beat hits harder', () => {
+    const beat = 60 / 128
+    const clock = createBeatClock(HOP)
+    const groove = (time: number) => {
+      const strong = pulse(2 * beat, beat)(time)
+      return strong > 0 ? 60 : pulse(beat)(time)
+    }
+    run(clock, 0, 20, pulse(beat))
+    const tempos: number[] = []
+    for (let from = 20; from < 80; from += 2) {
+      run(clock, from, 2, groove)
+      tempos.push(Math.round(60 / clock.period))
+    }
+    expect(new Set(tempos)).toEqual(new Set([128]))
+  })
+
   it('follows the music to a new tempo', () => {
     const clock = createBeatClock(HOP)
     run(clock, 0, 20, pulse(0.5))

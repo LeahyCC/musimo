@@ -49,7 +49,7 @@ const shaped = () =>
   ])
 
 describe('the song map', () => {
-  it('finds the quiet parts, the build, the drops and the outro', () => {
+  it('finds the quiet parts, the builds, the drops and the outro', () => {
     const { peaks, bands } = shaped()
     const map = mapSong(peaks, bands, 240)
     expect(map?.sections.map((section) => section.kind)).toEqual([
@@ -57,25 +57,30 @@ describe('the song map', () => {
       'build',
       'full',
       'quiet',
+      'build',
       'full',
       'quiet',
     ])
     const starts = map?.sections.map((section) => section.start) ?? []
-    const expected = [0, 30, 45, 105, 150, 210]
+    // The first build is the climb in level. The second drop comes out of a flat quiet part, so
+    // its build is the last 16 s before it.
+    const expected = [0, 30, 45, 105, 134, 150, 210]
     starts.forEach((start, i) => expect(Math.abs(start - (expected[i] ?? 0))).toBeLessThan(3))
     // The drops are placed tighter than the rest: within the slack the detector listens over.
     expect(Math.abs((starts[2] ?? 0) - 45)).toBeLessThanOrEqual(map?.slack ?? 0)
-    expect(Math.abs((starts[4] ?? 0) - 150)).toBeLessThanOrEqual(map?.slack ?? 0)
+    expect(Math.abs((starts[5] ?? 0) - 150)).toBeLessThanOrEqual(map?.slack ?? 0)
     expect(map?.sections.map((section) => section.drop)).toEqual([
       false,
       false,
       true,
+      false,
       false,
       true,
       false,
     ])
 
     expect(map?.sections.map((section) => section.outro)).toEqual([
+      false,
       false,
       false,
       false,
@@ -128,14 +133,50 @@ describe('the song map', () => {
     expect(sections[1]?.drop).toBe(false)
   })
 
-  it('has no build before a drop that comes out of nowhere', () => {
+  // Many builds do not get louder: the bass is pulled out and a riser sits over the top. So the
+  // run-up to every drop is held, climb or no climb.
+  it('holds the last 16 seconds before a drop that the level does not climb into', () => {
     const { peaks, bands } = waveform(120, [
       { to: 60, peak: 0.4, band: QUIET },
       { to: 120, peak: 0.9, band: FULL },
     ])
     const sections = mapSong(peaks, bands, 120)?.sections ?? []
-    expect(sections.map((section) => section.kind)).toEqual(['quiet', 'full'])
-    expect(sections[1]?.drop).toBe(true)
+    expect(sections.map((section) => section.kind)).toEqual(['quiet', 'build', 'full'])
+    expect(sections[1]?.start).toBeCloseTo(44, 0)
+    expect(sections[2]?.drop).toBe(true)
+  })
+
+  it('makes a short part before a drop all build', () => {
+    const { peaks, bands } = waveform(120, [
+      { to: 40, peak: 0.9, band: FULL },
+      { to: 58, peak: 0.4, band: QUIET },
+      { to: 120, peak: 0.9, band: FULL },
+    ])
+    const sections = mapSong(peaks, bands, 120)?.sections ?? []
+    expect(sections.map((section) => section.kind)).toEqual(['full', 'build', 'full'])
+  })
+
+  // A breakdown keeps its vocal and chords. What it has lost is the low end.
+  it('calls a part quiet when only its bass has gone', () => {
+    const { peaks, bands } = waveform(180, [
+      { to: 60, peak: 0.9, band: FULL },
+      { to: 120, peak: 0.7, band: [0.12, 0.4, 0.4] },
+      { to: 180, peak: 0.9, band: FULL },
+    ])
+    const sections = mapSong(peaks, bands, 180)?.sections ?? []
+    expect(sections[1]?.kind).toBe('quiet')
+  })
+
+  // A dance track's outro keeps the beat and strips the rest, for the next song to mix in over.
+  it('calls a last part the song falls into the outro, though the beat carries on', () => {
+    const { peaks, bands } = waveform(180, [
+      { to: 40, peak: 0.5, band: QUIET },
+      { to: 120, peak: 0.9, band: [0.45, 0.4, 0.4] },
+      { to: 180, peak: 0.6, band: [0.27, 0.15, 0.15] },
+    ])
+    const sections = mapSong(peaks, bands, 180)?.sections ?? []
+    expect(sections.at(-1)).toMatchObject({ kind: 'full', outro: true })
+    expect(sections.at(-2)?.outro).toBe(false)
   })
 
   it('calls a quiet ending the outro even when it does not fade', () => {
@@ -145,6 +186,17 @@ describe('the song map', () => {
     ])
     const sections = mapSong(peaks, bands, 120)?.sections ?? []
     expect(sections.at(-1)).toMatchObject({ kind: 'quiet', outro: true })
+  })
+
+  // A live medley whose second song is the quieter one falls just the same.
+  it('does not call half the track an outro', () => {
+    const { peaks, bands } = waveform(400, [
+      { to: 150, peak: 0.9, band: [0.45, 0.4, 0.4] },
+      { to: 400, peak: 0.6, band: [0.2, 0.2, 0.2] },
+    ])
+    const sections = mapSong(peaks, bands, 400)?.sections ?? []
+    expect(sections).toHaveLength(2)
+    expect(sections.every((section) => !section.outro)).toBe(true)
   })
 
   it('allows more slack on a long track, where a point covers more time', () => {

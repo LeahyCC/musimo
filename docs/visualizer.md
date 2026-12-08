@@ -141,7 +141,7 @@ Follow the song        the song's parts and its beat  ──► a change where a
 
 Classic hears every frame. Follow the song hears only while something uses it (the timing, a moving mix, split or speed, or a trace), so with those off a frame costs what it did before; switched on mid-song it takes a few seconds to find the beat. Whichever is chosen:
 
-- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music starts with the 106 that were sorted by watching them (see [which presets the music picks from](#which-presets-the-music-picks-from)). The other 362 were sorted from their equations, so with all of them even a better detector picks from piles that may not mean what they say.
+- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music starts with the base pack's 106 (see [which presets the music picks from](#which-presets-the-music-picks-from)). Nobody has scored any of the 468 by watching them draw, so even a better detector picks from piles that may not mean what they say.
 - With two presets at once, each change swaps one of the two.
 - Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
 - With reduced motion set on the device, Classic is used at its calm pace (a change at most every 8 s, melting over 2.7 s), whatever is chosen, and nothing moves between changes.
@@ -196,19 +196,41 @@ newest samples  ──► five bands ──► onsets ──► tempo and the ne
         a part starts ──► new picture      (a drop cuts on its hit: loud pile, 0.35 s melt)
         every 8 bars  ──► new picture      (16 in a quiet part and in the outro)
         every 4 bars  ──► new split        (full parts, two presets held; nothing loads, so it is instant)
-        a build       ──► nothing: the picture holds until the drop
+        a build       ──► nothing: the picture holds through the run-up to a drop
         no beat       ──► a new picture every 22 to 28 s, slowly, on a phrase when one starts
 ```
 
-**The map.** `song-map.ts` reads the 800 point waveform the seek bar already fetched (`player/waveform/{trackId}`). Each point's bass, mids and highs are measured against that band's average over the song, so "full" is a share of the song's own usual level. A boundary is where the next 8 s differ enough from the last 8 s. A drop is a boundary where the bass comes in. A build is the stretch before a drop where the level keeps climbing, and the outro is a fade to the end or a quiet last part. The bar heights are not used for fullness: they are stretched to the song's own range, and a pad's swells looked like sections. A point is 0.3 s of a four minute song and 4.5 s of an hour long mix, so a boundary is "about here". No bands (an old server) or a song under 30 s means no map, and the detector goes by ear alone.
+**The map.** `song-map.ts` reads the 800 point waveform the seek bar already fetched (`player/waveform/{trackId}`). Each point's bass, mids and highs are measured against that band's average over the song, so "full" is a share of the song's own usual level.
+
+- A **boundary** is where the next 8 s differ enough from the last 8 s.
+- A part is **quiet** when its fullness is under 0.7 of the song's average, or its bass alone is. A breakdown keeps its vocal and its chords; what it has lost is the low end.
+- A **drop** is a boundary where the bass comes in.
+- A **build** is the run-up to a drop, where the picture holds: the climb in level where there is one, and otherwise the last 16 s. Many builds do not get louder (the bass is pulled out and a riser sits over the top), so every drop gets one.
+- The **outro** is a fade to the end, a quiet last part, or a last part the song falls into that is no more than 90 s and a third of the song. A dance track's outro keeps its beat, so it is paced like a quiet part and gets no new splits.
+
+The bar heights are not used for fullness: they are stretched to the song's own range, and a pad's swells looked like sections. A point is 0.3 s of a four minute song and 4.5 s of an hour long mix, so a boundary is "about here". No bands (an old server) or a song under 30 s means no map, and the detector goes by ear alone.
 
 **Hearing.** A second analyser on the bus hands over the newest samples each frame, a third of a second of them, so a slow frame misses none. `hearing.ts` splits them into five bands and adds up each band's power over every 512 samples (about 11 ms). An onset is a band rising above each of its last three hops, which a drum does and a rippling held note does not. Everything is in decibels against the sound's own recent level, so the volume slider does not move anything until the sound is near silence.
 
-**The beat.** `beat-clock.ts` compares eight seconds of onsets with themselves to find the beat's length (60 to 200 a minute, preferring the one nearer 120 where half and double fit as well), then fits a grid to them. Beats are predicted, so a change is asked for before its beat by as long as a preset usually takes to appear (the last nine loads, `data-cut-ms`), less the time the sound takes to reach the speakers. A beat is only counted on after it has held for 8 s, and needs about one onset a second to exist at all.
+**A hit** is a low onset that lands 6 dB above the hardest the low end has hit in the last few seconds. It compares peaks with peaks, so it is known on the kick itself. A drop is cut on its hit when it has one. A mapped drop with no hit (in drum and bass the kick is as hard in the build, and the low end fills in under it) is still cut hard, on the first beat after it was due, as long as the sound has drums in it.
+
+**The beat.** `beat-clock.ts` compares eight seconds of onsets with themselves to find the beat's length (60 to 200 a minute), then fits a grid to them. Where half and double fit, it firmly prefers the one nearer 120, counts a repeat at two beats for nearly as much as one at one beat, and leaves a tempo it holds only for one that fits clearly better. Half or double would still count bars, at another pace; moving between them is what loses the count. Beats are predicted, so a change is asked for before its beat by as long as a preset usually takes to appear (the last nine loads, `data-cut-ms`), less the time the sound takes to reach the speakers. A beat is only counted on after it has held for 8 s, and needs about one onset a second to exist at all.
+
+**Checked on real songs.** The made-up clips are too clean, and three rules that passed on them failed on the first real song (Zedd's Spectrum, Deniz Koyu Remix, read from the file and run offline; nothing was played):
+
+```text
+the made-up clip                          the real song
+silence under the build, then the drop    the build's low end peaks 9 dB under the drop's
+an onset on every beat                    an onset on every other beat; one beat apart repeats 0.0 to 0.4
+the level climbs through the build        the level stays flat; the bass is pulled out
+the outro fades to nothing                the outro keeps its beat for a minute
+```
+
+With those four fixed, on that song: the tempo holds at 128 from the first bar to the last, both drops are cut hard within 25 ms of their first kick with no other hit heard in six and a half minutes, both builds hold, and the outro slows down. It makes 19 pictures where Classic makes 146. Five other songs it was not tuned on (pop, drum and bass, an acoustic version, Aphex Twin, a live Doors medley) give maps that match what the waveform shows and 6 to 22 pictures a song, against 42 to 150. That is six songs. Whether it feels right is still someone watching.
 
 **What it cannot know.** Nothing in the sound says reliably which beat is the first of a bar. Bars are counted from the first sound of the song, and again from each part's start and each hit, since that is where phrases start. Between those the beat is right and the bar may be a beat or two off. A stored beat and downbeat grid for the whole song would fix this (see [not built yet](#not-built-yet)).
 
-- With no map, a hit still cuts hard, at most every 8 s, and busy sound counts as a full part.
+- With no map, a hit still cuts hard, at most every 8 s, and busy sound counts as a full part. A drop that falls on a bar line where a change was already due gets that change.
 - A change by hand is waited out for 8 s.
 - No two changes of any kind land within a second of each other.
 

@@ -178,6 +178,9 @@ const BEATS_IN_BAR = 4
 const SEEK_SECONDS = 2
 // A new song's first note reads as a hit against the silence before it. It is not one.
 const SETTLE_SECONDS = 3
+// Things starting a second. On the test clips a pad scores 0.1, a solo voice 0.5 and strummed
+// strings 3 or more, so anything over one a second has something struck in it.
+const SOME_DRUMS = 1
 // With no map, sound this busy is treated as a full part, and anything calmer as quiet.
 const BUSY_ENOUGH = 2.5
 // No two moments of any kind closer than this, so nothing can flash faster than once a second.
@@ -238,7 +241,7 @@ export function createSongDetector(options: SongOptions = SONG_DEFAULTS) {
       if (into >= 0) handled = index
       return undefined
     }
-    const calm = section.kind === 'quiet'
+    const calm = section.kind === 'quiet' || section.outro
     const scene: Scene = calm ? 'soft' : 'pulse'
     const blend = calm ? options.blendQuiet : options.blendFull
     if (sound.time - lastMoment < FLASH_SECONDS) {
@@ -271,20 +274,28 @@ export function createSongDetector(options: SongOptions = SONG_DEFAULTS) {
     if (!(sound.steady && beat) && !late) return undefined
     handled = index
     if (beat) decided = beat.index
+    // A drop whose first kick is no harder than the build's (the low end fills in under it
+    // instead) is still a drop, as long as the sound has drums in it: a steady beat, or one too
+    // broken to count (drum and bass) with things still starting in it. Strings that swell to a
+    // peak get an ordinary change.
+    const drums = sound.steady || sound.busy >= SOME_DRUMS
+    if (section.drop && drums) return startPart(sound, 'hard', options.blendDrop)
     return startPart(sound, scene, blend)
   }
 
   /** The change a bar line asks for, if this beat is one that is due. */
   function onTheBar(sound: Sound, clear: boolean, outro: boolean): SongMoment | undefined {
     if (anchor === undefined) return undefined
-    const every = kind === 'quiet' ? options.quietBars : options.fullBars
+    // The outro winds down like a quiet part, even while its beat carries on.
+    const calm = kind === 'quiet' || outro
+    const every = calm ? options.quietBars : options.fullBars
     for (const beat of [lastBeat, sound.upcoming]) {
       if (!beat || beat.index <= decided) continue
       const count = beat.index - anchor
       const bars = count / BEATS_IN_BAR
       const due = count > 0 && Number.isInteger(bars)
       const wanted = due && bars % every === 0 ? 'preset' : 'split'
-      if (!due || (wanted === 'split' && (kind !== 'full' || bars % options.splitBars !== 0))) {
+      if (!due || (wanted === 'split' && (calm || bars % options.splitBars !== 0))) {
         if (beat === lastBeat) decided = beat.index
         continue
       }
@@ -298,8 +309,8 @@ export function createSongDetector(options: SongOptions = SONG_DEFAULTS) {
       if (!clear || sound.time < waitUntil || sound.time - lastPicture < gap) continue
       return picture(
         sound,
-        kind === 'quiet' ? 'soft' : 'pulse',
-        kind === 'quiet' ? options.blendQuiet : options.blendFull,
+        calm ? 'soft' : 'pulse',
+        calm ? options.blendQuiet : options.blendFull,
         gap,
       )
     }
