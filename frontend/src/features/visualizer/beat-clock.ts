@@ -17,10 +17,15 @@ const UPDATE_SECONDS = 0.25
 // 200 and 60 beats a minute. Outside these a song is felt at half or double the number.
 const SHORTEST_BEAT_SECONDS = 0.3
 const LONGEST_BEAT_SECONDS = 1
-// Where two tempos fit equally well (60 and 120, say), the one nearer two beats a second wins,
-// which is where most music is felt. `PRIOR_OCTAVES` is how gently it prefers it.
+// Where two tempos fit (60 and 120, say), the one nearer two beats a second wins, which is where
+// most music is felt. `PRIOR_OCTAVES` is how firmly it prefers it: at this width a beat twice as
+// long counts for a third as much. It has to be firm. On a real dance track the onsets repeated
+// every two beats far better than every beat (a clap, a bass line), and with a gentler preference
+// the clock moved between 64 and 128 all through the song. Half or double would still count
+// bars, only at another pace. Changing between them is what loses the count.
 const USUAL_BEAT_SECONDS = 0.5
-const PRIOR_OCTAVES = 1
+const PRIOR_OCTAVES = 0.6
+const TWO_BEATS_COUNT = 0.75
 /** The least sound needed before a tempo is believed. */
 const WARM_SECONDS = 4
 // How well the onsets repeat at the beat's length, 0 to 1. On the test clips drums score 0.9,
@@ -36,8 +41,9 @@ const LOSE_UPDATES = 12
 const NOTICE_DB = 3
 const SPARSE_ONSETS_A_SECOND = 0.75
 // A new tempo within this share of the old one is the same tempo, drifting. A different one has
-// to win this many times running before the grid moves to it.
+// to fit this much better than the one in use, this many times running, before the grid moves.
 const SAME_TEMPO = 0.06
+const RIVAL_FITS_BETTER = 1.3
 const RIVAL_UPDATES = 4
 // How much of a measured timing error is taken up each update. A grid that is off by more than
 // a quarter of a beat, three times running, has slipped and is set again.
@@ -118,8 +124,10 @@ export function createBeatClock(hopSeconds: number) {
   }
 
   // A beat is believed more when two beats apart repeats as well, and when it is near the usual.
+  // Two beats count for nearly as much as one: where the onsets only fall on every other beat
+  // (an intro with a clap and no kick), the beat is still half of what repeats.
   const score = (lag: number) =>
-    ((repeats[lag] ?? 0) + 0.5 * (repeats[2 * lag] ?? 0)) *
+    ((repeats[lag] ?? 0) + TWO_BEATS_COUNT * (repeats[2 * lag] ?? 0)) *
     Math.exp(-0.5 * (Math.log2((lag * hopSeconds) / USUAL_BEAT_SECONDS) / PRIOR_OCTAVES) ** 2)
 
   // The top of a curve through three points: how far from the middle one, -0.5 to 0.5.
@@ -128,12 +136,17 @@ export function createBeatClock(hopSeconds: number) {
     return bend < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (before - after)) / bend)) : 0
   }
 
-  /** The beat's length in hops, to a fraction, and how well the onsets repeat at it. */
+  /**
+   * The beat's length in hops, to a fraction, how well it fits, and how well the onsets repeat at
+   * it. The repeat is taken at one beat or at two, whichever is better: music whose onsets fall
+   * on every other beat still has a beat.
+   */
   function findTempo() {
     let best = shortest
     for (let lag = shortest; lag <= longest; lag++) if (score(lag) > score(best)) best = lag
     const offset = peakOffset(score(best - 1), score(best), score(best + 1))
-    return { hops: best + offset, repeat: Math.max(0, repeats[best] ?? 0) }
+    const repeat = Math.max(0, repeats[best] ?? 0, repeats[2 * best] ?? 0)
+    return { hops: best + offset, fit: score(best), repeat: Math.min(1, repeat) }
   }
 
   // The newest onsets `back` hops ago, between whole hops.
@@ -182,11 +195,18 @@ export function createBeatClock(hopSeconds: number) {
     if (steady && weak >= LOSE_UPDATES) steady = false
     if (confidence < LOSE) return
 
+    const inUse = Math.round(period / hopSeconds)
+    const holds =
+      steady &&
+      Math.max(score(inUse - 1), score(inUse), score(inUse + 1)) * RIVAL_FITS_BETTER >= tempo.fit
     if (period === 0 || Math.abs(found - period) <= SAME_TEMPO * period) {
       period = period === 0 ? found : period + NUDGE * (found - period)
       rivalRuns = 0
+    } else if (holds) {
+      // Another tempo fits a little better this time, but the one in use still fits. Stay.
+      rivalRuns = 0
     } else {
-      // Another tempo fits better this time. It has to keep winning before the grid follows.
+      // Another tempo fits clearly better. It has to keep winning before the grid follows.
       rivalRuns = Math.abs(found - rival) <= SAME_TEMPO * found ? rivalRuns + 1 : 1
       rival = found
       if (rivalRuns < RIVAL_UPDATES && steady) return

@@ -1,11 +1,19 @@
-"""Song picking for MusicBot: filters, the audio gates, the fill and the recheck."""
+"""Song picking: the filters, the audio gates, the fill and the recheck.
+
+This is the bottom of the music bot. The engine and the chat sit above it and it imports
+neither: it reads the library through the store, the player and the audio profiles, and
+calls no model.
+"""
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from backend.core.audio_recipes import Recipe
+from pydantic import ValidationError
+
+from backend.core.audio_recipes import Recipe, recipe_for
 from backend.core.store import Store
 from backend.core.text import normalize
 from backend.library.audio_profile import (
@@ -14,7 +22,7 @@ from backend.library.audio_profile import (
     encode_phrase,
     percentile_bands,
 )
-from backend.library.bot_ollama import BotError
+from backend.library.bot_error import BotError
 from backend.library.bot_plan import (
     ARTIST_CAP,
     MATCHED,
@@ -22,14 +30,14 @@ from backend.library.bot_plan import (
     AudioGates,
     BotRequest,
     Kept,
-    Leaning,
-    SearchPlan,
+    Search,
     ValidateSelection,
     _add_within,
     _same_artist,
     _uses_tempo,
-    merge_plan,
     negation_only,
+    uses_energy,
+    uses_scalar,
     widen_single_bpm,
 )
 from backend.library.bot_text import (
@@ -49,63 +57,109 @@ from backend.library.duration import (
     fit,
     length_ms,
 )
+from backend.library.engine_contract import Filters, SearchFilters
 from backend.library.genres import matches_genres
 from backend.library.player import LibraryView, Player, StoredSong, playlist_number, song_list
 from backend.library.selection import (
     Drawn,
     broad_order,
     need_for,
+    new_seed,
     refine_order,
 )
 
 
-class SelectMixin:
-    """The song-picking half of MusicBot. It reads what MusicBot sets in __init__."""
+def _reference_tags(filters: Filters, reference: StoredSong | None) -> Filters:
+    """The filters of "more like this" without an embedding recipe. Only saved tags establish
+    similarity then, so the reference song's genres, or its artist when it has none, join."""
+    if reference is None or not (reference.artist or reference.genre or reference.genres):
+        raise BotError("Choose a reference song with artist or genre tags first.", 422)
+    if reference.genres or reference.genre:
+        return filters.model_copy(update={"genres": list(reference.genres) or [reference.genre]})
+    return filters.model_copy(update={"artists": [reference.artist]})
 
-    store: Store
-    player: Player
-    profiles: AudioProfiles
-    new_seed: Callable[[], int]
-    active_recipes: Callable[[], tuple[Recipe | None, Recipe | None]]
 
-    def _liked(self) -> set[str]:
+def _fits_plan(filters: Filters) -> bool:
+    """Whether the names fit the limits of a plan. Typed names were checked on the way in, but
+    saved tags have no limit on their length or number."""
+    try:
+        SearchFilters(artists=filters.artists, genres=filters.genres)
+    except ValidationError:
+        return False
+    return True
+
+
+class Selector:
+    """Picks the songs of a search from the library, and rechecks a picked list."""
+
+    def __init__(
+        self,
+        store: Store,
+        player: Player,
+        profiles: AudioProfiles | None = None,
+        new_seed: Callable[[], int] = new_seed,
+    ):
+        self.store = store
+        self.player = player
+        self.profiles = profiles or AudioProfiles(store)
+        # Where a library search gets its generation seed when the request names none.
+        self.new_seed = new_seed
+
+    def active_recipes(self) -> tuple[Recipe | None, Recipe | None]:
+        """The scalar and embedding recipes the settings name. Empty, or unregistered, is off."""
+        settings = self.store.current()
+        scalar = recipe_for(settings.audio_scalar_recipe) if settings.audio_scalar_recipe else None
+        embedding = (
+            recipe_for(settings.audio_embedding_recipe) if settings.audio_embedding_recipe else None
+        )
+        if scalar is not None and scalar.kind != "scalar":
+            scalar = None
+        if scalar is not None:
+            scalar = replace(scalar, energy=settings.audio_energy)
+        if embedding is not None and embedding.kind != "embedding":
+            embedding = None
+        return scalar, embedding
+
+    def liked(self) -> set[str]:
         number = playlist_number(self.player.liked_id())
         return set(song_list(self.store.playlist(number))) if number is not None else set()
 
-    def _matches(self, song: StoredSong, plan: SearchPlan, liked: set[str], now: datetime) -> bool:
-        if plan.artists and not any(_same_artist(song.artist, name) for name in plan.artists):
+    def _matches(
+        self, song: StoredSong, filters: SearchFilters, liked: set[str], now: datetime
+    ) -> bool:
+        if filters.artists and not any(_same_artist(song.artist, name) for name in filters.artists):
             return False
-        if any(_same_artist(song.artist, name) for name in plan.exclude_artists):
+        if any(_same_artist(song.artist, name) for name in filters.exclude_artists):
             return False
-        if plan.genres and not matches_genres(
-            tuple(plan.genres), song.genres or ((song.genre,) if song.genre else ())
+        if filters.genres and not matches_genres(
+            tuple(filters.genres), song.genres or ((song.genre,) if song.genre else ())
         ):
             return False
-        if plan.year_from is not None and song.year < plan.year_from:
+        if filters.year_from is not None and song.year < filters.year_from:
             return False
-        if plan.year_to is not None and (not song.year or song.year > plan.year_to):
+        if filters.year_to is not None and (not song.year or song.year > filters.year_to):
             return False
-        if plan.favourites and song.song_id not in liked:
+        if filters.favourites and song.song_id not in liked:
             return False
-        if plan.history == "unplayed" and song.play_count > 0:
+        if filters.history == "unplayed" and song.play_count > 0:
             return False
-        if plan.history in {"played", "familiar"} and song.play_count <= 0:
+        if filters.history in {"played", "familiar"} and song.play_count <= 0:
             return False
-        if song.duration < plan.min_seconds or (
-            plan.max_seconds is not None and song.duration > plan.max_seconds
+        if song.duration < filters.min_seconds or (
+            filters.max_seconds is not None and song.duration > filters.max_seconds
         ):
             return False
-        if plan.target_seconds and not (math.isfinite(song.duration) and song.duration > 0):
+        if filters.target_seconds and not (math.isfinite(song.duration) and song.duration > 0):
             return False
-        if plan.exclude_played_days and song.play_count > 0 and not song.last_played:
+        if filters.exclude_played_days and song.play_count > 0 and not song.last_played:
             return False
-        if plan.exclude_played_days and song.last_played:
+        if filters.exclude_played_days and song.last_played:
             try:
                 played = datetime.fromisoformat(song.last_played.replace("Z", "+00:00"))
                 if played.tzinfo is None:
                     played = played.replace(tzinfo=UTC)
                 cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(
-                    days=plan.exclude_played_days - 1
+                    days=filters.exclude_played_days - 1
                 )
                 if played >= cutoff:
                     return False
@@ -115,69 +169,60 @@ class SelectMixin:
 
     def resolve(
         self,
-        plan: SearchPlan,
+        search: Search,
         request: BotRequest,
         now: datetime | None = None,
-        total_length: TotalLength | None = None,
         kept: Kept | None = None,
-        leaning: Leaning | None = None,
+        open_ids: Sequence[str] = (),
     ) -> dict[str, object]:
-        """`now` pins the local clock for a caller that records it; None reads it here.
-        `total_length` is the structured intent's total-length comparator. The chat never sets
-        it, so its `target_seconds` fill is unchanged. `kept` is an edit's kept and excluded
-        songs (see Kept); the chat never sets it either, nor `leaning` (see Leaning)."""
-        if total_length is not None and (plan.target_seconds or plan.add_count):
-            raise BotError("A total length replaces target_seconds and add_count.", 422)
+        """Pick the songs of one search. Its filters are the contract's `Filters`, so the
+        total length, the songs never picked and the discovery lean are read from there.
+
+        `now` pins the local clock for a caller that records it; None reads it here. `kept` is
+        an edit's kept songs (see Kept). `open_ids` are the songs of the proposal a refinement
+        or an edit was made from, which a discovery lean leans against. A follow-up is not
+        merged here: the search is the whole request."""
+        total_length = search.filters.total_length
+        if total_length is not None and search.filters.target_seconds:
+            raise BotError("A total length replaces target_seconds.", 422)
         kept = kept or Kept()
-        leaning = leaning or Leaning()
-        if kept.ids and plan.scope != "library":
+        if kept.ids and search.scope != "library":
             raise BotError("Kept songs belong to a library search.", 422)
-        if leaning.mode != "balanced" and plan.scope != "library":
+        if search.filters.discovery != "balanced" and search.scope != "library":
             raise BotError("Discovery belongs to a library search.", 422)
-        plan = merge_plan(request.previous, plan)
-        if plan.action not in {"clarify", "unsupported"}:
-            plan = plan.model_copy(update={"suggestions": []})
-        # The person's Look in choice wins over the model's scope for this one request.
-        if request.scope is not None:
-            plan = plan.model_copy(update={"scope": request.scope})
         scalar, embedding = self.active_recipes()
-        plan = self._refuse_unmeasured(plan, scalar, embedding)
-        if plan.action != "search":
-            return _reply(plan, [], 0.0, 0.0, plan.explanation, request)
-        plan = widen_single_bpm(plan)
+        search = self._refuse_unmeasured(search, scalar, embedding)
+        if search.action != "search":
+            return _reply(search, [], 0.0, 0.0, search.explanation, request)
+        # From here the action and scope are settled, and only the filters change.
+        scope = search.scope
+        filters = widen_single_bpm(search.filters)
         view = self.player.view()
-        order = list(
-            dict.fromkeys(request.queue_ids if plan.scope == "queue" else request.proposal_ids)
-        )
-        if plan.scope != "library" and not order:
+        order = list(dict.fromkeys(request.queue_ids if scope == "queue" else request.proposal_ids))
+        if scope != "library" and not order:
             raise BotError("There is no selection to refine. Ask for a library search first.", 422)
         reference = view.stored.get(request.reference_id or request.current_id or "")
-        if plan.similar_to_current and embedding is None:
-            if reference is None or not (reference.artist or reference.genre or reference.genres):
-                raise BotError("Choose a reference song with artist or genre tags first.", 422)
-            # Without an embedding recipe, only saved tags establish similarity.
-            if reference.genres or reference.genre:
-                plan = plan.model_copy(
-                    update={"genres": list(reference.genres) or [reference.genre]}
-                )
-            else:
-                plan = plan.model_copy(update={"artists": [reference.artist]})
-        elif plan.sound and embedding is not None and negation_only(plan.sound):
-            plan = plan.model_copy(update={"sound": ""})
-        gates, miss, seed_vector = self._gates(plan, scalar, embedding, reference, view)
-        if seed_vector is None and miss is None and plan.sound and embedding is not None:
-            seed_vector = encode_phrase(embedding, plan.sound)
+        # The reply's plan lists the names searched for, unless they are tags it cannot hold.
+        echo_names = True
+        if filters.similar_to_current and embedding is None:
+            filters = _reference_tags(filters, reference)
+            echo_names = _fits_plan(filters)
+        elif filters.sound and embedding is not None and negation_only(filters.sound):
+            filters = filters.model_copy(update={"sound": ""})
+        gates, miss, seed_vector = self._gates(filters, scalar, embedding, reference, view)
+        if seed_vector is None and miss is None and filters.sound and embedding is not None:
+            seed_vector = encode_phrase(embedding, filters.sound)
             if seed_vector is None:
                 raise BotError("That description could not be read. Try other words.", 422)
         if now is None:
             now = datetime.now(ZoneInfo(self.store.current().music_timezone))
-        liked = self._liked()
+        liked = self.liked()
         # Every in-scope match is gated, then ordered. No song metadata is sent to Ollama here,
         # and files are only checked while the list is being filled. A refinement walks the
         # person's own order.
         songs: Iterable[StoredSong] = (
             view.stored.values()
-            if plan.scope == "library"
+            if scope == "library"
             else (view.stored[sid] for sid in order if sid in view.stored)
         )
         matched: list[StoredSong] = []
@@ -185,20 +230,20 @@ class SelectMixin:
         octave: set[str] = set()
         missing = {"missing_scalar": 0, "missing_vector": 0}
         # Kept songs are placed as they are, and excluded ones never come back.
-        skip = kept.excluded | set(kept.ids)
+        skip = set(filters.exclude_ids) | set(kept.ids)
         for song in songs:
             if song.song_id in skip:
                 continue
-            if miss is not None or not self._matches(song, plan, liked, now):
+            if miss is not None or not self._matches(song, filters, liked, now):
                 continue
-            verdict = gates.verdict(plan, song)
+            verdict = gates.verdict(filters, song)
             if verdict in MATCHED:
                 matched.append(song)
                 if verdict == "octave":
                     octave.add(song.song_id)
             elif verdict != "out":
                 missing[verdict] += 1
-        seed_song = reference if plan.similar_to_current else None
+        seed_song = reference if filters.similar_to_current else None
         if seed_song is not None:
             # The seed of "more like this" is never its own match, so it must not set the scale
             # of fit either. _fill keeps the same rule as a safety net.
@@ -224,12 +269,12 @@ class SelectMixin:
         if seed_vector is not None and gates.vectors is not None:
             scores = gates.vectors.cosine(seed_vector)
             relevance = {s.song_id: round(scores.get(s.song_id, -2.0), 6) for s in matched}
-        elif plan.history == "familiar":
+        elif filters.history == "familiar":
             relevance = {s.song_id: round(math.log1p(s.play_count), 6) for s in matched}
         retained: list[StoredSong] = []
         # A fixed number of new songs after the kept ones: the limit and the fill add no more.
         fixed = kept.new_songs
-        adding = fixed if fixed is not None else plan.add_count
+        adding = fixed or 0
         if kept.ids or fixed is not None:
             # The engine checked that each is still in the library with a file. A number with
             # nothing kept still means "this many", so it caps the limit the same way.
@@ -238,36 +283,25 @@ class SelectMixin:
             retained = [view.stored[sid] for sid in kept.ids]
             if len(retained) + adding > MAX_SELECTION_SONGS:
                 raise BotError("Adding those songs would exceed the 500-song selection limit.", 422)
-            limit = len(retained) + adding if fixed is not None else max(plan.limit, len(retained))
-            plan = plan.model_copy(update={"limit": limit})
-        elif plan.add_count:
-            # Keep the old order, rechecking every retained song against the new filters/files.
-            retained = [
-                view.stored[sid]
-                for sid in dict.fromkeys(request.proposal_ids)
-                if sid in view.stored
-                and self._matches(view.stored[sid], plan, liked, now)
-                and gates.verdict(plan, view.stored[sid]) in MATCHED
-                and self.player.local_file(sid) is not None
-            ]
-            retained_ids = {song.song_id for song in retained}
-            matched = [song for song in matched if song.song_id not in retained_ids]
-            if len(retained) + plan.add_count > MAX_SELECTION_SONGS:
-                raise BotError("Adding those songs would exceed the 500-song selection limit.", 422)
-            plan = plan.model_copy(update={"limit": len(retained) + plan.add_count})
+            limit = (
+                len(retained) + adding if fixed is not None else max(filters.limit, len(retained))
+            )
+            filters = filters.model_copy(update={"limit": limit})
+        # What the fills and the reply read: the search with the filters as they now stand.
+        search = replace(search, filters=filters)
         shown = frozenset(request.shown_ids)
         generation_seed: int | None = None
         drawn: Drawn | None = None
         prefer: dict[str, int] | None = None
-        if plan.scope == "library":
-            prefer = _lean(leaning, matched, view, request, kept)
+        if scope == "library":
+            prefer = _lean(filters.discovery, open_ids, matched, view, request, kept)
             generation_seed = (
                 request.generation_seed if request.generation_seed is not None else self.new_seed()
             )
             need = need_for(
-                plan.limit,
+                filters.limit,
                 adding,
-                total_length.seconds if total_length is not None else plan.target_seconds,
+                total_length.seconds if total_length is not None else filters.target_seconds,
                 [s.duration for s in matched],
             )
             drawn = broad_order(
@@ -296,12 +330,10 @@ class SelectMixin:
         candidates = [view.stored[sid] for sid in walk]
         duration: dict[str, object] | None = None
         if total_length is None:
-            tracks, total = self._fill(
-                view, plan, retained, candidates, seed_song, fixed is None and not plan.add_count
-            )
+            tracks, total = self._fill(view, search, retained, candidates, seed_song, fixed is None)
         else:
             tracks, total, duration = self._fill_total(
-                view, plan, candidates, seed_song, total_length, unknown_length, retained, fixed
+                view, search, candidates, seed_song, total_length, unknown_length, retained, fixed
             )
         added = tracks[len(retained) :]
         added_ids = {str(t["id"]) for t in added}
@@ -317,7 +349,7 @@ class SelectMixin:
             )
             tracks = tracks[: len(retained)] + added
         reused = [sid for sid in added_ids if sid in shown] if drawn is not None else []
-        shortfall = max(0, plan.target_seconds - total)
+        shortfall = max(0, filters.target_seconds - total)
         if total_length is not None and duration is not None and not duration["met"]:
             # Only a floor can be short. An unmet ceiling picked nothing shorter instead.
             if total_length.mode not in ("under", "at_most"):
@@ -326,9 +358,9 @@ class SelectMixin:
         summary = (
             f"{len(tracks)} {noun}, {round(total / 60, 1)} minutes. Based on saved library tags."
         )
-        if plan.favourites:
+        if filters.favourites:
             summary += " Favourites are songs in your Liked playlist."
-        if plan.exclude_played_days:
+        if filters.exclude_played_days:
             summary += f" Recent plays excluded using {self.store.current().music_timezone}."
         if duration is not None:
             summary += _duration_sentence(duration, fixed)
@@ -346,7 +378,6 @@ class SelectMixin:
             and drawn.sampled
             and added
             and len(added) < len(matched)
-            and not adding
             and fixed is None
         ):
             fits = set(relevance.values()) if relevance is not None else set()
@@ -357,7 +388,7 @@ class SelectMixin:
             else:
                 summary += f" Picked from your most played of {len(matched):,} matches."
         if prefer is not None and added:
-            summary += _lean_sentence(leaning.mode, [prefer[str(t["id"])] for t in added])
+            summary += _lean_sentence(filters.discovery, [prefer[str(t["id"])] for t in added])
         if reused:
             repeats = (
                 "1 song repeats from an earlier answer"
@@ -384,20 +415,24 @@ class SelectMixin:
                 else f" {by_octave} of these matched at half or double their measured tempo."
             )
         library = list(view.stored.values())
-        if plan.uses_scalar() and scalar is not None and gates.scalar is not None:
+        if uses_scalar(filters) and scalar is not None and gates.scalar is not None:
             # Energy is only on with its setting, so say what the search actually read.
             measured = "Tempo and energy" if scalar.energy else "Tempo"
             summary += f" {measured} from {scalar.id}:" + _coverage(
-                gates.scalar, library, missing["missing_scalar"], _uses_tempo(plan)
+                gates.scalar, library, missing["missing_scalar"], _uses_tempo(filters)
             )
-        if plan.similar_to_current and embedding is None:
+        if filters.similar_to_current and embedding is None:
             summary += " Similarity uses artist or genre tags, not audio analysis."
-        elif (plan.similar_to_current or plan.sound) and embedding is not None:
+        elif (filters.similar_to_current or filters.sound) and embedding is not None:
             summary += f" Similarity uses the {embedding.id} sound profile:" + _coverage(
                 gates.vectors, library, missing["missing_vector"]
             )
+        if not echo_names:
+            # Left out whole, never cut, which would name other music. The server refuses a plan
+            # over its limits when it comes back, and `validate` reads the reference's tags again.
+            search = search.with_filters(artists=[], genres=[])
         return _reply(
-            plan,
+            search,
             tracks,
             total,
             shortfall,
@@ -408,35 +443,36 @@ class SelectMixin:
         )
 
     def _refuse_unmeasured(
-        self, plan: SearchPlan, scalar: Recipe | None, embedding: Recipe | None
-    ) -> SearchPlan:
+        self, search: Search, scalar: Recipe | None, embedding: Recipe | None
+    ) -> Search:
         """Clear audio fields a recipe that is off cannot answer, and refuse a search on them.
 
-        The fields are cleared on every action, so a model that filled them on a question
-        cannot carry them into the next search through merge_plan.
+        The fields are cleared on every action, so a question that filled them does not echo
+        them back in its plan, where a follow-up would pick them up.
         """
+        filters = search.filters
         cleared: dict[str, object] = {}
-        if scalar is None and plan.uses_scalar():
+        if scalar is None and uses_scalar(filters):
             cleared.update(
                 {name: "" for name in ("tempo", "energy", "energy_compared", "tempo_compared")},
                 tempo_min=None,
                 tempo_max=None,
             )
-        elif scalar is not None and not scalar.energy and plan.uses_energy():
+        elif scalar is not None and not scalar.energy and uses_energy(filters):
             cleared.update(energy="", energy_compared="")
         # "More like this" keeps one rank key, the reference song, so a phrase beside it is
         # dropped rather than refused.
-        phrase = plan.sound if not plan.similar_to_current else ""
-        if plan.sound and (
-            plan.similar_to_current or embedding is None or not embedding.text_aligned
+        phrase = filters.sound if not filters.similar_to_current else ""
+        if filters.sound and (
+            filters.similar_to_current or embedding is None or not embedding.text_aligned
         ):
             cleared["sound"] = ""
-        if plan.action != "search":
-            return plan.model_copy(update=cleared) if cleared else plan
+        if search.action != "search":
+            return search.with_filters(**cleared) if cleared else search
         refusal = ""
-        if scalar is None and plan.uses_scalar():
+        if scalar is None and uses_scalar(filters):
             refusal = "Tempo and energy need audio analysis, which is not enabled."
-        elif scalar is not None and not scalar.energy and plan.uses_energy():
+        elif scalar is not None and not scalar.energy and uses_energy(filters):
             refusal = (
                 "Energy is not measured well enough to use yet, so it is switched off. Tempo works."
             )
@@ -445,25 +481,18 @@ class SelectMixin:
         elif phrase and embedding is not None and not embedding.text_aligned:
             refusal = f"The {embedding.id} analysis cannot read a description of a sound."
         if not refusal:
-            return plan.model_copy(update=cleared) if cleared else plan
-        return plan.model_copy(
-            update={
-                **cleared,
-                "action": "unsupported",
-                "explanation": refusal,
-                "suggestions": [],
-            }
-        )
+            return search.with_filters(**cleared) if cleared else search
+        return replace(search.with_filters(**cleared), action="unsupported", explanation=refusal)
 
     def _gates(
         self,
-        plan: SearchPlan,
+        filters: SearchFilters,
         scalar: Recipe | None,
         embedding: Recipe | None,
         reference: StoredSong | None,
         view: LibraryView,
     ) -> tuple[AudioGates, str | None, Vector | None]:
-        """The gates for this plan, why nothing can match when the reference song is not
+        """The gates for these filters, why nothing can match when the reference song is not
         measured, and the reference song's vector when "more like this" has one to rank by."""
         rows = self.profiles.profiles(scalar) if scalar is not None else None
         vectors = self.profiles.profiles(embedding) if embedding is not None else None
@@ -471,7 +500,7 @@ class SelectMixin:
         reference_row = None
         miss = None
         seed: Vector | None = None
-        if plan.uses_scalar() and rows is not None:
+        if uses_scalar(filters) and rows is not None:
             # The bands also back half and double tempo, so with energy off there are none.
             if scalar is not None and scalar.energy:
                 energies = [
@@ -480,7 +509,7 @@ class SelectMixin:
                     if (row := rows.fresh(song)) is not None and row.energy is not None
                 ]
                 bands = percentile_bands(energies)
-            if plan.energy_compared or plan.tempo_compared:
+            if filters.energy_compared or filters.tempo_compared:
                 if reference is None:
                     raise BotError("Choose a current or reference song to compare with.", 422)
                 reference_row = rows.fresh(reference)
@@ -489,12 +518,12 @@ class SelectMixin:
                         f"The reference song has no {rows.recipe.id} measurement yet, "
                         "so there is nothing to compare it with."
                     )
-                elif plan.tempo_compared and reference_row.tempo_bpm is None:
+                elif filters.tempo_compared and reference_row.tempo_bpm is None:
                     miss = (
                         f"The reference song has no sure {rows.recipe.id} tempo, "
                         "so there is nothing to compare it with."
                     )
-        if plan.similar_to_current and vectors is not None:
+        if filters.similar_to_current and vectors is not None:
             if reference is None:
                 raise BotError("Choose a reference song first.", 422)
             # The seed must be measured from the file as it is now, like any gated song.
@@ -505,13 +534,13 @@ class SelectMixin:
                 )
             else:
                 seed = vectors.vector(reference.song_id)
-        needs_vector = embedding is not None and bool(plan.similar_to_current or plan.sound)
+        needs_vector = embedding is not None and bool(filters.similar_to_current or filters.sound)
         return AudioGates(rows, bands, reference_row, vectors, needs_vector), miss, seed
 
     def _fill(
         self,
         view: LibraryView,
-        plan: SearchPlan,
+        search: Search,
         retained: list[StoredSong],
         candidates: list[StoredSong],
         seed: StoredSong | None,
@@ -522,16 +551,17 @@ class SelectMixin:
         song length, so a length target does not lean to short or long songs.
 
         The seed of "more like this" is never its own match, nor is another copy of it. A
-        library search, or any search that adds songs to a proposal, keeps the same title by the
-        same artist once and lets an artist fill at most two places unless the plan names it.
-        Refining a proposal or the queue only filters that selection, so neither rule applies
-        there. A song with no artist tag has no artist to cap or to share a title with.
-        Retained proposal songs were checked already; they still count towards both rules, the
-        limit and the length, and are never cut by either. With `to_target` the walk stops
+        library search keeps the same title by the same artist once and lets an artist fill at
+        most two places unless the search names it. Refining a proposal or the queue only
+        filters that selection, so neither rule applies there. A song with no artist tag has no
+        artist to cap or to share a title with. An edit's kept songs are placed as they are;
+        they still count towards both rules, the limit and the length, and are never cut by
+        either. With `to_target` the walk stops
         once the total reaches `target_seconds`; adding a set number of songs does not.
         """
-        capped = plan.scope == "library" or bool(plan.add_count)
-        named = {_artist_key(name) for name in plan.artists}
+        filters = search.filters
+        capped = search.scope == "library"
+        named = {_artist_key(name) for name in filters.artists}
         kept: set[tuple[str, str]] = set()
         seed_key = (
             (normalize(seed.title), _artist_key(seed.artist)) if seed is not None else ("", "")
@@ -546,8 +576,8 @@ class SelectMixin:
             artist_key = _artist_key(song.artist)
             title_key = normalize(song.title)
             if not checked:
-                if len(tracks) >= plan.limit or (
-                    to_target and plan.target_seconds and total >= plan.target_seconds
+                if len(tracks) >= filters.limit or (
+                    to_target and filters.target_seconds and total >= filters.target_seconds
                 ):
                     break
                 if seed is not None and song.song_id == seed.song_id:
@@ -576,7 +606,7 @@ class SelectMixin:
     def _fill_total(
         self,
         view: LibraryView,
-        plan: SearchPlan,
+        search: Search,
         candidates: list[StoredSong],
         seed: StoredSong | None,
         total_length: TotalLength,
@@ -598,8 +628,8 @@ class SelectMixin:
         closest total: the person asked for that many more songs, not a different set.
         """
         kept = retained or []
-        capped = plan.scope == "library"
-        named = {_artist_key(name) for name in plan.artists}
+        capped = search.scope == "library"
+        named = {_artist_key(name) for name in search.filters.artists}
         seed_key = (
             (normalize(seed.title), _artist_key(seed.artist)) if seed is not None else ("", "")
         )
@@ -644,7 +674,7 @@ class SelectMixin:
                 items,
                 [item(song, length(song)) for song in eligible],
                 cut,
-                max(0, plan.limit - len(kept)),
+                max(0, search.filters.limit - len(kept)),
                 ARTIST_CAP,
                 taken=taken,
             )
@@ -698,17 +728,24 @@ class SelectMixin:
             "The selection changed or a file is unavailable. Ask again before applying.", 409
         )
         view = self.player.view()
-        liked = self._liked()
+        liked = self.liked()
         now = datetime.now(ZoneInfo(self.store.current().music_timezone))
         scalar, embedding = self.active_recipes()
-        plan = selection.plan
+        search = selection.plan.search()
         # A plan that leaned on analysis that is now off cannot be rechecked, so it is stale.
-        if self._refuse_unmeasured(plan, scalar, embedding).action != plan.action:
+        if self._refuse_unmeasured(search, scalar, embedding).action != search.action:
             raise changed
-        plan = widen_single_bpm(plan)
+        filters = widen_single_bpm(search.filters)
         reference = view.stored.get(selection.reference_id or selection.current_id or "")
         try:
-            gates, miss, _ = self._gates(plan, scalar, embedding, reference, view)
+            if filters.similar_to_current and embedding is None:
+                if not (filters.artists or filters.genres):
+                    # resolve leaves out tags a plan cannot hold, so they are read again here.
+                    # Tags that would have fit are left alone: such a plan is checked as before.
+                    tagged = _reference_tags(filters, reference)
+                    if not _fits_plan(tagged):
+                        filters = tagged
+            gates, miss, _ = self._gates(filters, scalar, embedding, reference, view)
         except BotError as exc:
             raise changed from exc
         if miss is not None:
@@ -717,8 +754,8 @@ class SelectMixin:
             song = view.stored.get(sid)
             if (
                 song is None
-                or not self._matches(song, plan, liked, now)
-                or gates.verdict(plan, song) not in MATCHED
+                or not self._matches(song, filters, liked, now)
+                or gates.verdict(filters, song) not in MATCHED
                 or self.player.local_file(sid) is None
             ):
                 raise changed

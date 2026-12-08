@@ -419,12 +419,6 @@ export const settingsSchema = z.object({
     locked: false,
   }),
   ollama_model: field(z.string()).default({ value: '', origin: 'default', locked: false }),
-  // The old search-plan chat. Off, so chat goes through the engine. No page switch.
-  music_bot_legacy_chat: field(z.boolean()).default({
-    value: false,
-    origin: 'default',
-    locked: false,
-  }),
   music_timezone: field(z.string()).default({ value: 'UTC', origin: 'default', locked: false }),
   // Song characteristic recipes the bot may read. Empty is off. Older servers send neither.
   audio_scalar_recipe: field(z.string()).default({ value: '', origin: 'default', locked: false }),

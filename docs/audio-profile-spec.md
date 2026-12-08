@@ -9,7 +9,7 @@ music file ──► worker container ──► lease API (FastAPI) ──► au
                decode, measure       checks the file,         (SQLite)
                (no database)         lease and recipe              │
                                                                    ▼
-chat ──► model writes a filter plan ──► MusicBot.resolve gates and ranks real songs
+chat ──► model writes a filter plan ──► Selector.resolve gates and ranks real songs
          (never song ids, SQL or paths)   from the player view
 ```
 
@@ -159,7 +159,7 @@ The caps come from `.env`: `MUSIMO_WORKER_CPUS`, `MUSIMO_WORKER_MEMORY`, `MUSIMO
 
 ## How the bot ranks
 
-`SearchPlan` (`backend/library/bot_plan.py`) carries the audio fields below, all empty by default. While a recipe setting is empty, the prompt keeps the refusal: mood, energy, tempo, instruments and vocals are `unsupported`, and genres never stand in for them. The service enforces it too: a plan that fills one anyway becomes `unsupported` with its fields cleared.
+`SearchFilters` (`backend/library/engine_contract.py`) carries the audio fields below, all empty by default. While a recipe setting is empty, the prompt keeps the refusal: mood, energy, tempo, instruments and vocals are `unsupported`, and genres never stand in for them. The service enforces it too: a plan that fills one anyway becomes `unsupported` with its fields cleared.
 
 With a scalar recipe active (`backend/library/audio_profile.py` holds the bands):
 
@@ -173,7 +173,7 @@ With a scalar recipe active (`backend/library/audio_profile.py` holds the bands)
 
 With a text-aligned embedding recipe active, `sound` is a phrase of up to 120 characters. A phrase that is only a negation ("no vocals") is cleared, because an embedding reads the negation as the thing named. With both `similar_to_current` and `sound`, the reference song's vector wins and the phrase is dropped.
 
-`MusicBot.resolve` then works through every stored song in scope:
+`Selector.resolve` then works through every stored song in scope:
 
 1. **Gates.** Artist, genre, year, duration, favourites, play history, exclusions, scope. Audio gates need a fresh done row on the active recipe. Every gate is hard and none is relaxed to fill a list.
 2. **Order.** One rank key, never blended. `similar_to_current` ranks by cosine to the seed's vector, a sound phrase by cosine to its text encoding, and `history: familiar` keeps played songs and ranks by `log1p(play_count)`. Anything else has no rank key: every match fits equally. On "more like this" the seed and copies of it are removed first. A library search then draws the order ([Broad selection](#broad-selection)). A proposal or queue refinement keeps the person's order (`refine_order`).
@@ -279,7 +279,8 @@ The licences of the analysis pieces are in [third-party notices](../THIRD_PARTY_
 | `backend/core/store.py`                                                  | Drops a removed song's rows                                        |
 | `backend/library/audio_profile.py`                                       | Rows, lease and queue, energy bands, cosine                        |
 | `backend/api/audio_worker_api.py`                                        | The internal lease routes                                          |
-| `backend/library/bot_plan.py`, `bot_prompts.py`, `bot_select.py`         | `SearchPlan`, `AudioGates`, `system_prompt`, `MusicBot.resolve`    |
+| `backend/library/engine_contract.py`                                     | `SearchFilters`: the tempo, energy and sound fields                |
+| `backend/library/bot_plan.py`, `bot_prompts.py`, `bot_select.py`         | `AudioGates`, `interpretation_prompt`, `Selector.resolve`          |
 | `backend/library/selection.py`                                           | The seeded draw and the refinement order                           |
 | `backend/library/audio_analysis.py`, `backend/api/audio_analysis_api.py` | The Song analysis page's service and routes                        |
 | `frontend/src/features/analysis/`                                        | The page                                                           |

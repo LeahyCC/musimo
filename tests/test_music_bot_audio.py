@@ -14,25 +14,27 @@ from pathlib import Path
 import httpx
 import numpy as np
 from pydantic import ValidationError
-from test_music_bot import plan, result_ids
+from test_music_bot import interpretation, plan, result_ids
 from test_player import tag, write_wav
 
 from backend.core.audio_recipes import RECIPES, SCALAR_RECIPE, Recipe, TextEncoder, registered
 from backend.core.models import Settings, SettingsPatch
 from backend.core.store import Store
 from backend.library.audio_profile import Profile, ProfileSet, percentile_bands
-from backend.library.index import Library
-from backend.library.music_bot import (
+from backend.library.bot_error import BotError
+from backend.library.bot_plan import (
     AudioGates,
-    BotError,
     BotRequest,
-    MusicBot,
     SearchPlan,
     ValidateSelection,
     negation_only,
-    system_prompt,
+    uses_scalar,
     widen_single_bpm,
 )
+from backend.library.bot_prompts import interpretation_prompt
+from backend.library.bot_select import Selector
+from backend.library.index import Library
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 from backend.library.selection import broad_order
 
@@ -64,7 +66,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         self.music = self.root / "music"
         self.music.mkdir()
         self.store = Store(self.root / "state.sqlite3")
-        self.store.update({"ollama_model": "fixture", "music_bot_legacy_chat": True})
+        self.store.update({"ollama_model": "fixture"})
         self.player = Player(self.store, [self.music])
         self.library = Library(self.store, [self.music], asyncio.Event())
         for index, (title, artist, *_) in enumerate([*SONGS, ("Isle", "Quarry", 0.0, 0.0, ())]):
@@ -86,11 +88,12 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"capabilities": ["completion"]})
             self.chat_bodies.append(json.loads(request.content))
             return httpx.Response(
-                200, json={"done": True, "message": {"content": json.dumps(plan().model_dump())}}
+                200, json={"done": True, "message": {"content": json.dumps(interpretation())}}
             )
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
 
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
@@ -115,7 +118,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
                     (song.song_id, recipe, song.size, song.mtime_ns, *values),
                 )
             self.store.db.commit()
-        self.bot.profiles.generation += 1
+        self.selector.profiles.generation += 1
 
     @contextmanager
     def embedding_on(self, recipe: Recipe, encoder: TextEncoder | None = None) -> Iterator[None]:
@@ -140,7 +143,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
             current_id=current_id,
             generation_seed=generation_seed,
         )
-        return self.bot.resolve(query, request)
+        return self.selector.resolve(query.search(), request)
 
     def titles(self, result: dict[str, object]) -> list[str]:
         names = {sid: title for title, sid in self.ids.items()}
@@ -166,7 +169,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(query.action, "unsupported")
                 self.assertIn("not enabled", query.explanation)
                 self.assertEqual(refused["tracks"], [])
-                self.assertFalse(query.uses_scalar())
+                self.assertFalse(uses_scalar(query))
                 self.assertEqual(query.sound, "")
         # "More like this" copies the reference song's genres and says so.
         result = self.resolve(plan(similar_to_current=True), reference_id=self.ids["Gale"])
@@ -268,7 +271,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         self.store.update({"audio_scalar_recipe": SCALAR_RECIPE, "audio_energy": True})
         self.measure()
         selection = ValidateSelection(ids=[self.ids["Anchor"]], plan=plan(tempo="fast"))
-        self.bot.validate(selection)
+        self.selector.validate(selection)
         with self.store.lock:
             self.store.db.execute(
                 "UPDATE library_files SET size=size+1 WHERE song_id=?", (self.ids["Anchor"],)
@@ -277,22 +280,24 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         self.store.bump_library_revision()
         self.assertNotIn("Anchor", self.titles(self.resolve(plan(tempo="fast"))))
         with self.assertRaises(BotError) as refused:
-            self.bot.validate(selection)
+            self.selector.validate(selection)
         self.assertEqual(refused.exception.status, 409)
         # A compared gate needs its reference at Play time too.
         compared = plan(energy_compared="calmer")
-        self.bot.validate(
+        self.selector.validate(
             ValidateSelection(
                 ids=[self.ids["Ember"]], plan=compared, reference_id=self.ids["Fathom"]
             )
         )
         with self.assertRaises(BotError) as refused:
-            self.bot.validate(ValidateSelection(ids=[self.ids["Ember"]], plan=compared))
+            self.selector.validate(ValidateSelection(ids=[self.ids["Ember"]], plan=compared))
         self.assertEqual(refused.exception.status, 409)
         # A plan built on analysis that was turned off since is stale as well.
         self.store.update({"audio_scalar_recipe": ""})
         with self.assertRaises(BotError) as refused:
-            self.bot.validate(ValidateSelection(ids=[self.ids["Ember"]], plan=plan(tempo="fast")))
+            self.selector.validate(
+                ValidateSelection(ids=[self.ids["Ember"]], plan=plan(tempo="fast"))
+            )
         self.assertEqual(refused.exception.status, 409)
 
     def test_an_embedding_recipe_ranks_more_like_this_by_cosine(self) -> None:
@@ -417,7 +422,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
             selection = ValidateSelection(
                 ids=[self.ids["Anchor"]], plan=alike, reference_id=self.ids["Gale"]
             )
-            self.bot.validate(selection)
+            self.selector.validate(selection)
             with self.store.lock:
                 self.store.db.execute(
                     "UPDATE library_files SET size=size+1 WHERE song_id=?", (self.ids["Gale"],)
@@ -428,7 +433,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(miss["tracks"], [])
             self.assertIn("no embed-test sound profile yet", str(miss["summary"]))
             with self.assertRaises(BotError) as refused:
-                self.bot.validate(selection)
+                self.selector.validate(selection)
             self.assertEqual(refused.exception.status, 409)
 
     def test_audio_fields_are_cleared_on_a_question_while_the_recipes_are_off(self) -> None:
@@ -437,9 +442,9 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         )
         query = SearchPlan.model_validate(asked["plan"])
         self.assertEqual((query.action, query.tempo, query.sound), ("clarify", "", ""))
-        # Carried into the next search through merge_plan, the field is gone, so a tag
-        # search is not refused for a tempo nobody asked for.
-        result = self.bot.resolve(plan(), BotRequest(prompt="fixture", previous=query))
+        # The plan that comes back is searchable as it is, so a tag search that carries it
+        # on is not refused for a tempo nobody asked for.
+        result = self.resolve(query.model_copy(update={"action": "search"}))
         self.assertEqual(SearchPlan.model_validate(result["plan"]).action, "search")
         self.assertTrue(result["tracks"])
 
@@ -518,41 +523,39 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(negation_only(phrase), phrase)
 
     def test_the_prompt_follows_the_active_recipes(self) -> None:
-        off = system_prompt(None, None)
-        self.assertIn("Mood, energy, tempo, instruments and vocals need audio analysis", off)
-        self.assertIn('"Calmer music needs audio analysis, which is not enabled."', off)
+        off = interpretation_prompt(None, None)
+        self.assertIn("Energy, tempo, mood, instruments and vocals need audio analysis", off)
         self.assertNotIn("energy_compared", off)
-        scalar = system_prompt(SCALAR, None)
-        self.assertIn('energy_compared "calmer"', scalar)
+        scalar = interpretation_prompt(SCALAR, None)
+        self.assertIn('filters.energy_compared "calmer"', scalar)
         self.assertIn(
             "Mood, instruments and vocals need audio analysis that is not enabled", scalar
         )
         self.assertIn("similar_to_current (artist and saved genres only)", scalar)
-        self.assertNotIn("goes in sound", scalar)
-        text = system_prompt(None, EMBED)
-        self.assertIn("goes in sound", text)
+        self.assertNotIn("filters.sound", scalar)
+        text = interpretation_prompt(None, EMBED)
+        self.assertIn("filters.sound, up to 120 characters", text)
         self.assertIn("Energy and tempo need audio analysis that is not enabled", text)
-        self.assertIn("make the rest calmer. Use action unsupported", text)
-        plain = system_prompt(SCALAR, PLAIN)
-        self.assertIn('sound stays ""', plain)
+        plain = interpretation_prompt(SCALAR, PLAIN)
+        self.assertIn("Descriptions of how music sounds are unsupported.", plain)
         self.assertIn("measured sound similarity", plain)
-        # Asking again is a repeat of the search, whatever analysis is on.
+        # Asking again is another set of the same search, whatever analysis is on.
         for prompt in (off, scalar, text, plain):
-            self.assertIn('"Another set", "different songs", "something else" or "again"', prompt)
+            self.assertIn('"A different batch", "other songs", "something else"', prompt)
 
     async def test_chat_sends_the_prompt_for_the_settings(self) -> None:
         await self.bot.chat(BotRequest(prompt="rock"))
         messages = self.chat_bodies[-1]["messages"]
         assert isinstance(messages, list)
-        self.assertEqual(messages[0]["content"], system_prompt(None, None))
+        self.assertEqual(messages[0]["content"], interpretation_prompt(None, None))
         self.store.update({"audio_scalar_recipe": SCALAR_RECIPE, "audio_energy": True})
         await self.bot.chat(BotRequest(prompt="rock"))
         messages = self.chat_bodies[-1]["messages"]
         assert isinstance(messages, list)
-        self.assertEqual(messages[0]["content"], system_prompt(SCALAR, None))
+        self.assertEqual(messages[0]["content"], interpretation_prompt(SCALAR, None))
         schema = self.chat_bodies[-1]["format"]
         assert isinstance(schema, dict)
-        self.assertIn("energy_compared", schema["properties"])
+        self.assertIn("energy_compared", schema["$defs"]["FilterSet"]["properties"])
 
     def test_settings_accept_empty_and_registered_recipes_only(self) -> None:
         self.assertEqual(Settings().audio_scalar_recipe, "")
@@ -576,7 +579,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         self.store.update({"audio_scalar_recipe": SCALAR_RECIPE, "audio_energy": True})
         self.assertEqual(self.store.current().audio_scalar_recipe, SCALAR_RECIPE)
         self.store.update({"audio_scalar_recipe": ""})
-        self.assertEqual(self.bot.active_recipes(), (None, None))
+        self.assertEqual(self.selector.active_recipes(), (None, None))
 
 
 @dataclass(frozen=True)

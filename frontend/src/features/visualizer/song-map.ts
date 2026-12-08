@@ -47,7 +47,9 @@ const BAND_AVERAGE = 0.25
 const BASS_WEIGHT = 0.6
 // A band at twice its average is as full as it gets: one cymbal crash should not outweigh a part.
 const FULLEST = 2
-/** A part under this share of the song's average fullness is quiet. */
+// A part is quiet when it is under this share of the song's average fullness, or its bass alone
+// is under this share of the song's average bass. A breakdown keeps its vocal and its chords, so
+// its fullness stays up. What it has lost is the low end.
 const QUIET_BELOW = 0.7
 // How much sound either side of a point is compared, and how different the two must be (in shares
 // of the song's average) to be a boundary. A pad that swells and falls every few seconds differs
@@ -61,18 +63,26 @@ const SHORTEST_SECTION_SECONDS = 8
 const DROP_CHANGE = 0.5
 const DROP_BASS = 0.8
 const DROP_BASS_CHANGE = 0.5
-// A build is the stretch before a drop where the level keeps rising. It may wobble by `SLIP` on
-// the way, must rise by `BUILD_RISE` of the song's range in all, and is this long at most.
+// A build is the run-up to a drop, where the picture holds. Where the level keeps rising into the
+// drop, it is that climb: it may wobble by `SLIP` on the way, must rise by `BUILD_RISE` of the
+// song's range in all, and is this long at most. Many builds do not climb in level at all (the
+// bass is pulled out and a riser comes in over it), so with no climb it is the last
+// `RUN_UP_SECONDS`, eight bars at 120 beats a minute.
 const SMOOTH_SECONDS = 1.5
 const SLIP = 0.03
 const BUILD_RISE = 0.15
 const LONGEST_BUILD_SECONDS = 32
 const SHORTEST_BUILD_SECONDS = 4
+const RUN_UP_SECONDS = 16
 // A fade-out: the level falling to the end by this much of the song's range, over this long.
 const FADE_FALL = 0.4
 const SHORTEST_FADE_SECONDS = 5
 const FLAT_SECONDS = 3
 const LONGEST_FADE_SECONDS = 60
+// An outro the song falls into is a minute or so. A live medley whose second song is the quieter
+// one falls just the same, and that is half the track, not a way out.
+const LONGEST_OUTRO_SECONDS = 90
+const LONGEST_OUTRO_SHARE = 1 / 3
 /** A song shorter than this has no shape worth mapping. */
 const SHORTEST_SONG_SECONDS = 30
 const LEAST_SLACK_SECONDS = 1
@@ -166,20 +176,28 @@ export function mapSong(
       const rises =
         (cut - from) * each >= SHORTEST_BUILD_SECONDS &&
         (level[top] ?? 0) - (level[from] ?? 0) >= BUILD_RISE
-      if (rises) {
-        // A build that reaches back to the last boundary is that whole section.
-        const last = parts[parts.length - 1]
-        if (last && from - last.at < least / 2) last.kind = 'build'
-        else parts.push({ at: from, kind: 'build', drop: false, outro: false })
-      }
+      if (!rises) from = Math.max(floor, cut - points(RUN_UP_SECONDS))
+      // A build that reaches back to the last boundary, or nearly, is that whole section.
+      const last = parts[parts.length - 1]
+      if (last && from - last.at < least / 2) last.kind = 'build'
+      else parts.push({ at: from, kind: 'build', drop: false, outro: false })
     }
     parts.push({ at: cut, kind: 'full', drop: dropped, outro: false })
   })
   if (fades) parts.push({ at: fade, kind: 'quiet', drop: false, outro: true })
+  // A last part that the song falls into, with no fade, is still its way out: the beat carries
+  // on with everything else stripped away, for the next song to be mixed in over.
+  const lastCut = body[body.length - 1]
+  const lastPart = parts[parts.length - 1]
+  const short =
+    lastCut !== undefined &&
+    (count - lastCut) * each <= Math.min(LONGEST_OUTRO_SECONDS, length * LONGEST_OUTRO_SHARE)
+  if (!fades && lastCut !== undefined && lastPart && short)
+    lastPart.outro = change(full, lastCut) <= -BOUNDARY_CHANGE
 
   const sections = parts.map((part, index): Section => {
     const end = parts[index + 1]?.at ?? count
-    const quiet = mean(full, part.at, end) < QUIET_BELOW
+    const quiet = Math.min(mean(full, part.at, end), mean(bass, part.at, end)) < QUIET_BELOW
     return {
       start: part.at * each,
       end: end * each,

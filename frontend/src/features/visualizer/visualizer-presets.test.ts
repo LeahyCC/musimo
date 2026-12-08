@@ -130,26 +130,26 @@ describe('preset scenes', () => {
     expect(autoPoolSize('all')).toBe(PRESET_NAMES.length - WATCHED_UNSEEN_PRESETS.length)
   })
 
-  it('keeps the sorted pool to the base pack, in the piles it was first given', () => {
-    expect(presetsForScene('soft', 'sorted')).toEqual(SOFT_PRESETS)
-    expect(presetsForScene('pulse', 'sorted')).toEqual(PULSE_PRESETS)
-    expect(presetsForScene('hard', 'sorted')).toEqual(HARD_PRESETS)
-    const sorted = [...SOFT_PRESETS, ...PULSE_PRESETS, ...HARD_PRESETS]
-    expect(new Set(sorted).size).toBe(sorted.length)
-    expect(autoPoolSize('sorted')).toBe(sorted.length)
+  it('keeps the base pool to the base pack, in the piles it was first given', () => {
+    expect(presetsForScene('soft', 'base')).toEqual(SOFT_PRESETS)
+    expect(presetsForScene('pulse', 'base')).toEqual(PULSE_PRESETS)
+    expect(presetsForScene('hard', 'base')).toEqual(HARD_PRESETS)
+    const base = [...SOFT_PRESETS, ...PULSE_PRESETS, ...HARD_PRESETS]
+    expect(new Set(base).size).toBe(base.length)
+    expect(autoPoolSize('base')).toBe(base.length)
     // Every one of them draws: none is a name the packs dropped or one left out as broken.
-    for (const name of sorted) expect(PRESET_NAMES).toContain(name)
-    for (const name of sorted) expect(presetPack(name)).toBe('base')
+    for (const name of base) expect(PRESET_NAMES).toContain(name)
+    for (const name of base) expect(presetPack(name)).toBe('base')
   })
 
-  it('starts on the sorted pool, and takes all only when asked', () => {
-    expect(autoPool('')).toBe('sorted')
-    expect(autoPool('sorted')).toBe('sorted')
-    expect(autoPool('everything')).toBe('sorted')
+  it('starts on the base pool, and takes all only when asked', () => {
+    expect(autoPool('')).toBe('base')
+    expect(autoPool('base')).toBe('base')
+    expect(autoPool('everything')).toBe('base')
     expect(autoPool('all')).toBe('all')
   })
 
-  it.each(['sorted', 'all'] as const)(
+  it.each(['base', 'all'] as const)(
     'picks another preset from the %s pile the moment asked for',
     (pool) => {
       const soft = presetsForScene('soft', pool)
@@ -164,10 +164,10 @@ describe('preset scenes', () => {
     },
   )
 
-  it('never leaves the sorted pool while it is the one chosen', () => {
-    const sorted = new Set<string>([...SOFT_PRESETS, ...PULSE_PRESETS, ...HARD_PRESETS])
+  it('never leaves the base pool while it is the one chosen', () => {
+    const base = new Set<string>([...SOFT_PRESETS, ...PULSE_PRESETS, ...HARD_PRESETS])
     for (const scene of ['soft', 'pulse', 'hard'] as const)
       for (const random of [0, 0.25, 0.5, 0.75, 0.999])
-        expect(sorted.has(presetForScene(DEFAULT_PRESET, scene, 'sorted', random))).toBe(true)
+        expect(base.has(presetForScene(DEFAULT_PRESET, scene, 'base', random))).toBe(true)
   })
 })

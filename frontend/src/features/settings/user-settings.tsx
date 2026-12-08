@@ -301,14 +301,15 @@ function VisualizerSettings() {
             aria-describedby="visualizer-auto-pool-note"
             onChange={(event) => setAutoPool(autoPool(event.target.value))}
           >
-            <option value="sorted">The original set ({autoPoolSize('sorted')})</option>
+            <option value="base">The first pack ({autoPoolSize('base')})</option>
             <option value="all">All of them ({autoPoolSize('all')})</option>
           </FieldSelect>
           <p id="visualizer-auto-pool-note" className="text-tiny">
             Each preset is filed as calm, middling or loud, so the picture fits the moment. All of
             them uses every preset that drew when it was watched against a drum loop, and files it
-            by how its picture moved. The original set is the {autoPoolSize('sorted')} Musimo began
-            with, filed from their equations. The preset list and [ and ] always have every preset.
+            by how its picture moved. The first pack is the {autoPoolSize('base')} the music picked
+            from before the other packs were added, filed from their equations. The preset list and
+            [ and ] always have every preset.
           </p>
         </div>
         <div className="grid gap-[6px]">

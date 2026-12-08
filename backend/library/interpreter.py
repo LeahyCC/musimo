@@ -34,9 +34,9 @@ from backend.library.engine_contract import (
     Filters,
     Intent,
     Scope,
+    SearchFilters,
+    reversed_range,
 )
-
-DEFAULT_LIMIT = 500  # Also the maximum, so an unset limit means "no cap".
 
 _log = logging.getLogger("uvicorn.error")
 
@@ -52,57 +52,105 @@ class NamedSong(BaseModel):
     artist: Text | None = Field(default=None)
 
 
-class TotalLengthModel(BaseModel):
+class TotalLengthModel(TotalLength):
     """The whole-list duration comparator, using the same names as `TotalLength`."""
+
+    # `TotalLength` under the name and the description the model's schema has always shown.
+
+
+MAX_SONG_SECONDS = 86400  # The longest song the contract's min_seconds and max_seconds take.
+
+
+class SongLength(BaseModel):
+    """One bound on each song's own length, as the person said it: a word and a round number.
+
+    The contract's `min_seconds` and `max_seconds` are inclusive whole seconds, so "under 4
+    minutes" is 239 and "over 6 minutes" is 361. Asked to do that sum, models were a second
+    out one way or the other from run to run. They write the word here and `FilterSet` does
+    the sum, the same split `total_length` has always had.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    mode: Literal["under", "at_most", "at_least", "over", "about"]
-    seconds: int = Field(ge=1, le=86400)
+    mode: Literal["under", "at_most", "at_least", "over"]
+    seconds: int = Field(ge=1, le=MAX_SONG_SECONDS)
 
 
-class FilterSet(BaseModel):
+def song_bounds(min_seconds: int, max_seconds: int | None) -> list[dict[str, object]]:
+    """`min_seconds` and `max_seconds` as the `song_length` the model writes, so a follow-up
+    is shown the earlier bounds in the shape it has to copy. Inclusive modes keep the numbers
+    exact: 239 goes out as at most 239 and comes back as 239."""
+    bounds: list[dict[str, object]] = []
+    if min_seconds:
+        bounds.append({"mode": "at_least", "seconds": min_seconds})
+    if max_seconds is not None:
+        bounds.append({"mode": "at_most", "seconds": max_seconds})
+    return bounds
+
+
+def shown_filters(filters: dict[str, object]) -> dict[str, object]:
+    """Contract filters in the shape `model_schema` asks for: `song_length` stands where
+    `min_seconds` and `max_seconds` were."""
+    shown: dict[str, object] = {}
+    for name, value in filters.items():
+        if name == "min_seconds":
+            longest = filters.get("max_seconds")
+            shown["song_length"] = song_bounds(
+                value if isinstance(value, int) else 0,
+                longest if isinstance(longest, int) else None,
+            )
+        elif name != "max_seconds":
+            shown[name] = value
+    return shown
+
+
+class FilterSet(SearchFilters):
     """The hard filters of a search, using the engine contract's field names.
 
     `exclude_ids` is omitted because the model expresses removals through the edit block.
     """
 
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    artists: list[Text] = Field(default_factory=list, max_length=10)
-    exclude_artists: list[Text] = Field(default_factory=list, max_length=10)
-    genres: list[Text] = Field(default_factory=list, max_length=10)
-    year_from: int | None = Field(default=None, ge=1000, le=3000)
-    year_to: int | None = Field(default=None, ge=1000, le=3000)
-    favourites: bool = False
-    history: Literal["any", "played", "unplayed", "familiar"] = "any"
-    exclude_played_days: int = Field(default=0, ge=0, le=3650)
-    min_seconds: int = Field(default=0, ge=0, le=86400)
-    max_seconds: int | None = Field(default=None, ge=1, le=86400)
-    target_seconds: int = Field(default=0, ge=0, le=86400)
+    # The fields are the contract's `SearchFilters`: only two are stated here. The total
+    # length is restated because the schema the model is sent names this class. `song_length`
+    # is how the model says `min_seconds` and `max_seconds`: it is folded into them as soon as
+    # the answer is read, so nothing after this class ever sees it set.
     total_length: TotalLengthModel | None = None
-    limit: int = Field(default=DEFAULT_LIMIT, ge=1, le=500)
-    similar_to_current: bool = False
-    tempo: Literal["", "slow", "medium", "fast"] = ""
-    tempo_min: int | None = Field(default=None, ge=1, le=999)
-    tempo_max: int | None = Field(default=None, ge=1, le=999)
-    energy: Literal["", "low", "medium", "high"] = ""
-    energy_compared: Literal["", "calmer", "more_intense"] = ""
-    tempo_compared: Literal["", "slower", "faster"] = ""
-    sound: str = Field(default="", max_length=120)
+    song_length: list[SongLength] = Field(default_factory=list, max_length=2)
+
+    @model_validator(mode="before")
+    @classmethod
+    def no_limit(cls, data: object) -> object:
+        """A null `limit` is no limit asked for. `model_schema` offers the model that null."""
+        if isinstance(data, dict) and "limit" in data and data["limit"] is None:
+            return {name: value for name, value in data.items() if name != "limit"}
+        return data
+
+    @model_validator(mode="after")
+    def fold_song_length(self) -> "FilterSet":
+        """Turn each `song_length` bound into the inclusive second it means.
+
+        A bound given twice, or beside a `min_seconds` or `max_seconds` of its own, is refused:
+        picking one would guess which the person meant.
+        """
+        for bound in self.song_length:
+            if bound.mode in {"under", "at_most"}:
+                longest = bound.seconds - 1 if bound.mode == "under" else bound.seconds
+                if self.max_seconds is not None or longest < 1:
+                    raise ValueError("Each song's longest length is set twice or is under a second")
+                self.max_seconds = longest
+            else:
+                shortest = bound.seconds + 1 if bound.mode == "over" else bound.seconds
+                if self.min_seconds or shortest > MAX_SONG_SECONDS:
+                    raise ValueError("Each song's shortest length is set twice or is over a day")
+                self.min_seconds = shortest
+        self.song_length = []
+        return self
 
     @model_validator(mode="after")
     def ranges(self) -> "FilterSet":
-        if self.year_from and self.year_to and self.year_from > self.year_to:
-            raise ValueError("Year range is reversed")
-        if self.max_seconds is not None and self.min_seconds > self.max_seconds:
-            raise ValueError("Duration range is reversed")
-        if (
-            self.tempo_min is not None
-            and self.tempo_max is not None
-            and self.tempo_min > self.tempo_max
-        ):
-            raise ValueError("Tempo range is reversed")
+        conflict = reversed_range(self)
+        if conflict is not None:
+            raise ValueError(conflict)
         if self.total_length is not None and self.target_seconds:
             raise ValueError("Send total_length or target_seconds, not both")
         return self
@@ -162,33 +210,6 @@ class Reply:
     explanation: str
 
 
-# Filters that are checked explicitly against the capability registry.
-_REGISTRY_FILTER_FIELDS = {
-    "artists",
-    "exclude_artists",
-    "genres",
-    "year_from",
-    "year_to",
-    "favourites",
-    "history",
-    "exclude_played_days",
-    "min_seconds",
-    "max_seconds",
-    "target_seconds",
-    "limit",
-    "total_length",
-    "tempo",
-    "tempo_min",
-    "tempo_max",
-    "energy",
-    "energy_compared",
-    "tempo_compared",
-    "sound",
-}
-
-_SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
-
-
 def _available(registry: list[Capability]) -> set[str]:
     return {item.id for item in registry if item.available}
 
@@ -243,6 +264,33 @@ def _lookup(songs: list[NamedSong], catalogue: Sequence[object]) -> tuple[list[s
     return ids, None
 
 
+# The most artists a filter holds, as `SearchFilters.artists` allows.
+_MAX_ARTISTS = 10
+
+
+def _artists_among(
+    songs: list[NamedSong], catalogue: Sequence[object]
+) -> tuple[list[NamedSong], list[str]]:
+    """Split named songs into the ones to look up as titles and bare names that are artists.
+
+    The model never sees the catalogue, so it cannot tell "play <an artist>" from "play <a
+    title>" and files both as a title. A name given with no artist that is no song's title but
+    is exactly an artist's name is that artist. A title always wins, so no song is lost, and a
+    name that is neither still ends in the "couldn't find" question.
+    """
+    titles = {_normalize(str(getattr(item, "title", ""))) for item in catalogue}
+    known = {_normalize(str(getattr(item, "artist", ""))) for item in catalogue}
+    kept: list[NamedSong] = []
+    artists: list[str] = []
+    for song in songs:
+        key = _normalize(song.title)
+        if song.artist is None and key and key not in titles and key in known:
+            artists.append(song.title)
+        else:
+            kept.append(song)
+    return kept, artists
+
+
 def to_intent(
     interpretation: Interpretation,
     catalogue: Sequence[object],
@@ -285,7 +333,8 @@ def to_intent(
         return Reply("unsupported", f"Scope {interpretation.scope} is not available.")
 
     filters = interpretation.filters
-    used = {name for name in _REGISTRY_FILTER_FIELDS if _filter_set(filters, name)}
+    # Every filter the answer set must be one the registry offers under these settings.
+    used = _filters_set(filters)
     unsupported = sorted(used - available)
     if unsupported:
         return Reply(
@@ -303,7 +352,17 @@ def to_intent(
         # Handled by the registry check above; keep a clear refusal for negated descriptions.
         return Reply("unsupported", "That description cannot be used to search.")
 
-    song_ids, question = _lookup(interpretation.named_songs, catalogue)
+    comparison = filters.similar_to_current or filters.energy_compared or filters.tempo_compared
+    named = interpretation.named_songs
+    if not comparison:
+        named, artists = _artists_among(named, catalogue)
+        wanted = list(dict.fromkeys([*filters.artists, *artists]))
+        if artists and len(wanted) <= _MAX_ARTISTS:
+            filters = filters.model_copy(update={"artists": wanted})
+        else:
+            named = interpretation.named_songs
+
+    song_ids, question = _lookup(named, catalogue)
     if question is not None:
         return Reply("clarify", question)
 
@@ -314,7 +373,6 @@ def to_intent(
     # one after "calmer" with nothing playing answers the question instead of asking again.
     scope = interpretation.scope
     context = Context()
-    comparison = filters.similar_to_current or filters.energy_compared or filters.tempo_compared
     if song_ids and comparison:
         if len(song_ids) != 1:
             return Reply("clarify", "Which one song should I compare with?")
@@ -338,28 +396,10 @@ def to_intent(
         else None
     )
 
+    # Field for field, so a filter added to the contract reaches the intent with no edit here.
     intent_filters = Filters(
-        artists=filters.artists,
-        exclude_artists=filters.exclude_artists,
-        genres=filters.genres,
-        year_from=filters.year_from,
-        year_to=filters.year_to,
-        favourites=filters.favourites,
-        history=filters.history,
-        exclude_played_days=filters.exclude_played_days,
-        min_seconds=filters.min_seconds,
-        max_seconds=filters.max_seconds,
-        target_seconds=filters.target_seconds,
-        total_length=total_length,
-        limit=filters.limit,
-        similar_to_current=filters.similar_to_current,
-        tempo=filters.tempo,
-        tempo_min=filters.tempo_min,
-        tempo_max=filters.tempo_max,
-        energy=filters.energy,
-        energy_compared=filters.energy_compared,
-        tempo_compared=filters.tempo_compared,
-        sound=filters.sound,
+        **{name: getattr(filters, name) for name in SearchFilters.model_fields}
+        | {"total_length": total_length}
     )
 
     return Intent(
@@ -372,26 +412,13 @@ def to_intent(
     )
 
 
-def _filter_set(filters: FilterSet, name: str) -> bool:
-    """Whether a filter is set to a non-default value."""
-    value: object = getattr(filters, name)
-    if name == "limit":
-        return value != DEFAULT_LIMIT
-    if name == "history":
-        return value != "any"
-    if name in ("min_seconds", "exclude_played_days"):
-        return value != 0
-    if name in ("artists", "exclude_artists", "genres"):
-        return bool(value)
-    if name in ("year_from", "year_to", "max_seconds", "tempo_min", "tempo_max"):
-        return value is not None
-    if name == "total_length":
-        return value is not None
-    if name in ("favourites", "similar_to_current"):
-        return bool(value)
-    if name in ("tempo", "energy", "energy_compared", "tempo_compared", "sound"):
-        return bool(value)
-    return bool(value)
+def _filters_set(filters: FilterSet) -> set[str]:
+    """The filters the answer gave a value other than the empty one."""
+    return {
+        name
+        for name, field in FilterSet.model_fields.items()
+        if getattr(filters, name) != field.get_default(call_default_factory=True)
+    }
 
 
 def _extract_json(text: str) -> str | None:
@@ -418,8 +445,18 @@ def model_schema(registry: list[Capability]) -> dict[str, object]:
     key tends to fill it, and `to_intent` refuses an off filter, so a plain search came back
     refused. The prompt still tells the model to answer unsupported for those requests.
 
-    Keys stay optional, as in `Interpretation`: requiring them made models write a leftover
-    edit block on search and clarify replies and added latency.
+    The other top-level keys stay optional, as in `Interpretation`: requiring them made models
+    write a leftover edit block on search and clarify replies and added latency. `scope` is
+    required: left optional, models skipped it and a follow-up on the open list or the queue
+    searched the whole library.
+
+    Inside `filters` every key is required. Ollama holds the answer to the schema's key order,
+    and a model writes keys in the order the request says them. Asked for "favourites from the
+    70s" it wrote `favourites`, could not go back to `year_from`, and the years were dropped.
+    Made to write every key in turn, it decides each one as it gets there. `limit` may be null
+    here, which `FilterSet` reads as no limit: its real empty value is the engine's 500, and a
+    model made to write a number invents one. `min_seconds` and `max_seconds` are not offered:
+    the model writes `song_length` in their place (see `SongLength`).
 
     `Interpretation` still accepts every key, so an off filter sent anyway is still refused.
     """
@@ -427,26 +464,73 @@ def model_schema(registry: list[Capability]) -> dict[str, object]:
     defs = schema.get("$defs")
     filter_set = defs.get("FilterSet") if isinstance(defs, dict) else None
     properties = filter_set.get("properties") if isinstance(filter_set, dict) else None
-    if not isinstance(properties, dict):
+    if not isinstance(filter_set, dict) or not isinstance(properties, dict):
         raise RuntimeError("Interpretation schema has no FilterSet properties")
     # The registry `to_intent` checks, so the schema offers a filter exactly when it is allowed.
     for item in registry:
         if item.group == "filter" and not item.available:
             properties.pop(item.id, None)
+    limit = properties.get("limit")
+    if isinstance(limit, dict):
+        counted = {name: value for name, value in limit.items() if name not in {"default", "title"}}
+        properties["limit"] = {"anyOf": [counted, {"type": "null"}], "default": None}
+    # `song_length` takes the place of the two fields it stands for, so each song's length is
+    # still written before the whole list's.
+    song_length = properties.pop("song_length")
+    ordered: dict[str, object] = {}
+    for name, value in properties.items():
+        if name == "min_seconds":
+            ordered["song_length"] = song_length
+        elif name != "max_seconds":
+            ordered[name] = value
+    filter_set["properties"] = ordered
+    filter_set["required"] = list(ordered)
+    schema["required"] = ["action", "scope"]
     return schema
 
 
-def _validate(text: str) -> Interpretation | str:
-    """`text` as an `Interpretation`, or the validation error text when it is not one."""
-    error = "No JSON object found"
+def _checked(text: str) -> Interpretation | ValidationError | None:
+    """`text` as an `Interpretation`, or why it is not one. None when it holds no JSON at all."""
+    failure: ValidationError | None = None
     # The whole text first: the brace scan ignores strings, so a "}" inside a question would
     # cut a valid answer short.
     for source in dict.fromkeys(item for item in (text.strip(), _extract_json(text)) if item):
         try:
             return Interpretation.model_validate_json(source)
         except ValidationError as exc:
-            error = str(exc)
-    return error
+            failure = exc
+    return failure
+
+
+def _validate(text: str) -> Interpretation | str:
+    """`text` as an `Interpretation`, or the validation error text when it is not one."""
+    result = _checked(text)
+    if isinstance(result, Interpretation):
+        return result
+    return "No JSON object found" if result is None else str(result)
+
+
+# How much of the broken rules the model is told: the first few, as one short line.
+_MAX_RULES = 3
+_RULE_CHARS = 300
+
+
+def broken_rules(text: str) -> str:
+    """The rules `text` broke, as one short line for the model. Empty when it is valid.
+
+    Pydantic's own error text quotes the whole answer and a help link. The model needs only
+    where the fault is and what it is: "filters: Value error, year_from is after year_to".
+    """
+    result = _checked(text)
+    if isinstance(result, Interpretation):
+        return ""
+    if result is None:
+        return "No JSON object found"
+    rules = []
+    for error in result.errors(include_url=False, include_input=False)[:_MAX_RULES]:
+        where = ".".join(str(part) for part in error["loc"])
+        rules.append(f"{where}: {error['msg']}" if where else str(error["msg"]))
+    return "; ".join(rules)[:_RULE_CHARS]
 
 
 def validation_error(text: str) -> str | None:

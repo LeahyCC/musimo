@@ -13,15 +13,13 @@ from test_player import tag, write_wav
 
 from backend.core.audio_recipes import SCALAR_RECIPE, Recipe, registered
 from backend.core.store import Store
+from backend.library.bot_error import BotError
+from backend.library.bot_plan import MISSING_REFERENCE_QUESTION, BotRequest
+from backend.library.bot_prompts import interpretation_prompt
+from backend.library.bot_select import Selector
 from backend.library.engine_contract import CONTRACT_VERSION, Filters, Intent
 from backend.library.index import Library
-from backend.library.music_bot import (
-    MISSING_REFERENCE_QUESTION,
-    BotError,
-    BotRequest,
-    MusicBot,
-    interpretation_prompt,
-)
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 from backend.library.proposals import Proposals
 
@@ -73,6 +71,8 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.outage = ""
         self.paths: list[str] = []
         self.chat_bodies: list[dict[str, object]] = []
+        self.outputs: list[object] = []
+        self.done_reason = "stop"
 
         async def transport(request: httpx.Request) -> httpx.Response:
             self.paths.append(request.url.path)
@@ -86,11 +86,21 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json=self.metadata)
             body = json.loads(request.content)
             self.chat_bodies.append(body)
-            content = self.output if isinstance(self.output, str) else json.dumps(self.output)
-            return httpx.Response(200, json={"done": True, "message": {"content": content}})
+            # `outputs` answers the calls in order. Once it is empty, every call gets `output`.
+            answer = self.outputs.pop(0) if self.outputs else self.output
+            content = answer if isinstance(answer, str) else json.dumps(answer)
+            return httpx.Response(
+                200,
+                json={
+                    "done": True,
+                    "done_reason": self.done_reason,
+                    "message": {"content": content},
+                },
+            )
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
         self.playback = self._playback()
 
     async def asyncTearDown(self) -> None:
@@ -153,7 +163,7 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             scope="library",
             filters=Filters(genres=["Soul & Funk"]),
         )
-        made = Proposals(self.bot).create(intent.model_dump(), lambda: False)
+        made = Proposals(self.selector).create(intent.model_dump(), lambda: False)
         proposal = made["proposal"]
         assert isinstance(proposal, dict)
         return str(proposal["id"])
@@ -178,7 +188,7 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     (song.song_id, SCALAR_RECIPE, song.size, song.mtime_ns, bpm, energy),
                 )
             self.store.db.commit()
-        self.bot.profiles.generation += 1
+        self.selector.profiles.generation += 1
 
     async def test_valid_search_runs_through_the_engine(self) -> None:
         result = await self.chat()
@@ -327,7 +337,9 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
     async def test_malformed_output_is_repaired_once(self) -> None:
         called: list[str] = []
 
-        async def repair_once(text: str, schema: dict[str, object]) -> str:
+        async def repair_once(
+            messages: list[dict[str, str]], text: str, schema: dict[str, object]
+        ) -> str:
             called.append(text)
             return json.dumps(
                 {
@@ -499,8 +511,11 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(name, keys)
         self.assertNotIn("energy_compared", keys)
         self.assertIn("exclude_artists", keys)
-        # Optional, as validation has them: required keys made models add a stray edit block.
-        self.assertNotIn("required", self.sent_filter_set())
+        # Every filter left is required, so the model decides each one in the schema's order.
+        sent = self.sent_filter_set()
+        properties = sent["properties"]
+        assert isinstance(properties, dict)
+        self.assertEqual(sent["required"], list(properties))
         self.assertNotIn("filters.sound", str(self.chat_bodies[-1]["messages"]))
 
     async def test_the_sent_schema_offers_tempo_and_energy_with_a_scalar_recipe(self) -> None:
@@ -529,12 +544,72 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Descriptions of how music sounds are unsupported.", messages)
         self.assertNotIn("filters.sound", messages)
 
-    async def test_the_repair_call_gets_the_same_schema(self) -> None:
+    async def test_the_repair_call_is_held_to_the_schema_and_a_smaller_limit(self) -> None:
         self.output = "not json"
         await self.chat()
         first, repair = self.chat_bodies[-2], self.chat_bodies[-1]
-        system = repair["messages"][0]["content"]  # type: ignore[index]
-        self.assertTrue(str(system).endswith(json.dumps(first["format"])))
+        self.assertEqual(repair["format"], first["format"])
+        first_options, repair_options = first["options"], repair["options"]
+        assert isinstance(first_options, dict) and isinstance(repair_options, dict)
+        self.assertEqual(first_options["num_predict"], 1200)
+        self.assertEqual(repair_options["num_predict"], 400)
+        # Everything else is the first call's, so Ollama keeps the model and its prompt loaded.
+        del first_options["num_predict"], repair_options["num_predict"]
+        del first["messages"], repair["messages"]
+        self.assertEqual(repair, first)
+
+    async def test_the_repair_call_asks_the_request_again_with_the_broken_rule(self) -> None:
+        self.output = {
+            "action": "search",
+            "filters": {"genres": ["Soul & Funk"], "year_from": 1999, "year_to": 1990},
+        }
+        await self.chat()
+        first, repair = self.chat_bodies[-2]["messages"], self.chat_bodies[-1]["messages"]
+        assert isinstance(first, list) and isinstance(repair, list)
+        # The model sees the request again, not only its broken answer.
+        self.assertEqual(repair[: len(first)], first)
+        refused, note = repair[len(first) :]
+        self.assertEqual(refused, {"role": "assistant", "content": json.dumps(self.output)})
+        self.assertEqual(note["role"], "user")
+        self.assertIn("filters: Value error, Year range is reversed", note["content"])
+        # The rule, not pydantic's dump of the answer and its help link.
+        self.assertNotIn("input_value", note["content"])
+        self.assertNotIn("errors.pydantic.dev", note["content"])
+
+    async def test_a_refused_range_is_fixed_by_the_repair_call(self) -> None:
+        filters = {"genres": ["Soul & Funk"], "year_from": 1999, "year_to": 1980}
+        self.outputs = [
+            {"action": "search", "filters": filters},
+            {"action": "search", "filters": filters | {"year_from": 1980, "year_to": 1999}},
+        ]
+        result = await self.chat()
+        self.assertEqual(len(self.chat_bodies), 2)
+        self.assertEqual(result["action"], "search")
+        self.assertEqual(self.ids_of(result), [self.ids["Rock Bottom Ada Vance"]])
+
+    async def test_a_repair_that_breaks_the_rule_again_is_not_asked_twice(self) -> None:
+        self.output = {"action": "search", "filters": {"year_from": 1999, "year_to": 1980}}
+        result = await self.chat()
+        self.assertEqual(len(self.chat_bodies), 2)
+        self.assertEqual(result["action"], "unsupported")
+        self.assertIn("could not be read", str(result["summary"]))
+        self.assertEqual(result["ids"], [])
+        self.assertEqual(self._proposals(), 0)
+
+    async def test_an_answer_cut_off_at_the_token_limit_is_not_repaired(self) -> None:
+        self.output = '{"action": "search", "scope": "library"'
+        self.done_reason = "length"
+        result = await self.chat()
+        self.assertEqual(len(self.chat_bodies), 1)
+        self.assertEqual(result["action"], "unsupported")
+        self.assertIn("could not be read", str(result["summary"]))
+        self.assertEqual(result["ids"], [])
+
+    async def test_a_long_refused_answer_is_cut_before_it_is_sent_back(self) -> None:
+        self.output = "x" * 5000
+        await self.chat()
+        refused = self.chat_bodies[-1]["messages"][-2]  # type: ignore[index]
+        self.assertEqual(refused, {"role": "assistant", "content": "x" * 1500})
 
     async def test_pause_is_reported_and_not_played(self) -> None:
         self.interpretation(action="pause")
@@ -555,14 +630,101 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(filters["genres"], ["Soul & Funk"])
         self.assertNotIn("Jazz", filters["genres"])
 
-    async def test_latest_proposal_beats_a_previous_plan(self) -> None:
+    async def test_latest_proposal_beats_an_older_pages_card_plan(self) -> None:
+        # An older page names no proposal. It sends its card's songs and plan.
         self.make_proposal()
-        await self.chat(BotRequest(prompt="fixture", previous=plan(genres=["Jazz"])))
+        await self.chat(
+            BotRequest(
+                prompt="fixture",
+                previous=plan(genres=["Jazz"]),
+                proposal_ids=[self.ids["Rock Bottom Ada Vance"]],
+            )
+        )
         previous = self.sent_previous()
         assert isinstance(previous, dict)
         filters = previous["filters"]
         assert isinstance(filters, dict)
         self.assertEqual(filters["genres"], ["Soul & Funk"])
+
+    async def search_then_nothing(self, **second: object) -> tuple[str, dict[str, object]]:
+        """A search that finds songs and is stored as the page stores it, then a follow-up
+        to that card that finds none. Returns the proposal id and the empty answer."""
+        self.interpretation(filters={"genres": ["Soul & Funk"], "year_from": 1980})
+        first = await self.chat(BotRequest(prompt="80s soul"))
+        made = Proposals(self.selector).create(first["intent"], lambda: False)
+        proposal = made["proposal"]
+        assert isinstance(proposal, dict)
+        proposal_id = str(proposal["id"])
+        self.interpretation(**second)
+        empty = await self.chat(
+            BotRequest.model_validate(
+                {
+                    "prompt": "jazz from 1920, not Orchard",
+                    "previous": first["plan"],
+                    "proposal_ids": self.ids_of(first),
+                    "proposal_id": proposal_id,
+                }
+            )
+        )
+        self.assertEqual(empty["action"], "search")
+        self.assertEqual(empty["tracks"], [])
+        return proposal_id, empty
+
+    def after_nothing(self, prompt: str, empty: dict[str, object]) -> BotRequest:
+        # An empty result stores no proposal, so the page has no id and no songs to send.
+        return BotRequest.model_validate(
+            {"prompt": prompt, "previous": empty["plan"], "proposal_ids": []}
+        )
+
+    async def test_a_followup_keeps_the_filters_of_a_search_that_found_nothing(self) -> None:
+        jazz = {"genres": ["Jazz"], "year_from": 1920, "exclude_artists": ["Orchard"]}
+        _, empty = await self.search_then_nothing(filters=jazz)
+        self.interpretation(filters=jazz | {"year_from": 1930})
+        await self.chat(self.after_nothing("ok, the 1930s then", empty))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        self.assertNotIn("proposal_id", previous)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["genres"], ["Jazz"])
+        self.assertEqual(filters["year_from"], 1920)
+        self.assertEqual(filters["exclude_artists"], ["Orchard"])
+
+    async def test_an_edit_after_a_search_that_found_nothing_leaves_the_older_list(self) -> None:
+        proposal_id, empty = await self.search_then_nothing(filters={"genres": ["Jazz"]})
+        self.interpretation(action="edit", edit={"kind": "add", "count": 1})
+        result = await self.chat(self.after_nothing("add one", empty))
+        self.assertEqual(result["action"], "clarify")
+        self.assertNotIn("stored", result)
+        latest = self.store.proposal_revision(proposal_id, None)
+        assert latest is not None
+        self.assertEqual(latest["revision"], 1)
+
+    async def test_a_refinement_that_found_nothing_can_still_narrow_the_same_list(self) -> None:
+        _, empty = await self.search_then_nothing(scope="proposal", filters={"genres": ["Jazz"]})
+        self.interpretation(scope="proposal", filters={"genres": ["Soul & Funk"]})
+        result = await self.chat(self.after_nothing("only the soul then", empty))
+        # The model is told about the empty refinement, and the list it narrowed is still used.
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        self.assertEqual(previous["scope"], "proposal")
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["genres"], ["Jazz"])
+        self.assertEqual(result["action"], "search")
+        self.assertEqual(self.ids_of(result), [self.ids["Rock Bottom Ada Vance"]])
+
+    async def test_a_followup_keeps_the_length_of_a_search_that_found_nothing(self) -> None:
+        length = {"mode": "about", "seconds": 3600}
+        _, empty = await self.search_then_nothing(
+            filters={"genres": ["Jazz"], "total_length": length}
+        )
+        await self.chat(self.after_nothing("ok, soul then", empty))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["total_length"], length)
 
     async def test_no_card_does_not_pull_the_latest_proposal(self) -> None:
         self.make_proposal()
@@ -591,10 +753,79 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("edit", str(result["summary"]).casefold())
         self.assertEqual(self._proposals(), 0)
 
-    def test_prompt_covers_the_dev_set_shapes(self) -> None:
-        text = interpretation_prompt(None, None)
-        self.assertIn('{"mode": "about", "seconds": 3600}', text)
-        self.assertIn("play Rock Bottom", text)
-        self.assertIn("anything except rock", text)
+    def test_prompt_states_the_rules_the_cases_stand_for(self) -> None:
+        text = " ".join(interpretation_prompt(None, None).split())
+        self.assertIn('{"mode": "about", "seconds": 3000}', text)
+        self.assertIn("leaving out a genre", text)
         self.assertIn('"stop" means pause', text)
         self.assertIn("carry on", text)
+        self.assertIn("Never ask what kind of music the person wants", text)
+
+    async def test_a_skip_that_names_a_scope_is_still_a_skip(self) -> None:
+        # Both local models answered "skip this one" with scope queue. The queue's songs then
+        # went on the intent and the engine refused a skip the person had asked for.
+        self.interpretation(action="skip", scope="queue")
+        queue = [self.ids["Rock Bottom Ada Vance"]]
+        result = await self.chat(BotRequest(prompt="skip this one", queue_ids=queue))
+        self.assertEqual(result["action"], "skip")
+        self.assertEqual(result["ids"], [])
+        self.assertFalse(result["state_changed"])
+
+    async def test_a_pause_that_names_the_open_list_is_still_a_pause(self) -> None:
+        self.interpretation(action="pause", scope="proposal")
+        result = await self.chat(BotRequest(prompt="pause it"))
+        self.assertEqual(result["action"], "pause")
+
+    async def test_a_bare_name_that_is_an_artist_is_searched_as_that_artist(self) -> None:
+        # The model cannot see the library, so "play Marrow" comes back as a song title.
+        self.interpretation(named_songs=[{"title": "marrow"}])
+        result = await self.chat()
+        self.assertEqual(result["action"], "search")
+        self.assertEqual(result["scope"], "library")
+        self.assertEqual(self.ids_of(result), [self.ids["Paper Lantern Marrow"]])
+        intent = result["intent"]
+        assert isinstance(intent, dict)
+        self.assertEqual(intent["filters"]["artists"], ["marrow"])
+
+    async def test_a_song_length_is_turned_into_inclusive_seconds(self) -> None:
+        self.interpretation(filters={"song_length": [{"mode": "under", "seconds": 240}]})
+        result = await self.chat()
+        intent = result["intent"]
+        assert isinstance(intent, dict)
+        self.assertEqual(intent["filters"]["max_seconds"], 239)
+        self.assertEqual(intent["filters"]["min_seconds"], 0)
+        self.assertNotIn("song_length", intent["filters"])
+
+    async def test_a_follow_up_is_shown_each_song_length_in_the_shape_it_writes(self) -> None:
+        intent = Intent(
+            contract_version=CONTRACT_VERSION,
+            action="search",
+            scope="library",
+            filters=Filters(genres=["Soul & Funk"], min_seconds=61, max_seconds=239),
+        )
+        made = Proposals(self.selector).create(intent.model_dump(), lambda: False)
+        proposal = made["proposal"]
+        assert isinstance(proposal, dict)
+        await self.chat(BotRequest(prompt="fixture", proposal_id=str(proposal["id"])))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(
+            filters["song_length"],
+            [{"mode": "at_least", "seconds": 61}, {"mode": "at_most", "seconds": 239}],
+        )
+        self.assertNotIn("min_seconds", filters)
+        self.assertNotIn("max_seconds", filters)
+        # A browser's plan is shown the same way. It is read only with no proposal stored.
+        with self.store.lock:
+            self.store.db.execute("DELETE FROM bot_proposal_revisions")
+            self.store.db.execute("DELETE FROM bot_proposals")
+            self.store.db.commit()
+        await self.chat(BotRequest(prompt="fixture", previous=plan(max_seconds=180)))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["song_length"], [{"mode": "at_most", "seconds": 180}])
+        self.assertNotIn("max_seconds", filters)

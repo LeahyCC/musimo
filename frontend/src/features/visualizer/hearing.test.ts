@@ -154,13 +154,19 @@ describe('onsets', () => {
 })
 
 describe('the hit watch', () => {
-  /** Low-band level in decibels for each hop of `seconds`, with a thump every half second. */
-  function feed(watch: ReturnType<typeof createHitWatch>, seconds: number, level: number) {
+  /**
+   * Feeds `seconds` of a kick every half second. `peak` is how hard each kick lands in the low
+   * band, in decibels, and the low end sits 15 dB under that between kicks. Returns when it said
+   * hit, in seconds from the start of this stretch.
+   */
+  function feed(watch: ReturnType<typeof createHitWatch>, seconds: number, peak: number) {
     const hits: number[] = []
     for (let hop = 0; hop * HOP_SECONDS < seconds; hop++) {
-      const onBeat = Math.round((hop * HOP_SECONDS) / 0.5) * 0.5
-      const thump = Math.abs(hop * HOP_SECONDS - onBeat) < HOP_SECONDS / 2
-      if (watch(thump ? level : level - 12, thump ? 12 : 0)) hits.push(hop * HOP_SECONDS)
+      const into = (hop * HOP_SECONDS) % 0.5
+      // A kick takes two hops to reach its peak, as a real one does.
+      const kick = into < 2 * HOP_SECONDS
+      const level = into < HOP_SECONDS ? peak - 8 : peak
+      if (watch(kick ? level : peak - 15, into < HOP_SECONDS ? 12 : 0)) hits.push(hop * HOP_SECONDS)
     }
     return hits
   }
@@ -173,6 +179,20 @@ describe('the hit watch', () => {
     expect(hits[0]).toBeLessThan(0.1)
   })
 
+  // On a real dance track the build's low end peaked 9 dB under the drop's. It was not silent.
+  it('calls a drop a hit when the build before it still had bass', () => {
+    const watch = createHitWatch(HOP_SECONDS)
+    expect(feed(watch, 16, -12)).toEqual([])
+    const hits = feed(watch, 8, -3)
+    expect(hits).toHaveLength(1)
+    // On the kick itself, as it reaches its peak.
+    expect(hits[0]).toBeLessThan(0.05)
+  })
+
+  it('does not call the kicks of a steady groove hits, though each stands far above the bed', () => {
+    expect(feed(createHitWatch(HOP_SECONDS), 60, -6)).toEqual([])
+  })
+
   it('does not call the first note of a song a hit', () => {
     expect(feed(createHitWatch(HOP_SECONDS), 10, -20)).toEqual([])
   })
@@ -182,5 +202,12 @@ describe('the hit watch', () => {
     feed(watch, 20, -20)
     for (let hop = 0; hop * HOP_SECONDS < 2; hop++) watch(-100, 0)
     expect(feed(watch, 5, -20)).toEqual([])
+  })
+
+  it('does call a hit when the bass comes back after four bars of nothing', () => {
+    const watch = createHitWatch(HOP_SECONDS)
+    feed(watch, 20, -20)
+    for (let hop = 0; hop * HOP_SECONDS < 8; hop++) watch(-100, 0)
+    expect(feed(watch, 5, -20)).toHaveLength(1)
   })
 })

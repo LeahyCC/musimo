@@ -8,9 +8,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from backend.api.link_api import until_disconnected
+from backend.library.bot_error import BotError
+from backend.library.bot_plan import BotRequest, ValidateSelection
 from backend.library.engine import Engine, parse_intent
 from backend.library.engine_contract import EngineError, ErrorField
-from backend.library.music_bot import BotError, BotRequest, MusicBot, ValidateSelection
+from backend.library.music_bot import MusicBot
 from backend.library.proposals import Cancelled, Proposals
 
 # An intent carries at most three lists of 500 ids.
@@ -73,6 +75,9 @@ async def _answer(
 
 
 def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
+    """`get` is the chat. The engine and proposal routes run on the song picking it holds,
+    so they answer with no model and no chat in the way."""
+
     @app.get("/api/music-bot/models")
     async def models() -> dict[str, object]:
         try:
@@ -99,13 +104,13 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
     @app.post("/api/music-bot/validate")
     async def validate(body: ValidateSelection) -> dict[str, object]:
         try:
-            return await asyncio.to_thread(get().validate, body)
+            return await asyncio.to_thread(get().selector.validate, body)
         except BotError as exc:
             raise HTTPException(exc.status, exc.detail) from exc
 
     @app.get("/api/music-bot/capabilities")
     async def capabilities() -> dict[str, object]:
-        return await asyncio.to_thread(Engine(get()).capabilities)
+        return await asyncio.to_thread(Engine(get().selector).capabilities)
 
     @app.post("/api/music-bot/intent", response_model=None)
     async def intent(http: Request) -> JSONResponse | dict[str, object]:
@@ -114,7 +119,7 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
 
         async def run() -> dict[str, object]:
             parsed = parse_intent(await _body(http))
-            return await _until_done(http, lambda _: Engine(get()).run(parsed))
+            return await _until_done(http, lambda _: Engine(get().selector).run(parsed))
 
         return await _answer(run)
 
@@ -126,7 +131,7 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
         async def run() -> dict[str, object]:
             raw = await _body(http)
             return await _until_done(
-                http, lambda cancelled: Proposals(get()).create(raw, cancelled)
+                http, lambda cancelled: Proposals(get().selector).create(raw, cancelled)
             )
 
         return await _answer(run)
@@ -136,7 +141,8 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
         async def run() -> dict[str, object]:
             raw = await _body(http)
             return await _until_done(
-                http, lambda cancelled: Proposals(get()).refine(proposal_id, raw, cancelled)
+                http,
+                lambda cancelled: Proposals(get().selector).refine(proposal_id, raw, cancelled),
             )
 
         return await _answer(run)
@@ -149,7 +155,7 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
         async def run() -> dict[str, object]:
             raw = await _body(http)
             return await _until_done(
-                http, lambda cancelled: Proposals(get()).edit(proposal_id, raw, cancelled)
+                http, lambda cancelled: Proposals(get().selector).edit(proposal_id, raw, cancelled)
             )
 
         return await _answer(run)
@@ -170,7 +176,7 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
                     [ErrorField(field="revision", message="Not a revision number")],
                 )
             number = int(revision) if revision is not None else None
-            return await asyncio.to_thread(Proposals(get()).read, proposal_id, number)
+            return await asyncio.to_thread(Proposals(get().selector).read, proposal_id, number)
 
         return await _answer(run)
 
@@ -180,7 +186,7 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
     @app.get("/api/music-bot/memory", response_model=None)
     async def memory() -> JSONResponse | dict[str, object]:
         async def run() -> dict[str, object]:
-            return await asyncio.to_thread(Proposals(get()).memory)
+            return await asyncio.to_thread(Proposals(get().selector).memory)
 
         return await _answer(run)
 
@@ -192,7 +198,7 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
         async def run() -> dict[str, object]:
             raw = await _body(http)
             return await _until_done(
-                http, lambda cancelled: Proposals(get()).present(raw, cancelled)
+                http, lambda cancelled: Proposals(get().selector).present(raw, cancelled)
             )
 
         return await _answer(run)
@@ -203,7 +209,7 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
         proposals are left as they are."""
 
         async def run() -> dict[str, object]:
-            return await asyncio.to_thread(Proposals(get()).forget)
+            return await asyncio.to_thread(Proposals(get().selector).forget)
 
         return await _answer(run)
 
@@ -215,7 +221,8 @@ def install_music_bot_routes(app: FastAPI, get: Callable[[], MusicBot]) -> None:
         async def run() -> dict[str, object]:
             raw = await _body(http)
             return await _until_done(
-                http, lambda cancelled: Proposals(get()).commit(proposal_id, raw, cancelled)
+                http,
+                lambda cancelled: Proposals(get().selector).commit(proposal_id, raw, cancelled),
             )
 
         return await _answer(run)

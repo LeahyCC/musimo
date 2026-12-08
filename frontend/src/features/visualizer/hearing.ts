@@ -171,41 +171,50 @@ export function createOnsets() {
   }
 }
 
-// How long the low end's two averages remember. They are averages of power, not of decibels, so a
-// breath or a one-bar gap barely moves the slow one, and coming back from it is not a hit.
-const HIT_FAST_SECONDS = 0.15
-const HIT_SLOW_SECONDS = 4
-/** The low end must come back this many decibels above its slow average, on a kick or a note. */
-const HIT_RISE_DB = 8
-const HIT_REARM_DB = 3
+// How long the watch remembers how hard the low end has been hitting.
+const HIT_MEMORY_SECONDS = 4
+// A hit is a low onset that lands this many decibels above the hardest the low end has hit
+// lately. A kick in a groove lands level with the ones before it. A drop lands well above the
+// build before it, though not by much: on a real song the build's low end peaked 9 dB under the
+// drop's, so this cannot ask for silence first.
+const HIT_RISE_DB = 6
 const HIT_ONSET_DB = 6
+/** A kick takes a hop or two to reach its peak, so the rise may come this many hops after the onset. */
+const HIT_WINDOW_HOPS = 3
 
 /**
  * Watches the low end for a hit: the bass and kick arriving well above where they have been, the
- * way a drop lands. Returns true on the hop it happens, once, until the level has settled.
+ * way a drop lands. Returns true on the hop it happens, once for each onset.
+ *
+ * It compares peaks with peaks. An average would take a third of a second to show the rise, and
+ * by then the drop has gone by.
  */
 export function createHitWatch(hopSeconds: number) {
-  const fastStep = 1 - Math.exp(-hopSeconds / HIT_FAST_SECONDS)
-  const slowStep = 1 - Math.exp(-hopSeconds / HIT_SLOW_SECONDS)
-  let fast = 0
-  let slow = 0
-  // Not armed until the slow average has had its time to fill: until then every kick stands far
-  // above it, and the first notes of a song are not a hit.
-  let armed = false
+  const fade = Math.exp(-hopSeconds / HIT_MEMORY_SECONDS)
+  const rise = 10 ** (HIT_RISE_DB / 10)
+  /** The hardest the low end has hit lately, as power, fading with time. */
+  let peak = 0
+  /** That peak as it stood when the onset now being judged began, and the hops since. */
+  let before = 0
+  let age = Infinity
+  // Nothing is a hit until there is a past to compare with: the first notes of a song are not.
   let run = 0
 
   return (lowDecibels: number, lowOnset: number): boolean => {
     const power = 10 ** (lowDecibels / 10)
-    // Measured against the average from before this hop, or the hit would raise its own bar.
-    const before = slow
-    fast += (power - fast) * fastStep
-    slow += (power - slow) * slowStep
     run += hopSeconds
-    const rise = decibels(fast) - decibels(before)
-    if (rise < HIT_REARM_DB && run >= HIT_SLOW_SECONDS) armed = true
-    if (!armed || rise < HIT_RISE_DB || lowOnset < HIT_ONSET_DB || lowDecibels < SILENT_DB)
-      return false
-    armed = false
-    return true
+    if (lowOnset >= HIT_ONSET_DB) {
+      before = peak
+      age = 0
+    } else age += 1
+    const hit =
+      age <= HIT_WINDOW_HOPS &&
+      run >= HIT_MEMORY_SECONDS &&
+      lowDecibels >= SILENT_DB &&
+      power >= before * rise
+    peak = Math.max(power, peak * fade)
+    // One hit an onset: the hops after it are the same kick still rising.
+    if (hit) age = Infinity
+    return hit
   }
 }

@@ -620,7 +620,7 @@ test('a trace records from the palette, M marks a spot instead of muting, and st
   await expect(page.getByRole('button', { name: 'Unmute' })).toBeVisible()
 })
 
-test('the music picks from the original set until all of them are asked for', async ({
+test('the music picks from the first pack until all of them are asked for', async ({
   page,
   isMobile,
 }) => {
@@ -630,9 +630,9 @@ test('the music picks from the original set until all of them are asked for', as
   const pool = page.getByLabel('Presets the music picks from')
   await auto.selectOption('on')
   await expect(pool).toBeEnabled()
-  await expect(pool).toHaveValue('sorted')
+  await expect(pool).toHaveValue('base')
   // The two sizes are counted from the piles, so a pack that changes shows here.
-  await expect(pool.locator('option')).toHaveText(['The original set (105)', 'All of them (462)'])
+  await expect(pool.locator('option')).toHaveText(['The first pack (105)', 'All of them (462)'])
   await pool.selectOption('all')
   expect(await page.evaluate(() => localStorage.getItem('musimo.visualizer-auto-pool'))).toBe('all')
   await page.reload()

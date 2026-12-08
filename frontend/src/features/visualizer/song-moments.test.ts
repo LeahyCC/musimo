@@ -185,13 +185,29 @@ describe('with a map', () => {
     expect(times(pictures(made)).filter((at) => at > 36.1)).toEqual([52])
   })
 
-  it('starts a drop with no hit as an ordinary part, a moment after it was due', () => {
+  // In drum and bass the kick is as hard in the build as in the drop: the low end fills in under
+  // it. The map still says a drop, and with a beat to land on it is cut like one.
+  it('cuts hard on a mapped drop with no hit, on the beat just after it was due', () => {
     const map = mapOf(section(0, 30, 'quiet'), section(30, 200, 'full', { drop: true }))
     const made = pictures(play(detectorFor(map), 20, 40))
     expect(made).toHaveLength(1)
-    expect(made[0]).toMatchObject({ scene: 'pulse', blend: 0.9 })
+    expect(made[0]).toMatchObject({ scene: 'hard', blend: 0.35 })
     expect(made[0]?.at).toBeGreaterThan(30)
     expect(made[0]?.at).toBeLessThan(31.1)
+  })
+
+  it('still cuts hard when the beat is too broken to count but the sound is busy', () => {
+    const map = mapOf(section(0, 30, 'quiet'), section(30, 200, 'full', { drop: true }))
+    const made = pictures(play(detectorFor(map), 20, 40, { beat: 0, busy: 1.5 }))
+    expect(made).toHaveLength(1)
+    expect(made[0]).toMatchObject({ scene: 'hard', blend: 0.35 })
+  })
+
+  it('starts a drop with no hit and no drums as an ordinary part', () => {
+    const map = mapOf(section(0, 30, 'quiet'), section(30, 200, 'full', { drop: true }))
+    const made = pictures(play(detectorFor(map), 20, 40, { beat: 0, busy: 0.3 }))
+    expect(made).toHaveLength(1)
+    expect(made[0]).toMatchObject({ scene: 'pulse', blend: 0.9 })
   })
 
   it('does not change twice for a drop the map placed late', () => {
@@ -219,6 +235,15 @@ describe('with a map', () => {
     const outro = times(made).filter((at) => at >= 20)
     expect(outro).toEqual([20, 52, 84, 116])
     expect(made.filter((m) => m.at >= 20).every((m) => m.scene === 'soft')).toBe(true)
+  })
+
+  it('winds down in an outro that still has its beat: calm pictures, 16 bars, no new splits', () => {
+    const map = mapOf(section(0, 20, 'full'), section(20, 200, 'full', { outro: true }))
+    const made = play(detectorFor(map), 0, 120)
+    const outro = made.filter((m) => m.at >= 20)
+    expect(times(pictures(outro))).toEqual([20, 52, 84, 116])
+    expect(pictures(outro).every((m) => m.kind === 'preset' && m.scene === 'soft')).toBe(true)
+    expect(splits(outro)).toEqual([])
   })
 
   it('changes at a part’s start with no beat, when the song gets there', () => {
