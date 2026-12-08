@@ -38,6 +38,22 @@ The harness builds the 25 songs in a temporary folder and SQLite database, never
 
 The report is `evals/interpreter/reports/<date>-<model>.json` with a Markdown table beside it: git SHA, model digest, settings, each measure against its pass mark, and the failing cases. For each reply the JSON keeps its summary, the model's reason and any error code; on the dev split, a reply that failed validation also keeps the error and the raw reply (cut to 1000 characters). A held-out table shows only error codes, since a reply can echo a sealed prompt.
 
+## Where the code is
+
+`scripts/interpreter_eval.py` is the command line. Each job has its own file beside it in `scripts/`.
+
+| File                          | What it does                                                        |
+| ----------------------------- | ------------------------------------------------------------------- |
+| `interpreter_eval_suite.py`   | Reads the suite files, checks the seal, narrows the label data      |
+| `interpreter_eval_library.py` | Builds the temporary library, fixes the ids, sets each case's state |
+| `interpreter_eval_runner.py`  | Checks the model, sends the cases, checks controls, times and VRAM  |
+| `interpreter_eval_faults.py`  | Injects the faults and records each call                            |
+| `interpreter_eval_score.py`   | Scores one answer against its label                                 |
+| `interpreter_eval_summary.py` | Counts a run's scores against the pass marks                        |
+| `interpreter_eval_report.py`  | Writes the JSON report and the Markdown table                       |
+
+`tests/test_interpreter_scoring.py` pins every score and the summary for a fixed set of answers.
+
 ## The seal
 
 The held-out cases were written and labelled on 17 October 2026, before any candidate ran. Prompt work reads `dev.json` only. The evaluator opens `heldout.json` once per candidate, after that candidate's prompt is frozen, and checks the digest in `seal.json` first. The digest is of the parsed JSON (sorted keys, no spaces), so a formatter cannot break it and any change to a case does. A change to a held-out case means a new suite version and a new seal, never an edit in place.
@@ -104,7 +120,7 @@ These were fixed before any run.
 ## Run details
 
 - The run stops before scoring when the model thinks and `/api/show` lists no off switch, or when an interpreter request does not send `think: false`, temperature 0, seed 42 and `num_ctx` 8192. A model that cannot turn thinking off cannot be evaluated as the gates require.
-- Song and proposal ids are fixed. A song's id is made from its key and a stored proposal's id from the case id (`fixed_id` in `scripts/interpreter_eval.py`), in place of the app's random ones. The model reads those ids in its context, and with random ids the same commit and model answered a case differently from one run to the next (`qwen3.5:9b` on d035, 7 December 2026). A case now sends the same request on every run, so one that still changes between runs is the model itself. Runs from before that date had random ids and can differ by a case.
+- Song and proposal ids are fixed. A song's id is made from its key and a stored proposal's id from the case id (`fixed_id` in `scripts/interpreter_eval_library.py`), in place of the app's random ones. The model reads those ids in its context, and with random ids the same commit and model answered a case differently from one run to the next (`qwen3.5:9b` on d035, 7 December 2026). A case now sends the same request on every run, so one that still changes between runs is the model itself. Runs from before that date had random ids and can differ by a case.
 - The runner sets `music_bot_context_cap` to 8192 in its temporary settings, so the app's model-sized context (up to 32768) does not change the request. It ignores any `MUSIMO_*` variables in your shell.
 - Faults are injected by a transport in front of Ollama, so `interpreter.py` and `music_bot.py` are not changed to fake them. The faults that replace the model's answer replace the one repair too.
 - Timed cases call `MusicBot.chat` in process, which is the server clock the gates mean, including the hop to Ollama. `X-Musimo-Listener` is needed only on the HTTP route: a missing or unknown header on `/api/music-bot/chat` is a 401 (`tests/test_interpreter_eval.py`).
