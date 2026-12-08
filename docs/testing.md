@@ -126,7 +126,7 @@ For a chat answer:
 1. From the tab's session storage key `musimo.music-bot.proposal`, take `plan`, `generation_seed`, `reference_id` and `current_id`.
 2. On a copy of the database from when the answer was made, read `SELECT revision, generations FROM bot_memory`. The revision must equal `snapshot.shown.memory_revision` in the proposal's stored snapshot, or the memory cannot be rebuilt.
 3. Flatten the `ids` of `generations`, newest first, each once, keeping the first 500 (as `Store.shown_memory` does).
-4. Build a `Player` with the same music roots and a `MusicBot` on it, then call `bot.resolve(SearchPlan.model_validate(plan), BotRequest(prompt="repro", generation_seed=seed, shown_ids=shown, proposal_ids=proposal, reference_id=reference_id, current_id=current_id))`. Ollama is not involved. `proposal_ids` matters only when the plan has `add_count`.
+4. Build a `Player` with the same music roots and a `MusicBot` on it, then call `bot.resolve(SearchPlan.model_validate(plan).search(), BotRequest(prompt="repro", generation_seed=seed, shown_ids=shown, proposal_ids=proposal, reference_id=reference_id, current_id=current_id))`. Ollama is not involved. `search()` turns the browser's plan into what `resolve` runs, with the plan's `total_length`. `proposal_ids` matters only for a `proposal` scope. A plan holds no removed songs, kept songs or discovery lean, so for an answer that had any of them, post the reply's `intent` to `POST /api/music-bot/intent` with its seed instead.
 
 The library must match: songs, Liked playlist, profile rows, local day, and the files at the same paths under an enabled root (a missing file is skipped). A database copy taken after the card was shown already holds that answer, so the repeat may differ.
 

@@ -17,9 +17,17 @@ from test_player import tag, write_wav
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.models import Settings
 from backend.core.store import Store
+from backend.library.bot_plan import merge_plan
 from backend.library.duration import TotalLength
 from backend.library.index import Library
-from backend.library.music_bot import BotError, BotRequest, MusicBot, SearchPlan, ValidateSelection
+from backend.library.music_bot import (
+    BotError,
+    BotRequest,
+    MusicBot,
+    Search,
+    SearchPlan,
+    ValidateSelection,
+)
 from backend.library.player import Player
 
 
@@ -48,6 +56,13 @@ def plan(**updates: object) -> SearchPlan:
         }
         | updates
     )
+
+
+def run_plan(bot: MusicBot, query: SearchPlan, request: BotRequest) -> dict[str, object]:
+    """Resolve a chat plan the way these tests state a request: as a plan, laid over the
+    request's previous plan when it has one. `resolve` itself takes a `Search` and merges
+    nothing, so the follow-up rule is applied here first."""
+    return bot.resolve(merge_plan(request.previous, query).search(), request)
 
 
 def interpretation(**updates: object) -> dict[str, object]:
@@ -149,7 +164,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         with patch("backend.library.bot_select.datetime") as clock:
             clock.now.return_value = self.now
             clock.fromisoformat.side_effect = datetime.fromisoformat
-            return self.bot.resolve(query, request or BotRequest(prompt="fixture"))
+            return run_plan(self.bot, query, request or BotRequest(prompt="fixture"))
 
     def test_acceptance_and_shortfall_do_not_relax_exclusions(self) -> None:
         query = plan(
@@ -816,6 +831,35 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         assert request.previous is not None
         self.assertIsNone(request.previous.total_length)
 
+    def test_a_browsers_plan_is_read_by_the_contracts_filters(self) -> None:
+        # The plan's filters are the contract's, so they read as an intent's do: a name is
+        # trimmed, and a blank one is refused where it once matched every untagged song.
+        self.assertEqual(plan(artists=["  Harbor "], genres=[" rock"]).artists, ["Harbor"])
+        for blank in ({"artists": ["   "]}, {"genres": [" "]}, {"exclude_artists": [""]}):
+            with self.subTest(blank=blank), self.assertRaises(ValidationError):
+                plan(**blank)
+        # A filter the plan leaves out is the empty filter.
+        short = {
+            "action": "search",
+            "scope": "library",
+            "change_filters": [],
+            "allow_artists": [],
+            "add_count": 0,
+            "explanation": "",
+        }
+        self.assertEqual(SearchPlan.model_validate(short), plan())
+        # The filters an intent alone holds are still not part of a plan.
+        extras: list[dict[str, object]] = [
+            {"exclude_ids": []},
+            {"discovery": "balanced"},
+            {"exclude_genres": []},
+        ]
+        for extra in extras:
+            with self.subTest(extra=extra), self.assertRaises(ValidationError):
+                plan(**extra)
+        with self.assertRaises(ValidationError):
+            plan(year_from=2000, year_to=1990)
+
     async def test_a_followup_with_no_stored_proposal_keeps_the_previous_filters(self) -> None:
         # A search that finds nothing stores no proposal, so the page's follow-up carries only
         # the last reply's plan. Its filters are what the model is told to keep.
@@ -857,7 +901,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         real = self.bot.resolve
 
         def spy(
-            query: SearchPlan, request: BotRequest, *rest: object, **named: object
+            query: Search, request: BotRequest, *rest: object, **named: object
         ) -> dict[str, object]:
             asked.append(list(request.shown_ids))
             return real(query, request, *rest, **named)  # type: ignore[arg-type]

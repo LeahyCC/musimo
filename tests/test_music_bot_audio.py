@@ -14,13 +14,14 @@ from pathlib import Path
 import httpx
 import numpy as np
 from pydantic import ValidationError
-from test_music_bot import interpretation, plan, result_ids
+from test_music_bot import interpretation, plan, result_ids, run_plan
 from test_player import tag, write_wav
 
 from backend.core.audio_recipes import RECIPES, SCALAR_RECIPE, Recipe, TextEncoder, registered
 from backend.core.models import Settings, SettingsPatch
 from backend.core.store import Store
 from backend.library.audio_profile import Profile, ProfileSet, percentile_bands
+from backend.library.bot_plan import uses_scalar
 from backend.library.index import Library
 from backend.library.music_bot import (
     AudioGates,
@@ -140,7 +141,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
             current_id=current_id,
             generation_seed=generation_seed,
         )
-        return self.bot.resolve(query, request)
+        return run_plan(self.bot, query, request)
 
     def titles(self, result: dict[str, object]) -> list[str]:
         names = {sid: title for title, sid in self.ids.items()}
@@ -166,7 +167,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(query.action, "unsupported")
                 self.assertIn("not enabled", query.explanation)
                 self.assertEqual(refused["tracks"], [])
-                self.assertFalse(query.uses_scalar())
+                self.assertFalse(uses_scalar(query))
                 self.assertEqual(query.sound, "")
         # "More like this" copies the reference song's genres and says so.
         result = self.resolve(plan(similar_to_current=True), reference_id=self.ids["Gale"])
@@ -439,7 +440,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((query.action, query.tempo, query.sound), ("clarify", "", ""))
         # Carried into the next search through merge_plan, the field is gone, so a tag
         # search is not refused for a tempo nobody asked for.
-        result = self.bot.resolve(plan(), BotRequest(prompt="fixture", previous=query))
+        result = run_plan(self.bot, plan(), BotRequest(prompt="fixture", previous=query))
         self.assertEqual(SearchPlan.model_validate(result["plan"]).action, "search")
         self.assertTrue(result["tracks"])
 

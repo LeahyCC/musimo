@@ -34,9 +34,9 @@ from backend.library.engine_contract import (
     Filters,
     Intent,
     Scope,
+    SearchFilters,
+    reversed_range,
 )
-
-DEFAULT_LIMIT = 500  # Also the maximum, so an unset limit means "no cap".
 
 _log = logging.getLogger("uvicorn.error")
 
@@ -52,57 +52,28 @@ class NamedSong(BaseModel):
     artist: Text | None = Field(default=None)
 
 
-class TotalLengthModel(BaseModel):
+class TotalLengthModel(TotalLength):
     """The whole-list duration comparator, using the same names as `TotalLength`."""
 
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    mode: Literal["under", "at_most", "at_least", "over", "about"]
-    seconds: int = Field(ge=1, le=86400)
+    # `TotalLength` under the name and the description the model's schema has always shown.
 
 
-class FilterSet(BaseModel):
+class FilterSet(SearchFilters):
     """The hard filters of a search, using the engine contract's field names.
 
     `exclude_ids` is omitted because the model expresses removals through the edit block.
     """
 
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    artists: list[Text] = Field(default_factory=list, max_length=10)
-    exclude_artists: list[Text] = Field(default_factory=list, max_length=10)
-    genres: list[Text] = Field(default_factory=list, max_length=10)
-    year_from: int | None = Field(default=None, ge=1000, le=3000)
-    year_to: int | None = Field(default=None, ge=1000, le=3000)
-    favourites: bool = False
-    history: Literal["any", "played", "unplayed", "familiar"] = "any"
-    exclude_played_days: int = Field(default=0, ge=0, le=3650)
-    min_seconds: int = Field(default=0, ge=0, le=86400)
-    max_seconds: int | None = Field(default=None, ge=1, le=86400)
-    target_seconds: int = Field(default=0, ge=0, le=86400)
+    # The fields are the contract's `SearchFilters`: nothing is listed again here. Only the
+    # total length is restated, because the schema the model is sent names this class, and
+    # that text must not change. The docstring above is part of that schema too.
     total_length: TotalLengthModel | None = None
-    limit: int = Field(default=DEFAULT_LIMIT, ge=1, le=500)
-    similar_to_current: bool = False
-    tempo: Literal["", "slow", "medium", "fast"] = ""
-    tempo_min: int | None = Field(default=None, ge=1, le=999)
-    tempo_max: int | None = Field(default=None, ge=1, le=999)
-    energy: Literal["", "low", "medium", "high"] = ""
-    energy_compared: Literal["", "calmer", "more_intense"] = ""
-    tempo_compared: Literal["", "slower", "faster"] = ""
-    sound: str = Field(default="", max_length=120)
 
     @model_validator(mode="after")
     def ranges(self) -> "FilterSet":
-        if self.year_from and self.year_to and self.year_from > self.year_to:
-            raise ValueError("Year range is reversed")
-        if self.max_seconds is not None and self.min_seconds > self.max_seconds:
-            raise ValueError("Duration range is reversed")
-        if (
-            self.tempo_min is not None
-            and self.tempo_max is not None
-            and self.tempo_min > self.tempo_max
-        ):
-            raise ValueError("Tempo range is reversed")
+        conflict = reversed_range(self)
+        if conflict is not None:
+            raise ValueError(conflict)
         if self.total_length is not None and self.target_seconds:
             raise ValueError("Send total_length or target_seconds, not both")
         return self
@@ -160,33 +131,6 @@ class Reply:
 
     action: Literal["clarify", "unsupported"]
     explanation: str
-
-
-# Filters that are checked explicitly against the capability registry.
-_REGISTRY_FILTER_FIELDS = {
-    "artists",
-    "exclude_artists",
-    "genres",
-    "year_from",
-    "year_to",
-    "favourites",
-    "history",
-    "exclude_played_days",
-    "min_seconds",
-    "max_seconds",
-    "target_seconds",
-    "limit",
-    "total_length",
-    "tempo",
-    "tempo_min",
-    "tempo_max",
-    "energy",
-    "energy_compared",
-    "tempo_compared",
-    "sound",
-}
-
-_SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
 
 
 def _available(registry: list[Capability]) -> set[str]:
@@ -285,7 +229,8 @@ def to_intent(
         return Reply("unsupported", f"Scope {interpretation.scope} is not available.")
 
     filters = interpretation.filters
-    used = {name for name in _REGISTRY_FILTER_FIELDS if _filter_set(filters, name)}
+    # Every filter the answer set must be one the registry offers under these settings.
+    used = _filters_set(filters)
     unsupported = sorted(used - available)
     if unsupported:
         return Reply(
@@ -338,28 +283,10 @@ def to_intent(
         else None
     )
 
+    # Field for field, so a filter added to the contract reaches the intent with no edit here.
     intent_filters = Filters(
-        artists=filters.artists,
-        exclude_artists=filters.exclude_artists,
-        genres=filters.genres,
-        year_from=filters.year_from,
-        year_to=filters.year_to,
-        favourites=filters.favourites,
-        history=filters.history,
-        exclude_played_days=filters.exclude_played_days,
-        min_seconds=filters.min_seconds,
-        max_seconds=filters.max_seconds,
-        target_seconds=filters.target_seconds,
-        total_length=total_length,
-        limit=filters.limit,
-        similar_to_current=filters.similar_to_current,
-        tempo=filters.tempo,
-        tempo_min=filters.tempo_min,
-        tempo_max=filters.tempo_max,
-        energy=filters.energy,
-        energy_compared=filters.energy_compared,
-        tempo_compared=filters.tempo_compared,
-        sound=filters.sound,
+        **{name: getattr(filters, name) for name in SearchFilters.model_fields}
+        | {"total_length": total_length}
     )
 
     return Intent(
@@ -372,26 +299,13 @@ def to_intent(
     )
 
 
-def _filter_set(filters: FilterSet, name: str) -> bool:
-    """Whether a filter is set to a non-default value."""
-    value: object = getattr(filters, name)
-    if name == "limit":
-        return value != DEFAULT_LIMIT
-    if name == "history":
-        return value != "any"
-    if name in ("min_seconds", "exclude_played_days"):
-        return value != 0
-    if name in ("artists", "exclude_artists", "genres"):
-        return bool(value)
-    if name in ("year_from", "year_to", "max_seconds", "tempo_min", "tempo_max"):
-        return value is not None
-    if name == "total_length":
-        return value is not None
-    if name in ("favourites", "similar_to_current"):
-        return bool(value)
-    if name in ("tempo", "energy", "energy_compared", "tempo_compared", "sound"):
-        return bool(value)
-    return bool(value)
+def _filters_set(filters: FilterSet) -> set[str]:
+    """The filters the answer gave a value other than the empty one."""
+    return {
+        name
+        for name, field in FilterSet.model_fields.items()
+        if getattr(filters, name) != field.get_default(call_default_factory=True)
+    }
 
 
 def _extract_json(text: str) -> str | None:
