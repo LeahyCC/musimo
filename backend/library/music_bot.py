@@ -117,10 +117,11 @@ class MusicBot(OllamaMixin):
                     "songs": self._song_context(view, [str(sid) for sid in ids]),
                 }
         if previous is not None:
-            # The model has always been shown this exact text for a browser's plan: the scope
-            # again inside the filters, and no total_length. Kept as it is, so nothing the
-            # model reads moves.
-            shown = set(SearchFilters.model_fields) - {"total_length"}
+            # The model has always been shown this text for a browser's plan: the scope again
+            # inside the filters, and no total_length key unless a length was asked for.
+            shown = set(SearchFilters.model_fields)
+            if previous.total_length is None:
+                shown.remove("total_length")
             return {
                 "scope": previous.scope,
                 "filters": {"scope": previous.scope} | previous.model_dump(include=shown),
@@ -353,11 +354,15 @@ class MusicBot(OllamaMixin):
             return self.engine.run(intent)
 
     def _open_proposal(self, request: BotRequest) -> tuple[str, int] | None:
-        """The proposal a follow-up applies to.
+        """The stored list that a follow-up's edit or refinement acts on.
 
         A named id is that proposal or none, never a different one. With no id and no
         previous plan (Clear chat, or a request with no card) nothing is pulled in.
-        Otherwise the latest stored proposal wins over the browser's plan.
+
+        `proposal_ids` are the songs of the page's last search answer. With none, that
+        search found nothing and has no list, so an older stored one stays out. A
+        refinement that found nothing is the exception: it was narrowing the latest
+        stored list, which is still the one to narrow.
         """
         if request.proposal_id is not None:
             stored = self.store.proposal_revision(request.proposal_id, None)
@@ -366,6 +371,8 @@ class MusicBot(OllamaMixin):
                 return request.proposal_id, revision
             return None
         if request.previous is None:
+            return None
+        if not request.proposal_ids and request.previous.scope != "proposal":
             return None
         return self.store.latest_proposal()
 
@@ -483,7 +490,12 @@ class MusicBot(OllamaMixin):
             view = await asyncio.to_thread(self.player.view)
             # A named id that is missing is not filled in from the browser plan either.
             browser_previous = None if request.proposal_id is not None else request.previous
-            previous = self._previous_context(view, current_id, browser_previous)
+            # A plan with no songs behind it is a search that found nothing, so nothing was
+            # stored for it. It is still the request this one follows: the model is shown its
+            # filters, not the older ones of a stored list.
+            found_nothing = browser_previous is not None and not request.proposal_ids
+            shown_id = None if found_nothing else current_id
+            previous = self._previous_context(view, shown_id, browser_previous)
             parsed = await self._interpret(request, previous)
 
             if isinstance(parsed, Reply):

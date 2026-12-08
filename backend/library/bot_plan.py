@@ -272,8 +272,8 @@ class BotRequest(BaseModel):
     # never excludes them. `chat` replaces this with the server's memory, so a body cannot
     # disagree with it; the engine fills it from the intent or the same memory.
     shown_ids: list[SongId] = Field(default_factory=list, max_length=SHOWN_LIMIT)
-    # The open proposal this follow-up or edit applies to. New clients send it; old clients
-    # still send previous, which the server uses only when no proposal_id is stored.
+    # The open proposal this follow-up or edit applies to. The page leaves it out when no card
+    # is open, and old pages never send it; `MusicBot._open_proposal` says what is used then.
     proposal_id: str | None = Field(default=None, max_length=40)
 
 

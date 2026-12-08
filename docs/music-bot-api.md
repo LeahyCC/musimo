@@ -297,7 +297,10 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 - The server's shown-song memory replaces any `shown_ids` in the body.
 - `generation_seed` (optional) repeats a library selection. The reply carries the seed it drew, or null.
 - Follow-ups name the open proposal in `proposal_id`. Edits go through the edits route, and the reply's `stored` is the revision the server wrote.
-- `previous` (optional) is the last reply's `plan`. It is read only when the body has no `proposal_id`: the latest stored proposal wins, and with none stored its filters are what the follow-up keeps. The page sends it that way after a search that found no songs, since an empty result stores no proposal.
+- `previous` (optional) is the last search reply's `plan`, and `proposal_ids` that reply's song ids. With a `proposal_id`, neither says what the follow-up keeps. Without one:
+  - Empty `proposal_ids`: the last search found nothing and stored no proposal. The model is shown `previous`, and no stored list can be edited or refined. If `previous.scope` is `proposal`, it was a refinement, so edits and refinements still act on the latest stored proposal.
+  - Songs in `proposal_ids` (an older page, or a card with no stored revision): the latest stored proposal wins, and with none stored the model is shown `previous`.
+  - No `previous` either (a new tab, or after Clear chat): nothing is carried over.
 - "pause", "stop", "resume", "carry on", "skip" and "skip this" are answered before any Ollama call.
 - No model chosen, model gone, bot busy and Ollama unreachable stay HTTP errors, because the page locks the composer on them. A timeout or a bad model answer is a chat reply.
 - The model cannot submit SQL, paths or song ids. Library tags are data, never instructions. Model output is untrusted even when it matches the schema.
