@@ -21,6 +21,7 @@ from backend.library.engine_contract import (
     EDIT_VERSION,
     ENGINE_VERSION,
     MEMORY_VERSION,
+    SCALAR_FIELDS,
     SELECTION_LIMIT,
     SUPPORTED_VERSIONS,
     TOTAL_LENGTH_VERSION,
@@ -28,13 +29,14 @@ from backend.library.engine_contract import (
     ErrorField,
     Intent,
     registry,
+    reversed_range,
 )
 from backend.library.music_bot import (
     BotError,
     BotRequest,
     Kept,
-    Leaning,
     MusicBot,
+    Search,
     SearchPlan,
     negation_only,
 )
@@ -44,7 +46,6 @@ from backend.library.player import LibraryView
 _PROMPT = "structured intent"
 # A snapshot that moves under a request is read again this many times before giving up.
 ATTEMPTS = 3
-_SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
 
 
 def parse_intent(raw: object, prefix: str = "") -> Intent:
@@ -204,7 +205,7 @@ class Engine:
         that changed underneath it is repeated, so the snapshot is the one the ids came from.
         `open_ids` are the songs of the stored revision a proposal refinement or edit was made
         from: the open proposal a discovery lean leans against. Nothing else reads them."""
-        plan = self._plan(intent)
+        self._check_ranges(intent)
         opened = self._open(intent, open_ids)
         scalar, embedding = self.bot.active_recipes()
         self._check_capabilities(intent, scalar, embedding)
@@ -227,16 +228,11 @@ class Engine:
             _, shown = self._shown(intent)
             try:
                 reply = self.bot.resolve(
-                    plan,
+                    Search.of(intent),
                     request.model_copy(update={"shown_ids": shown}),
                     now,
-                    intent.filters.total_length,
-                    Kept(
-                        tuple(intent.context.keep_ids),
-                        frozenset(intent.filters.exclude_ids),
-                        intent.context.add_count,
-                    ),
-                    Leaning(intent.filters.discovery, opened),
+                    Kept(tuple(intent.context.keep_ids), intent.context.add_count),
+                    opened,
                 )
             except BotError as exc:
                 raise EngineError("engine_rejected", exc.detail, exc.status) from exc
@@ -316,7 +312,7 @@ class Engine:
                 )
         off: list[str] = []
         if scalar is None:
-            off += [name for name in _SCALAR_FIELDS if getattr(filters, name)]
+            off += [name for name in SCALAR_FIELDS if getattr(filters, name)]
         elif not scalar.energy:
             off += [name for name in ("energy", "energy_compared") if getattr(filters, name)]
         if filters.sound and (embedding is None or not embedding.text_aligned):
@@ -533,36 +529,18 @@ class Engine:
                 missing,
             )
 
-    def _plan(self, intent: Intent) -> SearchPlan:
-        try:
-            return SearchPlan.model_validate(
-                {
-                    "action": intent.action,
-                    "scope": intent.scope,
-                    "change_filters": [],
-                    "allow_artists": [],
-                    "add_count": 0,
-                    "explanation": intent.explanation,
-                    **intent.filters.model_dump(
-                        exclude={"total_length", "exclude_ids", "discovery"}
-                    ),
-                    # The model itself: SearchPlan is strict, so a dumped dict would not pass.
-                    "total_length": intent.filters.total_length,
-                }
-            )
-        except ValidationError as exc:
+    def _check_ranges(self, intent: Intent) -> None:
+        """A range given back to front matches nothing, so it is refused before anything else
+        is read. The message keeps the "Value error" lead it had when a pydantic model made
+        it, since the field text is what a client sees."""
+        conflict = reversed_range(intent.filters)
+        if conflict is not None:
             raise EngineError(
                 "invalid_intent",
                 "The filters conflict.",
                 422,
-                [
-                    ErrorField(
-                        field=".".join(["filters", *(str(p) for p in item["loc"])]),
-                        message=item["msg"],
-                    )
-                    for item in exc.errors(include_input=False, include_url=False)[:10]
-                ],
-            ) from exc
+                [ErrorField(field="filters", message=f"Value error, {conflict}")],
+            )
 
     def _snapshot(
         self, intent: Intent, now: datetime, opened: tuple[str, ...] = ()
@@ -635,12 +613,15 @@ class Engine:
     def _result(
         self, intent: Intent, reply: dict[str, object], snapshot: dict[str, object]
     ) -> dict[str, object]:
-        plan = SearchPlan.model_validate(reply["plan"])
-        if plan.action != intent.action:
-            # resolve turned the search into a refusal. Said as an error, not as a result.
-            raise EngineError("unsupported_capability", plan.explanation or "Refused.", 422)
+        plan = reply["plan"]
         tracks = reply["tracks"]
-        assert isinstance(tracks, list)
+        assert isinstance(plan, dict) and isinstance(tracks, list)
+        # Read as the routes will read it when the browser sends it back, so a reply never
+        # carries a plan the next request would be refused for.
+        SearchPlan.model_validate(plan)
+        if plan["action"] != intent.action:
+            # resolve turned the search into a refusal. Said as an error, not as a result.
+            raise EngineError("unsupported_capability", plan["explanation"] or "Refused.", 422)
         # The seed is drawn inside resolve when the intent has none, so it joins the snapshot
         # after the two reads. It is what makes the draw repeatable.
         full = snapshot | {"seed": reply["generation_seed"]}
@@ -648,8 +629,8 @@ class Engine:
             "contract_version": CONTRACT_VERSION,
             "engine_version": ENGINE_VERSION,
             "status": "ok",
-            "action": plan.action,
-            "scope": plan.scope,
+            "action": plan["action"],
+            "scope": plan["scope"],
             "ids": [str(track["id"]) for track in tracks],
             "tracks": tracks,
             "total_seconds": reply["total_seconds"],
@@ -661,7 +642,7 @@ class Engine:
             "snapshot": full | {"id": _digest([json.dumps(full, sort_keys=True)])},
             # With the seed it drew, so posting it back repeats this selection as it stands.
             "intent": intent.model_copy(update={"seed": reply["generation_seed"]}).model_dump(),
-            "plan": reply["plan"],
+            "plan": plan,
             # Nothing was played, queued, saved or recorded.
             "state_changed": False,
         }

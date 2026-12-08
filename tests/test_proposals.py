@@ -714,6 +714,120 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     store.close()
 
+    async def test_a_revision_an_older_build_stored_still_reads_edits_and_commits(self) -> None:
+        # A stored revision holds its intent as JSON, written by whatever build made it. Two
+        # shapes, written out here key by key so they do not follow the models: the one the
+        # build before the filters had a single definition wrote, and an early one from before
+        # total length, edits and discovery, with none of their keys.
+        tags = {
+            "artists": [],
+            "exclude_artists": ["Ridge"],
+            "genres": ["rock"],
+            "year_from": 1985,
+            "year_to": 1999,
+            "favourites": False,
+            "history": "any",
+            "exclude_played_days": 0,
+            "min_seconds": 0,
+            "max_seconds": None,
+            "target_seconds": 0,
+            "limit": 4,
+            "similar_to_current": False,
+        }
+        places: JsonObject = {
+            "current_id": None,
+            "reference_id": None,
+            "proposal_ids": [],
+            "queue_ids": [],
+        }
+        shapes: dict[str, JsonObject] = {
+            "before this change": {
+                "contract_version": 2,
+                "action": "search",
+                "scope": "library",
+                "filters": tags
+                | {
+                    "total_length": None,
+                    "tempo": "",
+                    "tempo_min": None,
+                    "tempo_max": None,
+                    "energy": "",
+                    "energy_compared": "",
+                    "tempo_compared": "",
+                    "sound": "",
+                    "exclude_ids": [],
+                    "discovery": "balanced",
+                },
+                "seed": 4,
+                "context": places
+                | {"shown_ids": None, "keep_ids": [], "pinned_ids": [], "add_count": None},
+                "explanation": "",
+            },
+            "an early build": {
+                "contract_version": 2,
+                "action": "search",
+                "scope": "library",
+                "filters": tags,
+                "seed": 4,
+                "context": places | {"shown_ids": []},
+                "explanation": "",
+            },
+        }
+        asked = {
+            "exclude_artists": ["Ridge"],
+            "genres": ["rock"],
+            "year_from": 1985,
+            "year_to": 1999,
+            "limit": 4,
+        }
+        for number, (name, stored) in enumerate(shapes.items()):
+            with self.subTest(shape=name):
+                made = await self.create(seed=4, filters=asked)
+                pid = part(made, "proposal")["id"]
+                ids = self.song_ids(made)
+                self.assertEqual(len(ids), 4)
+                with self.store.lock:
+                    self.store.db.execute(
+                        "UPDATE bot_proposal_revisions SET intent=? WHERE proposal_id=?",
+                        (json.dumps(stored), pid),
+                    )
+                    self.store.db.commit()
+                # It reads back as it was stored, and says what was asked for.
+                read = payload(await self.http.get(f"/api/music-bot/proposals/{pid}"))
+                self.assertEqual(self.intent_of(read), stored)
+                self.assertEqual(self.song_ids(read), ids)
+                overview = part(part(read, "proposal"), "overview")
+                self.assertEqual(part(overview, "requested")["filters"], asked)
+                # The chat's follow-up is told the same filters.
+                context = self.bot._previous_context(self.player.view(), str(pid), None)
+                assert context is not None
+                told = context["filters"]
+                assert isinstance(told, dict)
+                self.assertEqual({key: told[key] for key in asked}, asked)
+                # It commits: every check stored with it still agrees.
+                saved = await self.commit(
+                    pid,
+                    operation_id=f"op-older-{number}-commit",
+                    target={"kind": "playlist", "name": f"Older {number}"},
+                )
+                self.assertEqual(saved.status_code, 200, saved.text)
+                receipt = part(payload(saved), "receipt")
+                self.assertEqual((receipt["status"], receipt["ids"]), ("saved", ids))
+                # And an edit carries its filters into the next revision.
+                more = await self.edited(
+                    pid, 1, {"kind": "add", "count": 1}, f"op-older-{number}-add"
+                )
+                self.assertEqual(part(more, "proposal")["revision"], 2)
+                self.assertEqual(self.song_ids(more)[:4], ids)
+                carried = part(self.intent_of(more), "filters")
+                self.assertEqual({key: carried[key] for key in asked}, asked)
+                self.assertEqual(part(self.intent_of(more), "context")["keep_ids"], ids)
+                gone = await self.edited(
+                    pid, 2, {"kind": "remove", "ids": [ids[0]]}, f"op-older-{number}-remove"
+                )
+                self.assertEqual(self.song_ids(gone), self.song_ids(more)[1:])
+                self.assertEqual(part(self.intent_of(gone), "filters")["exclude_ids"], [ids[0]])
+
     def test_schema_9_upgrades_and_keeps_its_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "old.sqlite3"

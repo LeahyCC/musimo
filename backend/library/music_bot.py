@@ -44,19 +44,13 @@ from backend.library.bot_plan import (
     BotRequest as BotRequest,
 )
 from backend.library.bot_plan import (
-    Discovery as Discovery,
-)
-from backend.library.bot_plan import (
     Kept as Kept,
 )
 from backend.library.bot_plan import (
-    Leaning as Leaning,
+    Search as Search,
 )
 from backend.library.bot_plan import (
     SearchPlan as SearchPlan,
-)
-from backend.library.bot_plan import (
-    SongId as SongId,
 )
 from backend.library.bot_plan import (
     ValidateSelection as ValidateSelection,
@@ -75,6 +69,7 @@ from backend.library.bot_plan import (
 )
 from backend.library.bot_prompts import interpretation_prompt as interpretation_prompt
 from backend.library.bot_select import SelectMixin
+from backend.library.engine_contract import SearchFilters
 from backend.library.player import LibraryView, Player
 from backend.library.selection import (
     new_seed,
@@ -167,19 +162,13 @@ class MusicBot(SelectMixin, OllamaMixin):
                     "songs": self._song_context(view, [str(sid) for sid in ids]),
                 }
         if previous is not None:
+            # The model has always been shown this exact text for a browser's plan: the scope
+            # again inside the filters, and no total_length. Kept as it is, so nothing the
+            # model reads moves.
+            shown = set(SearchFilters.model_fields) - {"total_length"}
             return {
                 "scope": previous.scope,
-                "filters": previous.model_dump(
-                    exclude={
-                        "action",
-                        "explanation",
-                        "change_filters",
-                        "add_count",
-                        "allow_artists",
-                        "suggestions",
-                        "total_length",
-                    }
-                ),
+                "filters": {"scope": previous.scope} | previous.model_dump(include=shown),
             }
         return None
 
@@ -480,20 +469,18 @@ class MusicBot(SelectMixin, OllamaMixin):
 
         The page shows `stored` and does not create a second proposal from the plan.
         """
-        from backend.library.engine import Engine
         from backend.library.engine_contract import Intent
 
         proposal = edited["proposal"]
         tracks = edited["tracks"]
         assert isinstance(proposal, dict) and isinstance(tracks, list)
         intent = Intent.model_validate(proposal["intent"])
-        plan = Engine(self)._plan(intent)
         seed = proposal.get("seed")
         return {
             "status": "ok",
-            "action": plan.action,
-            "scope": plan.scope,
-            "plan": plan.model_dump(),
+            "action": intent.action,
+            "scope": intent.scope,
+            "plan": Search.of(intent).plan(),
             "tracks": tracks,
             "total_seconds": proposal["total_seconds"],
             "shortfall_seconds": proposal["shortfall_seconds"],

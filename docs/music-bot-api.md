@@ -55,14 +55,44 @@ No route plays, queues or records history. A browser that cancels gets 499 and n
 
 - `action`: `search`, `pause`, `resume`, `skip`, `clarify` or `unsupported`. Pause, resume and skip are reported only. The browser applies them.
 - `scope`: `library` draws from the whole library. `proposal` and `queue` refine a list in the person's order, and nothing is drawn.
-- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`) and the soft `discovery`.
+- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`) and the soft `discovery`. They are [defined once](#one-definition-of-the-filters).
 - `seed`: 0 to `2**53 - 1`, library search only. Omitted, the server draws one.
 - `context`: `current_id`, `reference_id`, `proposal_ids`, `queue_ids`, `shown_ids`, and the edit fields `keep_ids`, `pinned_ids`, `add_count`.
 - `explanation`: the question or refusal, for `clarify` and `unsupported`.
 
-The intent is the whole request, with no follow-up merging. `library/engine.py` turns it into a `SearchPlan` and `BotRequest` and calls `MusicBot.resolve`. So identity, the artist cap, the named-artist exception, the relevance window, missing-file skipping and refinement order are the same as the chat's.
+The intent is the whole request, with no follow-up merging. `library/engine.py` hands `MusicBot.resolve` the intent's own filters (in a `Search`, with the action and scope) and a `BotRequest` for the songs it is about. Nothing is copied into another model on the way. The chat goes through the same call, so identity, the artist cap, the named-artist exception, the relevance window, missing-file skipping and refinement order are the same as the chat's.
 
-The reply has `status: ok`, `ids` (ordered `tr-` ids), `tracks`, the totals and summary, `duration` (null without `total_length`), the drawn `seed`, the `intent` as run with that seed (post it back to repeat the selection), the `plan`, `state_changed: false` and a `snapshot`.
+The reply has `status: ok`, `ids` (ordered `tr-` ids), `tracks`, the totals and summary, `duration` (null without `total_length`), the drawn `seed`, the `intent` as run with that seed (post it back to repeat the selection), the [`plan`](#the-plan-object), `state_changed: false` and a `snapshot`.
+
+### One definition of the filters
+
+```text
+SearchFilters   engine_contract.py   the filters a person can ask for, written once
+  ├─ Filters      engine_contract.py   an intent's: adds exclude_ids and discovery ──> MusicBot.resolve
+  ├─ FilterSet    interpreter.py       what the model fills in ──> to_intent ──> Filters
+  └─ SearchPlan   bot_plan.py          the chat's flat `plan` on the wire
+```
+
+`Filters`, `FilterSet` and `SearchPlan` are subclasses of `SearchFilters` and list no filter of their own, apart from the two an intent adds. `MusicBot.resolve` and the picking code in `bot_select.py` read `Filters`. `SCALAR_FIELDS` (the fields a tempo recipe answers) and `reversed_range` (the range check) sit beside the class.
+
+A new filter touches these places:
+
+1. `SearchFilters`: the field. No `description` or `title`, because the schema the model is sent is built from this class.
+2. `registry`, in the same file: its capability. Without one, `to_intent` refuses a model answer that sets the filter. A tag filter is one more name in `_TAGS`.
+3. `bot_prompts.py`: how the model should fill it.
+4. `bot_select.py`: the rule itself, usually one check in `_matches`.
+5. `Proposals._checks`, only when the filter reads something a commit does not recheck yet (today: file and tags always, play history, likes and measurements when a filter uses them).
+6. The browser, only to show or keep it: `botPlanSchema` in `frontend/src/api.ts`, `filtersSchema` and the intent it builds in `features/music-bot/proposals.ts`, and the chips in `bot-replies.ts`. Until then the page drops the key it does not know.
+
+It then reaches the model's schema, the intent, the stored proposal and the reply's `plan` with no other edit. A new key in an intent or a plan is a change a client can see, so it also means a new `CONTRACT_VERSION`. `tests/test_engine.py` pins the plan's keys and fails until the new one is listed.
+
+### The plan object
+
+A chat or intent reply carries a `plan`: the action, the scope, the explanation and every `SearchFilters` field, flat. The browser sends it back as `previous` on a chat request and as `plan` on `POST validate`, where it is read as a `SearchPlan`. It is a wire shape only: nothing is selected from it until it is turned back into the contract's filters.
+
+- `exclude_ids` and `discovery` are never in a plan. They travel in the `intent`.
+- `change_filters`, `allow_artists` and `add_count` are always `[]`, `[]` and `0` in a reply, and `suggestions` is `[]`. They were the first chat model's way to describe a follow-up. The page still lists the keys, so they stay.
+- A filter left out of a plan that comes back is the empty filter. Names are trimmed, and a blank name, a reversed range or an unknown key is refused with 422.
 
 ## Versions
 

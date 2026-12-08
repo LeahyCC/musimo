@@ -7,6 +7,7 @@ import random
 import tempfile
 import unittest
 from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -25,7 +26,6 @@ from backend.library.duration import (
     WORK_LIMIT,
     Item,
     Mode,
-    TotalLength,
     bounds,
     fit,
     length_ms,
@@ -41,10 +41,12 @@ from backend.library.engine_contract import (
     EngineError,
     Filters,
     Intent,
+    SearchFilters,
     registry,
 )
 from backend.library.index import Library
-from backend.library.music_bot import ARTIST_CAP, BotRequest, Kept, Leaning, MusicBot, SearchPlan
+from backend.library.interpreter import FilterSet
+from backend.library.music_bot import ARTIST_CAP, BotRequest, Kept, MusicBot, Search, SearchPlan
 from backend.library.player import Player
 from backend.library.selection import RELEVANCE_RATIO, SEED_LIMIT, SHOWN_LIMIT
 
@@ -392,7 +394,7 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             "explanation": "",
         }
         return self.bot.resolve(
-            SearchPlan.model_validate(base | query),
+            SearchPlan.model_validate(base | query).search(),
             BotRequest(prompt="legacy", **request),  # type: ignore[arg-type]
             self.now,
         )
@@ -543,14 +545,13 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         calls: list[int] = []
 
         def moving(
-            plan: SearchPlan,
+            search: Search,
             request: BotRequest,
             now: datetime | None = None,
-            total_length: TotalLength | None = None,
             kept: Kept | None = None,
-            leaning: Leaning | None = None,
+            open_ids: Sequence[str] = (),
         ) -> dict[str, object]:
-            reply = real(plan, request, now, total_length, kept, leaning)
+            reply = real(search, request, now, kept, open_ids)
             calls.append(1)
             with self.store.lock:
                 self.store.db.execute("UPDATE library_files SET play_count=play_count+1")
@@ -566,14 +567,13 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         calls.clear()
 
         def once(
-            plan: SearchPlan,
+            search: Search,
             request: BotRequest,
             now: datetime | None = None,
-            total_length: TotalLength | None = None,
             kept: Kept | None = None,
-            leaning: Leaning | None = None,
+            open_ids: Sequence[str] = (),
         ) -> dict[str, object]:
-            reply = real(plan, request, now, total_length, kept, leaning)
+            reply = real(search, request, now, kept, open_ids)
             if not calls:
                 calls.append(1)
                 self.store.bump_library_revision()
@@ -990,6 +990,119 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
                 WORK_LIMIT,
             ),
             (5, 2, 4.0, 500, 2**53, 300, 600, 50_000),
+        )
+
+    # One definition of the filters
+
+    def test_the_filters_are_defined_once_and_shared(self) -> None:
+        shared = SearchFilters.model_fields
+        # An intent adds the two a client sets. The model's set and the chat's plan add none.
+        self.assertEqual(set(Filters.model_fields) - set(shared), {"exclude_ids", "discovery"})
+        self.assertEqual(set(FilterSet.model_fields), set(shared))
+        self.assertEqual(
+            set(SearchPlan.model_fields) - set(shared),
+            {
+                "action",
+                "scope",
+                "change_filters",
+                "allow_artists",
+                "add_count",
+                "explanation",
+                "suggestions",
+            },
+        )
+        for name, field in shared.items():
+            for model in (Filters, FilterSet, SearchPlan):
+                # The model's schema names its own class for the total length; nothing else
+                # is stated twice.
+                if (model, name) == (FilterSet, "total_length"):
+                    continue
+                with self.subTest(model=model.__name__, name=name):
+                    self.assertEqual(repr(model.model_fields[name]), repr(field))
+
+    def test_a_replys_plan_is_the_flat_shape_the_routes_read_back(self) -> None:
+        song = self.ids["Dawn"]
+        asked = parse_intent(
+            {
+                "contract_version": 6,
+                "action": "search",
+                "filters": {
+                    "artists": ["Harbor"],
+                    "exclude_artists": ["Ridge"],
+                    "genres": ["rock"],
+                    "year_from": 1985,
+                    "year_to": 1999,
+                    "favourites": True,
+                    "history": "played",
+                    "exclude_played_days": 2,
+                    "min_seconds": 60,
+                    "max_seconds": 600,
+                    "total_length": {"mode": "about", "seconds": 3600},
+                    "limit": 40,
+                    "similar_to_current": True,
+                    "tempo": "fast",
+                    "tempo_min": 100,
+                    "tempo_max": 160,
+                    "energy": "high",
+                    "energy_compared": "calmer",
+                    "tempo_compared": "faster",
+                    "sound": "dreamy guitar",
+                    "exclude_ids": [song],
+                    "discovery": "explore",
+                },
+            }
+        )
+        plan = Search.of(asked).plan()
+        # Key for key what a reply has always carried and the page's schema lists. A filter
+        # added to the contract adds its key here on purpose: the page can see that change.
+        self.assertEqual(
+            sorted(plan),
+            sorted(
+                [
+                    "action",
+                    "scope",
+                    "change_filters",
+                    "allow_artists",
+                    "add_count",
+                    "artists",
+                    "exclude_artists",
+                    "genres",
+                    "year_from",
+                    "year_to",
+                    "favourites",
+                    "history",
+                    "exclude_played_days",
+                    "min_seconds",
+                    "max_seconds",
+                    "target_seconds",
+                    "limit",
+                    "similar_to_current",
+                    "explanation",
+                    "suggestions",
+                    "tempo",
+                    "tempo_min",
+                    "tempo_max",
+                    "energy",
+                    "energy_compared",
+                    "tempo_compared",
+                    "sound",
+                    "total_length",
+                ]
+            ),
+        )
+        self.assertEqual(sorted(plan), sorted(SearchPlan.model_fields))
+        self.assertEqual(
+            (plan["change_filters"], plan["allow_artists"], plan["add_count"], plan["suggestions"]),
+            ([], [], 0, []),
+        )
+        self.assertEqual(plan["total_length"], {"mode": "about", "seconds": 3600})
+        # Sent back by the browser, it is the same search. Only the two filters an intent
+        # alone holds do not travel in a plan.
+        back = SearchPlan.model_validate(json.loads(json.dumps(plan))).search()
+        self.assertEqual((back.action, back.scope, back.explanation), ("search", "library", ""))
+        self.assertEqual(
+            back.filters.model_dump(),
+            asked.filters.model_dump() | {"exclude_ids": [], "discovery": "balanced"},
         )
 
     # Kept, pinned and excluded songs (contract version 5)

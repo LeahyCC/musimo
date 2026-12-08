@@ -21,6 +21,7 @@ from backend.library.engine_contract import (
     EDIT_VERSIONS,
     ENGINE_VERSION,
     EXCLUDE_LIMIT,
+    SCALAR_FIELDS,
     AddSongs,
     Another,
     Commit,
@@ -42,7 +43,6 @@ PROPOSAL_ID = re.compile(r"^pr-[0-9a-f]{16}$")
 # A stale refusal names at most this many changes, and says how many there were.
 STALE_FIELDS = 50
 SUFFIX_DEPTH = 2  # Setting keys read "section.name.suffix", so the suffix is the third part.
-_SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
 # Check values that are not digests.
 _MISSING = "missing"
 _UNPLAYABLE = "unplayable"
@@ -399,7 +399,7 @@ class Proposals:
         bot = self.bot
         filters = intent.filters
         scalar, embedding = bot.active_recipes()
-        uses_scalar = any(getattr(filters, name) for name in _SCALAR_FIELDS)
+        uses_scalar = any(getattr(filters, name) for name in SCALAR_FIELDS)
         uses_embedding = bool(filters.sound) or (
             filters.similar_to_current and embedding is not None
         )
