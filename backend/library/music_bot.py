@@ -5,7 +5,6 @@ below it, and none of them imports this module.
 """
 
 import asyncio
-import json
 import secrets
 import time
 from http import HTTPStatus
@@ -43,6 +42,7 @@ from backend.library.engine_contract import (
 from backend.library.interpreter import (
     Interpretation,
     Reply,
+    broken_rules,
     model_schema,
     parse_model_output,
     resolve_named_songs,
@@ -59,6 +59,16 @@ _HTTP_ERROR_MARKS = (
     "no longer installed",
     "Cannot reach Ollama",
 )
+
+
+# Most tokens the repair call may answer with. One answer is 130 to 230 tokens on the two
+# models measured (8 December 2026), so this is about twice a long one. At the first call's
+# 1,200 a repair that went wrong ran for 6 to 9 seconds.
+_REPAIR_PREDICT = 400
+# How much of the refused answer the repair call is shown. With the note after it and the
+# repair's own answer, this stays inside the 1,200 tokens the first call kept free, at the
+# 2.6 characters a token a real chat measured (see `_CHARS_PER_TOKEN`).
+_REPAIR_ECHO_CHARS = 1500
 
 
 def _stays_http(exc: BotError) -> bool:
@@ -137,7 +147,7 @@ class MusicBot(OllamaMixin):
         request: BotRequest,
         previous: dict[str, object] | None,
     ) -> Interpretation | Reply:
-        """Ask the model once for an Interpretation, with one repair attempt on failure."""
+        """Ask the model once for an Interpretation, with at most one repair call after it."""
         settings = self.store.current()
         options = await self.chat_options(settings.ollama_model)
         num_ctx = await self.chat_context(settings.ollama_model)
@@ -155,6 +165,14 @@ class MusicBot(OllamaMixin):
             "previous": previous,
             "shown": remembered,
         }
+        messages = _fitted_messages(
+            prompt,
+            [message.model_dump() for message in request.history],
+            data,
+            ("shown", "upcoming"),
+            request.prompt,
+            num_ctx,
+        )
         reply = await self._json(
             "POST",
             "/api/chat",
@@ -169,14 +187,7 @@ class MusicBot(OllamaMixin):
                     "num_ctx": num_ctx,
                     "seed": _CHAT_SEED,
                 },
-                "messages": _fitted_messages(
-                    prompt,
-                    [message.model_dump() for message in request.history],
-                    data,
-                    ("shown", "upcoming"),
-                    request.prompt,
-                    num_ctx,
-                ),
+                "messages": messages,
             },
         )
         message = reply.get("message") if isinstance(reply, dict) else None
@@ -190,38 +201,50 @@ class MusicBot(OllamaMixin):
         parsed = parse_model_output(content)
         if isinstance(parsed, Interpretation):
             return parsed
-        repaired = await self._repair(content, schema)
+        unreadable = Reply("unsupported", "The model's answer could not be read. Please try again.")
+        # An answer that ran to the token limit has already taken several seconds, and the same
+        # model on the same request is likely to run on again. Answer now instead of asking twice.
+        if reply.get("done_reason") == "length":
+            return unreadable
+        repaired = await self._repair(messages, content, schema)
         parsed = parse_model_output(repaired)
-        return (
-            parsed
-            if isinstance(parsed, Interpretation)
-            else Reply("unsupported", "The model's answer could not be read. Please try again.")
-        )
+        return parsed if isinstance(parsed, Interpretation) else unreadable
 
-    async def _repair(self, text: str, schema: dict[str, object]) -> str:
-        """One second call asking the model to fix malformed JSON against the schema."""
+    async def _repair(
+        self, messages: list[dict[str, str]], text: str, schema: dict[str, object]
+    ) -> str:
+        """Ask once more, after the first chat, with the refused answer and the rule it broke.
+
+        The model gets the same messages and schema as the first call, so it answers the request
+        again. Shown only the broken answer, it guessed: it turned prose into a search that had
+        lost the lengths the person asked for, copied a refused range back unchanged, or wrote
+        the schema out until the token limit.
+        """
         settings = self.store.current()
         options = await self.chat_options(settings.ollama_model)
         body = {
             **options,
             "model": settings.ollama_model,
             "stream": False,
+            "format": schema,
             "options": {
                 "temperature": 0,
-                "num_predict": _NUM_PREDICT,
+                "num_predict": _REPAIR_PREDICT,
                 # The same size as the first call: a different one makes Ollama reload the model.
                 "num_ctx": await self.chat_context(settings.ollama_model),
                 "seed": _CHAT_SEED,
             },
             "messages": [
+                *messages,
+                {"role": "assistant", "content": text[:_REPAIR_ECHO_CHARS]},
                 {
-                    "role": "system",
+                    "role": "user",
                     "content": (
-                        "Fix the following broken JSON so it matches this schema exactly. "
-                        "Return only the fixed JSON object, no explanation.\n" + json.dumps(schema)
+                        f"That answer could not be used: {broken_rules(text)}. "
+                        "Answer the latest request again as one JSON object that follows the "
+                        "schema and this rule. Keep every part that was right."
                     ),
                 },
-                {"role": "user", "content": text},
             ],
         }
         try:

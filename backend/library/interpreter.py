@@ -489,17 +489,48 @@ def model_schema(registry: list[Capability]) -> dict[str, object]:
     return schema
 
 
-def _validate(text: str) -> Interpretation | str:
-    """`text` as an `Interpretation`, or the validation error text when it is not one."""
-    error = "No JSON object found"
+def _checked(text: str) -> Interpretation | ValidationError | None:
+    """`text` as an `Interpretation`, or why it is not one. None when it holds no JSON at all."""
+    failure: ValidationError | None = None
     # The whole text first: the brace scan ignores strings, so a "}" inside a question would
     # cut a valid answer short.
     for source in dict.fromkeys(item for item in (text.strip(), _extract_json(text)) if item):
         try:
             return Interpretation.model_validate_json(source)
         except ValidationError as exc:
-            error = str(exc)
-    return error
+            failure = exc
+    return failure
+
+
+def _validate(text: str) -> Interpretation | str:
+    """`text` as an `Interpretation`, or the validation error text when it is not one."""
+    result = _checked(text)
+    if isinstance(result, Interpretation):
+        return result
+    return "No JSON object found" if result is None else str(result)
+
+
+# How much of the broken rules the model is told: the first few, as one short line.
+_MAX_RULES = 3
+_RULE_CHARS = 300
+
+
+def broken_rules(text: str) -> str:
+    """The rules `text` broke, as one short line for the model. Empty when it is valid.
+
+    Pydantic's own error text quotes the whole answer and a help link. The model needs only
+    where the fault is and what it is: "filters: Value error, year_from is after year_to".
+    """
+    result = _checked(text)
+    if isinstance(result, Interpretation):
+        return ""
+    if result is None:
+        return "No JSON object found"
+    rules = []
+    for error in result.errors(include_url=False, include_input=False)[:_MAX_RULES]:
+        where = ".".join(str(part) for part in error["loc"])
+        rules.append(f"{where}: {error['msg']}" if where else str(error["msg"]))
+    return "; ".join(rules)[:_RULE_CHARS]
 
 
 def validation_error(text: str) -> str | None:

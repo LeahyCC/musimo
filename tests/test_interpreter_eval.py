@@ -39,6 +39,7 @@ from backend.library.engine_contract import (
 from backend.library.player import Player
 from backend.main import create_app
 from scripts import interpreter_eval, interpreter_eval_runner
+from scripts.interpreter_eval_faults import FaultTransport
 from scripts.interpreter_eval_library import (
     SCALAR_RECIPE,
     SOUND_RECIPE,
@@ -647,6 +648,29 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(invalid_reply("heldout", [{"content": long}]), {})
         self.assertEqual(invalid_reply("dev", [{"content": '{"action": "pause"}'}]), {})
         self.assertEqual(invalid_reply("dev", []), {})
+
+
+class FaultTransportTests(unittest.TestCase):
+    def test_only_the_first_chat_call_of_a_case_is_the_interpreters_own(self) -> None:
+        # The repair call carries the schema too, so `format` no longer tells the two apart.
+        def ollama(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"message": {"content": "{}"}, "done": True})
+
+        async def two_chats(transport: FaultTransport) -> None:
+            async with httpx.AsyncClient(transport=transport) as client:
+                for _ in range(2):
+                    await client.post(
+                        "http://ollama.test/api/chat", json={"format": {}, "messages": []}
+                    )
+
+        transport = FaultTransport(httpx.MockTransport(ollama))
+        for _case in range(2):
+            transport.reset("")
+            asyncio.run(two_chats(transport))
+            self.assertEqual(len(transport.calls), 2)
+            self.assertEqual([call["primary"] for call in transport.calls], [True, False])
+            self.assertEqual(transport.primary()[0]["content"], "{}")
+            self.assertNotIn("content", transport.calls[1])
 
 
 class MeasuredSongsTests(unittest.TestCase):

@@ -71,6 +71,8 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.outage = ""
         self.paths: list[str] = []
         self.chat_bodies: list[dict[str, object]] = []
+        self.outputs: list[object] = []
+        self.done_reason = "stop"
 
         async def transport(request: httpx.Request) -> httpx.Response:
             self.paths.append(request.url.path)
@@ -84,8 +86,17 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json=self.metadata)
             body = json.loads(request.content)
             self.chat_bodies.append(body)
-            content = self.output if isinstance(self.output, str) else json.dumps(self.output)
-            return httpx.Response(200, json={"done": True, "message": {"content": content}})
+            # `outputs` answers the calls in order. Once it is empty, every call gets `output`.
+            answer = self.outputs.pop(0) if self.outputs else self.output
+            content = answer if isinstance(answer, str) else json.dumps(answer)
+            return httpx.Response(
+                200,
+                json={
+                    "done": True,
+                    "done_reason": self.done_reason,
+                    "message": {"content": content},
+                },
+            )
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
         self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
@@ -326,7 +337,9 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
     async def test_malformed_output_is_repaired_once(self) -> None:
         called: list[str] = []
 
-        async def repair_once(text: str, schema: dict[str, object]) -> str:
+        async def repair_once(
+            messages: list[dict[str, str]], text: str, schema: dict[str, object]
+        ) -> str:
             called.append(text)
             return json.dumps(
                 {
@@ -531,12 +544,72 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Descriptions of how music sounds are unsupported.", messages)
         self.assertNotIn("filters.sound", messages)
 
-    async def test_the_repair_call_gets_the_same_schema(self) -> None:
+    async def test_the_repair_call_is_held_to_the_schema_and_a_smaller_limit(self) -> None:
         self.output = "not json"
         await self.chat()
         first, repair = self.chat_bodies[-2], self.chat_bodies[-1]
-        system = repair["messages"][0]["content"]  # type: ignore[index]
-        self.assertTrue(str(system).endswith(json.dumps(first["format"])))
+        self.assertEqual(repair["format"], first["format"])
+        first_options, repair_options = first["options"], repair["options"]
+        assert isinstance(first_options, dict) and isinstance(repair_options, dict)
+        self.assertEqual(first_options["num_predict"], 1200)
+        self.assertEqual(repair_options["num_predict"], 400)
+        # Everything else is the first call's, so Ollama keeps the model and its prompt loaded.
+        del first_options["num_predict"], repair_options["num_predict"]
+        del first["messages"], repair["messages"]
+        self.assertEqual(repair, first)
+
+    async def test_the_repair_call_asks_the_request_again_with_the_broken_rule(self) -> None:
+        self.output = {
+            "action": "search",
+            "filters": {"genres": ["Soul & Funk"], "year_from": 1999, "year_to": 1990},
+        }
+        await self.chat()
+        first, repair = self.chat_bodies[-2]["messages"], self.chat_bodies[-1]["messages"]
+        assert isinstance(first, list) and isinstance(repair, list)
+        # The model sees the request again, not only its broken answer.
+        self.assertEqual(repair[: len(first)], first)
+        refused, note = repair[len(first) :]
+        self.assertEqual(refused, {"role": "assistant", "content": json.dumps(self.output)})
+        self.assertEqual(note["role"], "user")
+        self.assertIn("filters: Value error, Year range is reversed", note["content"])
+        # The rule, not pydantic's dump of the answer and its help link.
+        self.assertNotIn("input_value", note["content"])
+        self.assertNotIn("errors.pydantic.dev", note["content"])
+
+    async def test_a_refused_range_is_fixed_by_the_repair_call(self) -> None:
+        filters = {"genres": ["Soul & Funk"], "year_from": 1999, "year_to": 1980}
+        self.outputs = [
+            {"action": "search", "filters": filters},
+            {"action": "search", "filters": filters | {"year_from": 1980, "year_to": 1999}},
+        ]
+        result = await self.chat()
+        self.assertEqual(len(self.chat_bodies), 2)
+        self.assertEqual(result["action"], "search")
+        self.assertEqual(self.ids_of(result), [self.ids["Rock Bottom Ada Vance"]])
+
+    async def test_a_repair_that_breaks_the_rule_again_is_not_asked_twice(self) -> None:
+        self.output = {"action": "search", "filters": {"year_from": 1999, "year_to": 1980}}
+        result = await self.chat()
+        self.assertEqual(len(self.chat_bodies), 2)
+        self.assertEqual(result["action"], "unsupported")
+        self.assertIn("could not be read", str(result["summary"]))
+        self.assertEqual(result["ids"], [])
+        self.assertEqual(self._proposals(), 0)
+
+    async def test_an_answer_cut_off_at_the_token_limit_is_not_repaired(self) -> None:
+        self.output = '{"action": "search", "scope": "library"'
+        self.done_reason = "length"
+        result = await self.chat()
+        self.assertEqual(len(self.chat_bodies), 1)
+        self.assertEqual(result["action"], "unsupported")
+        self.assertIn("could not be read", str(result["summary"]))
+        self.assertEqual(result["ids"], [])
+
+    async def test_a_long_refused_answer_is_cut_before_it_is_sent_back(self) -> None:
+        self.output = "x" * 5000
+        await self.chat()
+        refused = self.chat_bodies[-1]["messages"][-2]  # type: ignore[index]
+        self.assertEqual(refused, {"role": "assistant", "content": "x" * 1500})
 
     async def test_pause_is_reported_and_not_played(self) -> None:
         self.interpretation(action="pause")

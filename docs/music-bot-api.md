@@ -292,7 +292,7 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 
 ## The chat route
 
-`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output` (one repair try), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
+`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output`, at most one repair call (see [The repair call](#the-repair-call)), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
 
 - `scope` (`library`, `proposal` or `queue`), when set, replaces the model's reading of the words.
 - The server's shown-song memory replaces any `shown_ids` in the body.
@@ -330,6 +330,29 @@ The contract still has only `min_seconds` and `max_seconds`: `song_length` is fo
 
 The prompt (`bot_prompts.py`) lists every key with its empty value. Its examples are invented: `tests/test_interpreter_adapter.py` fails if one uses a development case's wording or an artist or title from the eval library.
 
+### The repair call
+
+```text
+first answer valid ───────────────────────────> to_intent
+first answer cut off at the 1,200 token limit ─> "could not be read", no second call
+any other invalid answer ──> one repair call ──> valid: to_intent
+                                                 still invalid: "could not be read"
+```
+
+`MusicBot._repair` (`music_bot.py`) sends the first call again with two messages added: the refused answer (its first 1,500 characters) and a note naming the rule it broke.
+
+| Sent            | Value                                                                                                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messages`      | The first call's, unchanged, then the refused answer and the note. The model reads the request again. Ollama has the shared start cached, so the call costs about one answer. |
+| `format`        | The same schema as the first call.                                                                                                                                            |
+| `num_predict`   | 400. One answer is 130 to 230 tokens, so a repair that goes wrong stops after about 2 to 3 seconds.                                                                           |
+| The rule        | `broken_rules` in `interpreter.py`: up to three faults as `where: what`, such as `filters: Value error, Year range is reversed`. It never quotes the answer.                  |
+| Everything else | The first call's: `temperature`, `seed`, `num_ctx`, `think`, `keep_alive`.                                                                                                    |
+
+- There is never a second repair. A repaired answer goes through the same validation and `to_intent` as a first answer, and a bad one never searches or changes playback.
+- An answer that stopped at the token limit (`done_reason: "length"`) is not repaired. It has already taken several seconds. That a second try would run on again is a judgement, not a measurement: no such answer has turned up to test.
+- Why the request is sent again: until 8 December 2026 the repair call saw only the broken answer, with the schema pasted into a system message and no `format`. Measured that day by breaking a real first answer eight ways on `gemma4:12b-it-q4_K_M` and `qwen3.5:9b`: gemma turned prose and a cut-off answer into a search that had lost or changed the lengths asked for, both models copied a reversed range or a length set twice back unchanged, and qwen wrote the schema out to the 1,200 token limit (6.2 s) on four of the eight. The call now fixes all eight on both models in 0.6 to 1.1 s.
+
 ### Ollama calls
 
 `backend/library/bot_ollama.py`, through the shared `httpx` client:
@@ -337,7 +360,7 @@ The prompt (`bot_prompts.py`) lists every key with its empty value. Its examples
 | Call                          | Deadline | Notes                                        |
 | ----------------------------- | -------- | -------------------------------------------- |
 | Model list, capability lookup | 8 s      | Cached about 60 s.                           |
-| Inference (`/api/chat`)       | 90 s     | `temperature: 0`, a fixed `seed`.            |
+| Inference (`/api/chat`)       | 90 s     | `temperature: 0`, a fixed `seed`, `format`.  |
 | Every response                |          | Capped at 128 KiB. No redirects, no retries. |
 
 - `think: false` is sent only when `/api/show` allows it: `thinking.values` includes `false`, or the model has the `thinking` capability with no `thinking` metadata. Otherwise the model default stays.
