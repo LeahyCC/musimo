@@ -5,7 +5,18 @@
 //   each library element:  source -> GainNode -> bus -> speakers
 //                                                  \-> visualizer
 //                                                  \-> analyser (the bass, for preset changes)
-type AudioGraph = { context: AudioContext; bus: GainNode; analyser: AnalyserNode }
+//                                                  \-> ear (the newest samples, for "Follow the song")
+type AudioGraph = {
+  context: AudioContext
+  bus: GainNode
+  analyser: AnalyserNode
+  ear: AnalyserNode
+}
+
+// The samples `ear` holds: a third of a second at 48 kHz. Each frame hears only the ones that are
+// new, so a stage drawing as slowly as three frames a second, or one that stalls for a moment,
+// still misses none.
+const EAR_SAMPLES = 16384
 
 let graph: AudioGraph | undefined
 
@@ -45,7 +56,11 @@ export function audioGraph(): AudioGraph {
   analyser.fftSize = 1024
   analyser.smoothingTimeConstant = 0
   bus.connect(analyser)
-  graph = { context, bus, analyser }
+  // Only its samples are read, never its spectrum, so it costs a copy a frame.
+  const ear = context.createAnalyser()
+  ear.fftSize = EAR_SAMPLES
+  bus.connect(ear)
+  graph = { context, bus, analyser, ear }
   return graph
 }
 

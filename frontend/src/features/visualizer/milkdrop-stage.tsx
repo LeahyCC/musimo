@@ -1,6 +1,6 @@
 // The MilkDrop stage. Loaded on demand: butterchurn and its presets are close to a megabyte, and
 // nothing outside Now Playing needs them.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import butterchurn from 'butterchurn'
 import type { MeltRenderer, MilkdropPreset, PresetImages, Visualizer } from 'butterchurn'
@@ -10,8 +10,8 @@ import isSupported from 'butterchurn/dist/isSupported.min.js'
 import { cx } from '../../lib/cx'
 import { SECOND_MS } from '../../lib/time'
 import { audioGraph, bassReading } from '../player/audio-graph'
-import { fillBlendShape } from './blend-shapes'
-import type { ShapeId } from './blend-shapes'
+import { createBlendShape } from './blend-shapes'
+import type { BlendShape, ShapeId } from './blend-shapes'
 import { createLatestQueue } from './latest-queue'
 import {
   CALM_MOMENTS,
@@ -19,10 +19,16 @@ import {
   MOMENT_DEFAULTS,
   prefersReducedMotion,
 } from './music-moments'
-import type { Scene } from './music-moments'
+import type { Scene, Timing } from './music-moments'
+import { createPictureMotion } from './picture-motion'
+import type { MixMotion } from './picture-motion'
+import { mapSong } from './song-map'
+import { createListener, createSongDetector } from './song-moments'
+import type { SongMoment, Sound } from './song-moments'
 import { MIX_DEFAULT } from './visualizer-pairs'
 import { presetPack } from './visualizer-presets'
 import type { PresetPack } from './visualizer-presets'
+import { traceRecorder } from './visualizer-trace'
 
 // How long one preset melts into the next when the choice was made by hand.
 const BLEND_SECONDS = 2.7
@@ -39,6 +45,14 @@ const SHORTEST_HELD_BLEND = 0.3
 // The other packs are fetched once the stage has been drawing this long, so the first picture is
 // not kept waiting on them and a later change does not have to.
 const WARM_PACKS_MS = 3 * SECOND_MS
+// How many of the latest preset loads the usual delay is taken from, and the most it is trusted
+// for. "Follow the song" asks that much before the beat, so the picture lands on it.
+const CUT_DELAYS_KEPT = 9
+const LONGEST_LEAD_SECONDS = 0.3
+/** About a frame: the time from asking for a picture to the screen showing it. */
+const DISPLAY_SECONDS = 0.02
+// butterchurn's own rule for a frame time it cannot believe (the first frames, a stalled tab).
+const USUAL_FRAME_SECONDS = 1 / 30
 
 type Presets = Record<string, MilkdropPreset>
 
@@ -124,6 +138,31 @@ let mixWanted = MIX_DEFAULT
 let split: { shape: ShapeId; seed: number } = { shape: 'wipe', seed: 0 }
 // The song title last flown across the picture, so a remount does not announce it again.
 let announced: string | undefined
+// The split as it is drawn now, kept so a shape that moves is not worked out afresh every frame.
+let drawn: { key: string; shape: BlendShape } | undefined
+// How fast butterchurn's clock is running against the real one. Melts run on that clock too, so
+// their lengths are given in its seconds.
+let clockSpeed = 1
+// When the music last asked for a preset, until that preset is on screen, and how long the
+// latest ones took.
+let askedAt: number | undefined
+const cutDelays: number[] = []
+
+function noteCutDelay(canvas: HTMLCanvasElement | null) {
+  if (askedAt === undefined) return
+  const delay = performance.now() - askedAt
+  askedAt = undefined
+  cutDelays.push(delay)
+  if (cutDelays.length > CUT_DELAYS_KEPT) cutDelays.shift()
+  if (canvas) canvas.dataset.cutMs = delay.toFixed(0)
+  traceRecorder.shown(delay)
+}
+
+/** The usual time a preset takes to appear, in seconds: the middle one of the latest few. */
+function usualCutDelay() {
+  const sorted = [...cutDelays].sort((a, b) => a - b)
+  return (sorted[Math.floor(sorted.length / 2)] ?? 0) / SECOND_MS
+}
 
 /**
  * butterchurn's melt between two presets, when this build keeps it where Musimo expects. Holding
@@ -152,30 +191,37 @@ function meltOf(visualizer: Visualizer): MeltRenderer | undefined {
 }
 
 // butterchurn picks one of its own three patterns for every melt. This draws the chosen shape
-// over it, on the mesh as it is now.
-function shapeMelt(melt: MeltRenderer) {
-  fillBlendShape(
+// over it, on the mesh as it is now, `phase` bars on from how it was first drawn.
+function shapeMelt(melt: MeltRenderer, phase = 0) {
+  const key = [
     split.shape,
     split.seed,
-    {
+    melt.mesh_width,
+    melt.mesh_height,
+    melt.aspectx,
+    melt.aspecty,
+  ].join()
+  if (drawn?.key !== key) {
+    const grid = {
       width: melt.mesh_width,
       height: melt.mesh_height,
       aspectX: melt.aspectx,
       aspectY: melt.aspecty,
-    },
-    melt.blendPattern.vertInfoA,
-    melt.blendPattern.vertInfoC,
-  )
+    }
+    drawn = { key, shape: createBlendShape(split.shape, split.seed, grid) }
+  }
+  drawn.shape.fill(melt.blendPattern.vertInfoA, melt.blendPattern.vertInfoC, phase)
 }
 
 // Called before every frame. A melt works out how far it has got from butterchurn's clock, so
 // holding it means moving its start along with the clock. Until it has reached the hold it runs
-// as any melt does, which is how the front preset arrives.
-function keepHeld(melt: MeltRenderer) {
-  if (hold === null || !melt.blending) return
+// as any melt does, which is how the front preset arrives. `share` is where it is held this
+// frame: the mix that was chosen, or that mix moved by the music.
+function keepHeld(melt: MeltRenderer, share: number | null = hold) {
+  if (hold === null || share === null || !melt.blending) return
   if (melt.blendDuration < HELD_SECONDS && melt.blendProgress < hold) return
   melt.blendDuration = HELD_SECONDS
-  melt.blendStartTime = melt.time - hold * HELD_SECONDS
+  melt.blendStartTime = melt.time - share * HELD_SECONDS
 }
 
 // Lets a held melt run out over `seconds`, leaving the front preset alone on screen.
@@ -184,7 +230,7 @@ function letGo(melt: MeltRenderer | undefined, seconds: number) {
   hold = null
   if (!melt?.blending) return
   const progress = Math.min(0.999, Math.max(0, melt.blendProgress))
-  melt.blendDuration = seconds / (1 - progress)
+  melt.blendDuration = (seconds * clockSpeed) / (1 - progress)
   melt.blendStartTime = melt.time - progress * melt.blendDuration
 }
 
@@ -211,7 +257,7 @@ async function show(visualizer: Visualizer, want: Picture, blend: number, byMusi
   const load = async (name: string, seconds: number, held: boolean) => {
     const preset = await presetNamed(name)
     const under = showing
-    await visualizer.loadPreset(preset, seconds)
+    await visualizer.loadPreset(preset, seconds * clockSpeed)
     if (melt) shapeMelt(melt)
     hold = held ? mixWanted : null
     showing = name
@@ -287,6 +333,27 @@ function takeVisualizer(canvas: HTMLCanvasElement) {
   return shared
 }
 
+/** The song that is playing, for "Follow the song" and for a trace. */
+export type StageSong = {
+  id: string
+  title: string
+  artist: string
+  /** Seconds, or 0 while it is not known. */
+  length: number
+  /** The seek bar's waveform, once it has arrived: the song's shape is read from it. */
+  waveform?: {
+    peaks: readonly number[]
+    bands?: readonly (readonly [number, number, number])[]
+  }
+  /** Seconds into the song, read every frame. */
+  position: () => number
+}
+
+/** How the picture moves between changes. All of it is off for reduced motion. */
+export type StageMotion = { mix: MixMotion; split: boolean; speed: boolean }
+
+const STILL: StageMotion = { mix: 'off', split: false, speed: false }
+
 type Props = {
   preset: string
   /** The preset drawn behind `preset` while two share the picture. Leave it out for one. */
@@ -301,6 +368,12 @@ type Props = {
   onUnsupported: () => void
   /** Asked for a new preset when the music has a moment. Leave it out to keep the preset still. */
   onMoment?: (scene: Scene) => void
+  /** Asked for a new split of the two held presets, by "Follow the song". */
+  onSplit?: () => void
+  /** Which detector asks: the older one, or "Follow the song". */
+  timing?: Timing
+  motion?: StageMotion
+  song?: StageSong
   /** Where the song is, 0 at the start and 1 at the end. 0 when the length is not known yet. */
   progress: number
   className?: string
@@ -315,6 +388,10 @@ export function MilkdropStage({
   title,
   onUnsupported,
   onMoment,
+  onSplit,
+  timing = 'classic',
+  motion = STILL,
+  song,
   progress,
   className,
 }: Props) {
@@ -324,12 +401,34 @@ export function MilkdropStage({
   // Read from the frame loop, which is set up once per mount and must not restart on a new prop.
   const momentRef = useRef(onMoment)
   momentRef.current = onMoment
+  const splitRef = useRef(onSplit)
+  splitRef.current = onSplit
   const progressRef = useRef(progress)
   progressRef.current = progress
+  const songRef = useRef(song)
+  songRef.current = song
   // Read when the stage mounts, so a change to the system setting applies from the next one.
-  const moments = useRef(
-    createMomentDetector(prefersReducedMotion() ? CALM_MOMENTS : MOMENT_DEFAULTS),
+  // Someone who asked for less motion keeps the older detector at its calm pace, whatever is
+  // chosen, and nothing moves between changes.
+  const calm = useRef(prefersReducedMotion()).current
+  const moments = useRef(createMomentDetector(calm ? CALM_MOMENTS : MOMENT_DEFAULTS))
+  const songMoments = useRef(createSongDetector())
+  const followSong = timing === 'song' && !calm
+  const followRef = useRef(followSong)
+  followRef.current = followSong
+  const motionRef = useRef(motion)
+  motionRef.current = calm ? STILL : motion
+
+  // The song's shape, read from its waveform. It arrives a moment after the song starts.
+  const songId = song?.id
+  const waveform = song?.waveform
+  const length = song?.length ?? 0
+  const songMap = useMemo(
+    () => (waveform ? mapSong(waveform.peaks, waveform.bands, length) : undefined),
+    [waveform, length],
   )
+  useEffect(() => songMoments.current.newSong(), [songId])
+  useEffect(() => songMoments.current.setMap(songMap), [songMap])
 
   // Keeps the drawing buffer the canvas's size in device pixels, and draws every frame. The popout
   // is a window of its own, so its frames and resizes come from that window: the tab's would be
@@ -369,41 +468,145 @@ export function MilkdropStage({
       for (const pack of ['extra', 'image', 'md1'] as const) loadPack(pack).catch(() => undefined)
     }, WARM_PACKS_MS)
 
-    const { analyser } = audioGraph()
+    const { analyser, ear, context } = audioGraph()
     const scratch = new Uint8Array(analyser.frequencyBinCount)
     const previous = new Float64Array(analyser.frequencyBinCount)
+    const samples = new Float32Array(ear.fftSize)
+    const listener = createListener(context.sampleRate)
+    const moving = createPictureMotion()
     let frame = 0
     let frames = 0
     let spent = 0
+    let listened = 0
+    let lastFrame: number | undefined
+    // Whether the split on screen has been moved on from how it was first drawn.
+    let turned = false
     const draw = () => {
       const start = performance.now()
+      const follow = followRef.current
+      const now = context.currentTime
+      const playing = songRef.current
+      const position = playing?.position() ?? 0
+      const recording = traceRecorder.on && playing !== undefined
+      if (recording) {
+        traceRecorder.song({
+          id: playing.id,
+          title: playing.title,
+          artist: playing.artist,
+          length: playing.length,
+          rate: context.sampleRate,
+          outputLatency: context.outputLatency || 0,
+          timing: follow ? 'song' : 'classic',
+          waveform: playing.waveform,
+        })
+      }
+
+      // The older detector hears every frame, even when nothing is listening, so its averages
+      // stay warm and switching it on mid-song does not look like a drop.
+      const { level, flux } = bassReading(analyser, scratch, previous)
+      const moment = moments.current.sample(level, start, progressRef.current, flux)
+      // The newer one hears only while something uses it: "Follow the song", a picture that moves
+      // with the beat, or a trace. With all of those off a frame costs what it always did. Switched
+      // on mid-song, it takes a few seconds to find the beat.
+      const { mix: mixMotion, split: splitMotion, speed: speedMotion } = motionRef.current
+      const moves = mixMotion !== 'off' || splitMotion || speedMotion
+      let sound: Sound | undefined
+      let songMoment: SongMoment | undefined
+      if (follow || moves || recording) {
+        ear.getFloatTimeDomainData(samples)
+        listener.listen(
+          samples,
+          Math.round(now * context.sampleRate),
+          recording ? traceRecorder.hop : undefined,
+        )
+        sound = listener.take()
+        // The sound reaches the ear a little after it is analysed, and a preset takes a moment to
+        // load, so a change is asked for that much before or after its beat.
+        const late = context.outputLatency || 0
+        const lead = (seconds: number) =>
+          Math.max(-LONGEST_LEAD_SECONDS, Math.min(LONGEST_LEAD_SECONDS, seconds))
+        songMoments.current.setLead(
+          lead(usualCutDelay() + DISPLAY_SECONDS - late),
+          lead(DISPLAY_SECONDS - late),
+        )
+        songMoment = songMoments.current.sample(sound, position)
+      }
+      if (recording) traceRecorder.frame(now, position, level, flux)
+
+      const ask = (by: 'classic' | 'song', scene: Scene, blend: number) => {
+        if (!momentRef.current) return
+        nextBlend = blend
+        askedAt = start
+        momentRef.current(scene)
+        if (recording) traceRecorder.change({ by, kind: 'preset', scene })
+      }
+      if (!follow) {
+        if (moment) ask('classic', moment.scene, moment.blend)
+      } else if (songMoment?.kind === 'split') {
+        splitRef.current?.()
+        if (recording) traceRecorder.change({ by: 'song', kind: 'split' })
+      } else if (songMoment) ask('song', songMoment.scene, songMoment.blend)
+
+      // How the picture moves between changes. It follows the beat only while "Follow the song"
+      // trusts one, and carries on slowly without.
+      const where = sound && songMoments.current.where(sound)
+      const counted = sound?.steady && where?.bars !== undefined ? sound : undefined
+      const feel = {
+        time: now,
+        beat: counted?.beat?.time,
+        period: counted?.period ?? 0,
+        build: follow ? where?.build : undefined,
+        busy: sound?.busy ?? 0,
+      }
+      const bars = moves ? moving.step(feel) : 0
+      clockSpeed = moving.speed(speedMotion)
+      const drawStart = performance.now()
+      listened += drawStart - start
+
       try {
-        if (melt) keepHeld(melt)
-        drawing.render()
+        if (melt) {
+          keepHeld(melt, hold === null ? null : moving.mix(hold, mixMotion, feel))
+          if (splitMotion && hold !== null && drawn?.shape.moves) {
+            shapeMelt(melt, bars)
+            turned = true
+          } else if (turned && hold !== null) {
+            // Switched off: the split goes back to how it was first drawn.
+            shapeMelt(melt)
+            turned = false
+          }
+        }
+        if (speedMotion) {
+          // butterchurn takes the frame time it is given in place of its own, so a shorter one
+          // runs every preset's clock slower.
+          const real = lastFrame === undefined ? -1 : (start - lastFrame) / SECOND_MS
+          const believed = real > 0 && real <= 1 ? real : USUAL_FRAME_SECONDS
+          drawing.render({ elapsedTime: believed * clockSpeed })
+        } else drawing.render()
       } catch (error: unknown) {
         // One bad frame (a preset part way through loading) skips that frame, not the picture. Said
         // once, since a preset that keeps failing would say it every frame.
         if (!frameWarned) console.warn('MilkDrop could not draw a frame', error)
         frameWarned = true
       }
-      spent += performance.now() - start
-      // Sample even when nothing is listening, so the averages stay warm and switching the
-      // feature on mid-song does not look like a drop.
-      const { level, flux } = bassReading(analyser, scratch, previous)
-      const moment = moments.current.sample(level, start, progressRef.current, flux)
-      if (moment && momentRef.current) {
-        nextBlend = moment.blend
-        momentRef.current(moment.scene)
-      }
+      lastFrame = start
+      spent += performance.now() - drawStart
 
       if (++frames === FRAME_SAMPLE) {
         // Written straight onto the canvas: nothing on screen shows it, so nothing re-renders.
+        // Drawing and listening are timed apart, so the cost of each can be read on its own.
         canvas.dataset.frameMs = (spent / frames).toFixed(1)
+        canvas.dataset.listenMs = (listened / frames).toFixed(2)
+        canvas.dataset.timing = follow ? 'song' : 'classic'
+        if (where) canvas.dataset.part = where.kind
+        else delete canvas.dataset.part
+        if (sound?.steady && sound.period > 0) canvas.dataset.tempo = (60 / sound.period).toFixed(0)
+        else delete canvas.dataset.tempo
         // How far the melt on screen has got, while there is one: a held pair stays put.
         if (melt?.blending) canvas.dataset.melt = melt.blendProgress.toFixed(2)
         else delete canvas.dataset.melt
         frames = 0
         spent = 0
+        listened = 0
       }
       frame = view.requestAnimationFrame(draw)
     }
@@ -438,6 +641,14 @@ export function MilkdropStage({
       // the steps a pair takes to arrive.
       const steps = wanted && !byMusic ? RELEASE_SECONDS + STEP_SECONDS : 0
       moments.current.restart(performance.now(), blend + steps)
+      // "Follow the song" keeps its own count of what it asked for. It is only told of a change
+      // made by hand, which it then waits out.
+      if (!byMusic && blend > 0) {
+        songMoments.current.restart(audioGraph().context.currentTime, blend + steps)
+        if (traceRecorder.on) traceRecorder.change({ by: 'hand', kind: 'preset' })
+      }
+      if (!byMusic) askedAt = undefined
+      const canvas = canvasRef.current
       // A preset whose shaders will not compile here leaves the last one drawing.
       // butterchurn's load waits on itself part way through, so two quick changes run side by
       // side could finish in the wrong order. They go one after another, and a change that a newer
@@ -445,6 +656,7 @@ export function MilkdropStage({
       pending = loadInTurn(async () => {
         try {
           await show(visualizer, { front: preset, behind: wanted }, blend, byMusic)
+          if (byMusic) noteCutDelay(canvas)
         } catch (error: unknown) {
           console.warn(`MilkDrop preset "${preset}" did not load`, error)
         }

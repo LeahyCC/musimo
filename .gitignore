@@ -26,3 +26,5 @@ frontend/test-results/
 evals/interpreter/reports/
 # Action suite reports are the same.
 evals/actions/reports/
+# A visualizer trace is made from a song in someone's library. See docs/visualizer.md.
+musimo-visualizer-trace-*.json

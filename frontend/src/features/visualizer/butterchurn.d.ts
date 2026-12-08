@@ -39,7 +39,11 @@ declare module 'butterchurn' {
     launchSongTitleAnim(text: string): void
     setRendererSize(width: number, height: number): void
     setCanvas(canvas: HTMLCanvasElement): void
-    render(): void
+    /**
+     * Draws a frame. `elapsedTime` is the seconds since the last one; given, butterchurn uses it
+     * in place of its own measurement, which is how the presets' clock is run slower or faster.
+     */
+    render(options?: { elapsedTime?: number }): void
     renderer?: Partial<MeltRenderer>
   }
 

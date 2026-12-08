@@ -11,6 +11,10 @@
 - Song title on a new track, off by default, flies the title across the visualizer when a song starts.
 - Four presets that never drew are left out: two stop while they load and two only draw black. One of them, `Flexi + Martin - astral projection`, was in the base pack, so choosing it used to do nothing.
 - The command palette has Two visualizer presets at once, New visualizer split and Save this visualizer pair.
+- Change timing, in Your settings, picks how the preset changes with the music. Classic is what it did before and stays the default. Follow the song reads the song's parts from its waveform (quiet, build, full, where the drops are) and finds the beat from the whole sound, not only the bass: a new picture when a part starts and every 8 bars, a new split every 4, nothing during a build, a hard cut on the drop, and a slow drift where there is no beat. It makes the same changes at any volume.
+- Mix moves (Pulse or Sweep), Split moves and Speed follows the music move the picture between changes. All three are off by default and stay off with reduced motion. Pulse never pushes more than twice a second.
+- Record a visualizer trace, in the command palette, records what the visualizer hears and does. `M` on the stage marks where the picture should have changed, and stopping saves a file that can be played back through either detector.
+- The older detector hears a beat in held low notes (a pad with no drums changes every second or two late in a song) and paces by how far through the song it is, so a fading outro changes fastest. It is unchanged; `docs/visualizer.md` has the measurements.
 
 ## 0.5.1 (2026-11-28)
 

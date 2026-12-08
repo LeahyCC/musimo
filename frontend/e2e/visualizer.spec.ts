@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 import { librarySong, playerFixtures } from './library-fixtures'
 import { expect, skipWithoutAudio, test } from './test'
@@ -442,7 +443,8 @@ test('Your settings carries the two-preset controls, and they reach the stored c
   test.skip(isMobile, 'The settings layout is checked on desktop.')
   await page.goto('/settings/user')
   const two = page.getByLabel('Two presets at once')
-  const mix = page.getByLabel('Mix')
+  // Exact: "Mix moves" is a control of its own.
+  const mix = page.getByLabel('Mix', { exact: true })
   await expect(two).toHaveValue('off')
   // The mix only means something with two showing.
   await expect(mix).toBeDisabled()
@@ -458,4 +460,162 @@ test('Your settings carries the two-preset controls, and they reach the stored c
       ),
     ),
   ).toEqual(['on', '0.7', 'spiral', 'on'])
+})
+
+test('Your settings carries the timing and motion controls, each off or Classic to begin with', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'The settings layout is checked on desktop.')
+  await page.goto('/settings/user')
+  const timing = page.getByLabel('Change timing')
+  const mixMoves = page.getByLabel('Mix moves')
+  const splitMoves = page.getByLabel('Split moves')
+  const speed = page.getByLabel('Speed follows the music')
+  // Today's behaviour until someone chooses otherwise.
+  await expect(timing).toHaveValue('classic')
+  await expect(mixMoves).toHaveValue('off')
+  await expect(splitMoves).toHaveValue('off')
+  await expect(speed).toHaveValue('off')
+  // The mix and the split only move with two presets showing.
+  await expect(mixMoves).toBeDisabled()
+  await expect(splitMoves).toBeDisabled()
+
+  await timing.selectOption('song')
+  await page.getByLabel('Two presets at once').selectOption('on')
+  await mixMoves.selectOption('pulse')
+  await splitMoves.selectOption('on')
+  await speed.selectOption('on')
+  expect(
+    await page.evaluate(() =>
+      ['timing', 'mix-motion', 'split-motion', 'speed'].map((key) =>
+        localStorage.getItem(`musimo.visualizer-${key}`),
+      ),
+    ),
+  ).toEqual(['song', 'pulse', 'on', 'on'])
+
+  // With the changes themselves switched off there is no timing to choose.
+  await page.getByLabel('Change with the music').selectOption('off')
+  await expect(timing).toBeDisabled()
+
+  await page.reload()
+  await expect(page.getByLabel('Change timing')).toHaveValue('song')
+  await expect(page.getByLabel('Mix moves')).toHaveValue('pulse')
+})
+
+test('the stage takes up Follow the song, and keeps Classic for reduced motion', async ({
+  page,
+  isMobile,
+}) => {
+  skipWithoutAudio()
+  test.skip(isMobile, 'The stage controls are checked on desktop.')
+  await showVisualizerFirst(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('musimo.visualizer-timing', 'song')
+    localStorage.setItem('musimo.visualizer-auto', 'on')
+  })
+  const stage = await openNowPlaying(page)
+  test.skip(!(await hasWebGl2(page)), 'No WebGL 2 in this browser.')
+  const canvas = stage.locator('canvas.stage-visualizer')
+  // Structure only: which detector is asking, and that it is hearing every frame.
+  await expect(canvas).toHaveAttribute('data-timing', 'song', LOADED)
+  await expect(canvas).toHaveAttribute('data-listen-ms', /^\d/)
+  await expect(canvas).toHaveAttribute('data-part', /^(quiet|build|full)$/)
+
+  // Someone who asked for less motion keeps the older detector at its calm pace. The stage reads
+  // the system setting when it mounts.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'First Light' })).toBeVisible()
+  await expect(page.locator('.stage canvas.stage-visualizer')).toHaveAttribute(
+    'data-timing',
+    'classic',
+    LOADED,
+  )
+  await page.goto('/settings/user')
+  await expect(page.getByLabel('Change timing')).toBeDisabled()
+  await expect(page.getByLabel('Speed follows the music')).toBeDisabled()
+  await expect(
+    page.getByText('With reduced motion set on this device, Classic is used'),
+  ).toBeVisible()
+})
+
+test('two held presets keep drawing with the mix, the split and the speed all moving', async ({
+  page,
+  isMobile,
+}) => {
+  skipWithoutAudio()
+  test.skip(isMobile, 'The stage controls are checked on desktop.')
+  const warnings: string[] = []
+  page.on('console', (message) => {
+    if (message.text().includes('MilkDrop could not draw')) warnings.push(message.text())
+  })
+
+  await page.addInitScript(() => {
+    localStorage.setItem('musimo.visualizer-mix-motion', 'sweep')
+    localStorage.setItem('musimo.visualizer-split-motion', 'on')
+    localStorage.setItem('musimo.visualizer-speed', 'on')
+    // A shape that moves: the clock's hand.
+    localStorage.setItem('musimo.visualizer-shape', 'clock')
+  })
+  const { stage, canvas, next } = await heldStage(page)
+  await stage.focus()
+  await page.keyboard.press(']')
+  await expect(canvas).toHaveAttribute('data-preset', next, LOADED)
+  await page.keyboard.press('t')
+  await expect(canvas).toHaveAttribute('data-behind', next, LOADED)
+  // Held, and moving: the sweep carries the melt away from where the mix slider put it, inside
+  // the slider's own range. Structure only, not what it looks like.
+  await expect(canvas).toHaveAttribute('data-melt', /^0\.\d\d$/, LOADED)
+  const melt = async () => Number(await canvas.getAttribute('data-melt'))
+  const first = await melt()
+  await expect.poll(melt, { timeout: 20_000 }).not.toBe(first)
+  expect(await melt()).toBeGreaterThanOrEqual(0.1)
+  expect(await melt()).toBeLessThanOrEqual(0.9)
+  await expect(canvas).toHaveAttribute('data-frame-ms', /^\d/)
+  expect(warnings).toEqual([])
+})
+
+test('a trace records from the palette, M marks a spot instead of muting, and stopping saves a file', async ({
+  page,
+  isMobile,
+}) => {
+  skipWithoutAudio()
+  test.skip(isMobile, 'The stage controls are checked on desktop.')
+  await showVisualizerFirst(page)
+  const stage = await openNowPlaying(page)
+  test.skip(!(await hasWebGl2(page)), 'No WebGL 2 in this browser.')
+  await expect(stage.locator('canvas.stage-visualizer')).toHaveAttribute('data-frame-ms', /^\d/)
+
+  const run = async (command: string) => {
+    await page.keyboard.press('Control+k')
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    await palette.getByRole('combobox').fill(command)
+    // Exact: the "Search music for" row repeats what was typed.
+    await palette.getByRole('option', { name: command, exact: true }).click()
+  }
+  await run('Record a visualizer trace')
+  const note = stage.getByRole('status').filter({ hasText: 'Recording a trace' })
+  await expect(note).toContainText('1 song, 0 marks')
+
+  await stage.focus()
+  await page.keyboard.press('m')
+  await expect(note).toContainText('1 mark.')
+  // M marked the spot. The sound is not muted.
+  await expect(page.getByRole('button', { name: 'Unmute' })).toHaveCount(0)
+
+  const download = page.waitForEvent('download')
+  await run('Stop and save the visualizer trace')
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/^musimo-visualizer-trace-[\d-]+\.json$/)
+  const saved: unknown = JSON.parse(await readFile(await file.path(), 'utf8'))
+  expect(saved).toMatchObject({
+    version: 1,
+    songs: [{ id: 'song-1', title: 'First Light', marks: [{}], timing: 'classic' }],
+  })
+  await expect(note).toHaveCount(0)
+  // With no trace recording, M is mute again.
+  await stage.focus()
+  await page.keyboard.press('m')
+  await expect(page.getByRole('button', { name: 'Unmute' })).toBeVisible()
 })

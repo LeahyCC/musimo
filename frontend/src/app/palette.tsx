@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent } from 'react'
 
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -29,6 +29,7 @@ import { eyebrowClassName, overlayDialogClassName } from '../components/review-s
 import { isLinkText, useLinkSheet } from '../features/links/links'
 import { useNowPlayingPopout } from '../features/now-playing/now-playing-popout'
 import { artUrl, usePlayer } from '../features/player/player'
+import { traceRecorder } from '../features/visualizer/visualizer-trace'
 import { cx } from '../lib/cx'
 import { getLayout, setLayout, useLayout } from '../lib/layout'
 import { SECOND_MS } from '../lib/time'
@@ -88,6 +89,7 @@ export function CommandPalette() {
   const onStage = useRouterState({ select: (state) => state.location.pathname === '/now-playing' })
   const popout = useNowPlayingPopout()
   const { libraryTrack } = usePlayer()
+  const tracing = useSyncExternalStore(traceRecorder.subscribe, traceRecorder.summary).on
   const layout = useLayout()
   const toast = useToast()
   const links = useLinkSheet()
@@ -186,6 +188,16 @@ export function CommandPalette() {
               ]
             : []),
           { label: 'Fullscreen visualizer', icon: Maximize2, run: fullscreenVisualizer },
+          // For tuning when the picture changes: records what the visualizer hears and does, and
+          // M on the stage marks where it should have changed. Stopping saves it as a file.
+          {
+            label: tracing ? 'Stop and save the visualizer trace' : 'Record a visualizer trace',
+            icon: Waves,
+            run: () => {
+              if (!tracing) showVisualizer()
+              popout.toggleTrace()
+            },
+          },
         ]
       : []
 

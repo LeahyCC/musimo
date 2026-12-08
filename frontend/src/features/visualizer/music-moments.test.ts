@@ -6,6 +6,7 @@ import {
   createMomentDetector,
   MOMENT_DEFAULTS,
   prefersReducedMotion,
+  timingFrom,
 } from './music-moments'
 
 const FRAME = 16
@@ -168,6 +169,13 @@ describe('reduced motion', () => {
     expect(autoPresetsOn('', true)).toBe(false)
     expect(autoPresetsOn('on', true)).toBe(true)
     expect(autoPresetsOn('off', false)).toBe(false)
+  })
+
+  it('reads which detector was chosen, and keeps this one for anything else', () => {
+    expect(timingFrom('song')).toBe('song')
+    expect(timingFrom('classic')).toBe('classic')
+    expect(timingFrom('')).toBe('classic')
+    expect(timingFrom('thirds')).toBe('classic')
   })
 
   it('reads the system setting, and says no where it cannot be read', () => {

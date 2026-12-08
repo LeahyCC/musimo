@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
@@ -17,6 +18,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Disc3 } from 'lucide-react'
 
 import { cx } from '../../lib/cx'
+import { downloadJson } from '../../lib/download'
 import { useLayout } from '../../lib/layout'
 import { leavingStyle, useLeaving } from '../../lib/use-leaving'
 import { usePhone } from '../../lib/use-phone'
@@ -25,8 +27,11 @@ import { Button } from '../../ui'
 import { artUrl, remember, stored, usePlayer } from '../player/player'
 import { isShapeId, newSeed, shapeChoice, shapeFor } from '../visualizer/blend-shapes'
 import type { ShapeChoice, ShapeId } from '../visualizer/blend-shapes'
-import { autoPresetsOn, prefersReducedMotion } from '../visualizer/music-moments'
-import type { Scene } from '../visualizer/music-moments'
+import type { StageMotion, StageSong } from '../visualizer/milkdrop-stage'
+import { autoPresetsOn, prefersReducedMotion, timingFrom } from '../visualizer/music-moments'
+import type { Scene, Timing } from '../visualizer/music-moments'
+import { mixMotion as mixMotionFrom } from '../visualizer/picture-motion'
+import type { MixMotion } from '../visualizer/picture-motion'
 import {
   clampMix,
   isPair,
@@ -43,11 +48,13 @@ import {
   randomPreset,
   stepPreset,
 } from '../visualizer/visualizer-presets'
+import { traceRecorder } from '../visualizer/visualizer-trace'
 import { ArtworkMenu } from './artwork-menu'
 import type { MenuPoint } from './artwork-menu'
 import { NowPlayingOverlay, useOverlayIdle, useStageKeys } from './now-playing-overlay'
 import type { StagePlacement, StageSize, StageView } from './now-playing-overlay'
 import { NowPlayingGlow } from './now-playing-wash'
+import { useWaveform } from './waveform-seek'
 
 // butterchurn and its presets stay out of the main bundle until a stage wants them.
 const MilkdropStage = lazy(() =>
@@ -100,6 +107,23 @@ type PopoutValue = {
   setAutoPresets: (on: boolean) => void
   /** Moves to a preset that fits the moment the music just had. */
   matchPreset: (scene: Scene) => void
+  /**
+   * Which detector decides when the preset changes: the older one, paced by how far through the
+   * song it is, or "Follow the song", which reads the song's shape and counts bars.
+   */
+  timing: Timing
+  setTiming: (timing: Timing) => void
+  /** How the picture moves between changes. Each is off to begin with. */
+  mixMotion: MixMotion
+  setMixMotion: (motion: MixMotion) => void
+  splitMotion: boolean
+  setSplitMotion: (on: boolean) => void
+  speedMotion: boolean
+  setSpeedMotion: (on: boolean) => void
+  /** Whether the system asked for less motion, under which none of the above applies. */
+  reducedMotion: boolean
+  /** Starts recording what the visualizer hears and does, or stops and saves it as a file. */
+  toggleTrace: () => void
   /**
    * Two presets on screen at once: `preset` in front of `behind`, the one that was showing before
    * it. Each change brings a new preset in over the one in front and lets the older one go.
@@ -164,6 +188,16 @@ const PopoutContext = createContext<PopoutValue>({
   autoPresets: true,
   setAutoPresets: noop,
   matchPreset: noop,
+  timing: 'classic',
+  setTiming: noop,
+  mixMotion: 'off',
+  setMixMotion: noop,
+  splitMotion: false,
+  setSplitMotion: noop,
+  speedMotion: false,
+  setSpeedMotion: noop,
+  reducedMotion: false,
+  toggleTrace: noop,
   twoPresets: false,
   setTwoPresets: noop,
   toggleTwoPresets: noop,
@@ -203,6 +237,10 @@ const SHAPE_KEY = 'musimo.visualizer-shape'
 const SPLIT_KEY = 'musimo.visualizer-split'
 const PAIRS_KEY = 'musimo.visualizer-pairs'
 const TITLES_KEY = 'musimo.visualizer-titles'
+const TIMING_KEY = 'musimo.visualizer-timing'
+const MIX_MOTION_KEY = 'musimo.visualizer-mix-motion'
+const SPLIT_MOTION_KEY = 'musimo.visualizer-split-motion'
+const SPEED_KEY = 'musimo.visualizer-speed'
 const NOTICE_KEY = 'musimo.now-playing-visualizer-notice'
 const UNSUPPORTED = 'This browser has no WebGL 2, so the stage shows the artwork.'
 
@@ -320,6 +358,40 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
     (scene: Scene) => changePreset((current) => presetForScene(current, scene)),
     [changePreset],
   )
+
+  const [timing, setTimingState] = useState(() => timingFrom(stored(TIMING_KEY, '')))
+  const setTiming = useCallback((next: Timing) => {
+    setTimingState(next)
+    remember(TIMING_KEY, next)
+  }, [])
+  const [mixMotion, setMixMotionState] = useState(() => mixMotionFrom(stored(MIX_MOTION_KEY, '')))
+  const setMixMotion = useCallback((next: MixMotion) => {
+    setMixMotionState(next)
+    remember(MIX_MOTION_KEY, next)
+  }, [])
+  const [splitMotion, setSplitMotionState] = useState(() => stored(SPLIT_MOTION_KEY, '') === 'on')
+  const setSplitMotion = useCallback((on: boolean) => {
+    setSplitMotionState(on)
+    remember(SPLIT_MOTION_KEY, on ? 'on' : 'off')
+  }, [])
+  const [speedMotion, setSpeedMotionState] = useState(() => stored(SPEED_KEY, '') === 'on')
+  const setSpeedMotion = useCallback((on: boolean) => {
+    setSpeedMotionState(on)
+    remember(SPEED_KEY, on ? 'on' : 'off')
+  }, [])
+  // Read once: the stage reads it when it mounts too, so the two agree until a reload.
+  const [reducedMotion] = useState(prefersReducedMotion)
+  // A trace is for tuning the timing: it starts empty, and stopping it saves what it holds.
+  const toggleTrace = useCallback(() => {
+    if (!traceRecorder.on) {
+      traceRecorder.start()
+      return
+    }
+    const trace = traceRecorder.stop()
+    if (!trace || trace.songs.length === 0) return
+    const stamp = trace.savedAt.slice(0, 19).replace(/[T:]/g, '-')
+    downloadJson(`musimo-visualizer-trace-${stamp}.json`, JSON.stringify(trace))
+  }, [])
 
   const [twoPresets, setTwoPresetsState] = useState(() => stored(TWO_KEY, '') === 'on')
   // butterchurn can only bring a preset in over the one in front. So turning two on puts the
@@ -478,6 +550,16 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       autoPresets,
       setAutoPresets,
       matchPreset,
+      timing,
+      setTiming,
+      mixMotion,
+      setMixMotion,
+      splitMotion,
+      setSplitMotion,
+      speedMotion,
+      setSpeedMotion,
+      reducedMotion,
+      toggleTrace,
       twoPresets,
       setTwoPresets,
       toggleTwoPresets,
@@ -520,6 +602,16 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       autoPresets,
       setAutoPresets,
       matchPreset,
+      timing,
+      setTiming,
+      mixMotion,
+      setMixMotion,
+      splitMotion,
+      setSplitMotion,
+      speedMotion,
+      setSpeedMotion,
+      reducedMotion,
+      toggleTrace,
       twoPresets,
       setTwoPresets,
       toggleTwoPresets,
@@ -689,6 +781,35 @@ function StageArtwork({ art }: { art: string }) {
   )
 }
 
+// What the visualizer needs to know about the song: which it is, where it is, and its waveform,
+// which the seek bar has already asked for. The position is read from the element itself each
+// frame, since the player's own copy only ticks four times a second.
+function useStageSong(): StageSong | undefined {
+  const player = usePlayer()
+  const track = player.libraryTrack
+  const waveform = useWaveform(track?.id ?? '')
+  const { audio, length } = player
+  return useMemo(() => {
+    if (!track) return undefined
+    return {
+      id: track.id,
+      title: track.title,
+      artist: track.artist ?? '',
+      length,
+      waveform,
+      position: () => audio()?.currentTime ?? 0,
+    }
+  }, [track, waveform, audio, length])
+}
+
+function useStageMotion(): StageMotion {
+  const { mixMotion, splitMotion, speedMotion } = useNowPlayingPopout()
+  return useMemo(
+    () => ({ mix: mixMotion, split: splitMotion, speed: speedMotion }),
+    [mixMotion, splitMotion, speedMotion],
+  )
+}
+
 // One box: the visualizer, or the artwork, with the hover controls on top.
 // Docked, full screen and popout all share it.
 function Stage({
@@ -707,6 +828,9 @@ function Stage({
   const idle = useOverlayIdle(stageRef, player.playing)
   const view = popout.canVisualize ? popout.view : undefined
   const seen = useStageVisible(stageRef, placement === 'popout', player.playing)
+  const song = useStageSong()
+  const motion = useStageMotion()
+  const trace = useSyncExternalStore(traceRecorder.subscribe, traceRecorder.summary)
   useStageKeys(stageRef, {
     placement,
     onFullscreen,
@@ -715,6 +839,7 @@ function Stage({
     onCyclePreset: view === 'visualizer' ? popout.cyclePreset : undefined,
     onToggleTwo: view === 'visualizer' ? popout.toggleTwoPresets : undefined,
     onReshape: view === 'visualizer' && popout.behind ? popout.reshape : undefined,
+    onMark: trace.on ? traceRecorder.mark : undefined,
   })
   const artwork = <StageArtwork art={art} />
   const layout = useLayout()
@@ -776,6 +901,10 @@ function Stage({
             title={popout.songTitles ? track?.title : undefined}
             onUnsupported={popout.markUnsupported}
             onMoment={popout.autoPresets ? popout.matchPreset : undefined}
+            onSplit={popout.autoPresets && popout.behind ? popout.reshape : undefined}
+            timing={popout.timing}
+            motion={motion}
+            song={song}
             progress={
               player.length > 0 ? Math.min(1, Math.max(0, player.position / player.length)) : 0
             }
@@ -784,6 +913,15 @@ function Stage({
         </Suspense>
       ) : (
         artwork
+      )}
+      {trace.on && (
+        <p
+          role="status"
+          className="pointer-events-none absolute top-[10px] left-[10px] z-10 rounded-md bg-scrim/80 px-[8px] py-[4px] text-tiny text-on-media"
+        >
+          Recording a trace: {trace.songs} {trace.songs === 1 ? 'song' : 'songs'}, {trace.marks}{' '}
+          {trace.marks === 1 ? 'mark' : 'marks'}. M marks a spot.
+        </p>
       )}
       <NowPlayingOverlay
         layout={layout}
@@ -970,6 +1108,8 @@ export function DockStage({ cover, className }: { cover: ReactNode; className?: 
   const popout = useNowPlayingPopout()
   const box = useRef<HTMLDivElement>(null)
   const seen = useStageVisible(box, false, player.playing)
+  const song = useStageSong()
+  const motion = useStageMotion()
   const live =
     popout.canVisualize &&
     popout.view === 'visualizer' &&
@@ -988,6 +1128,10 @@ export function DockStage({ cover, className }: { cover: ReactNode; className?: 
             seed={popout.seed}
             onUnsupported={popout.markUnsupported}
             onMoment={popout.autoPresets ? popout.matchPreset : undefined}
+            onSplit={popout.autoPresets && popout.behind ? popout.reshape : undefined}
+            timing={popout.timing}
+            motion={motion}
+            song={song}
             progress={
               player.length > 0 ? Math.min(1, Math.max(0, player.position / player.length)) : 0
             }

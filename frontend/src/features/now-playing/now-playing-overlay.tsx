@@ -257,6 +257,8 @@ type KeyActions = {
   onToggleTwo?: () => void
   /** R: a new split between two presets. Undefined while one preset is showing. */
   onReshape?: () => void
+  /** M while a visualizer trace is recording: marks the spot. Otherwise M is mute. */
+  onMark?: () => void
 }
 
 // Shortcuts bind to the stage's own window, so the popout has its own set.
@@ -307,7 +309,9 @@ export function useStageKeys(container: RefObject<HTMLDivElement | null>, action
           break
         case 'm':
         case 'M':
-          playback.toggleMute()
+          // A held key would mark every repeat, and a mark is one tap.
+          if (current.onMark && !event.repeat) current.onMark()
+          else if (!current.onMark) playback.toggleMute()
           break
         case 'f':
         case 'F':
