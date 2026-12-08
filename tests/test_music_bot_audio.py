@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 from pydantic import ValidationError
-from test_music_bot import interpretation, plan, result_ids, run_plan
+from test_music_bot import interpretation, plan, result_ids
 from test_player import tag, write_wav
 
 from backend.core.audio_recipes import RECIPES, SCALAR_RECIPE, Recipe, TextEncoder, registered
@@ -143,7 +143,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
             current_id=current_id,
             generation_seed=generation_seed,
         )
-        return run_plan(self.selector, query, request)
+        return self.selector.resolve(query.search(), request)
 
     def titles(self, result: dict[str, object]) -> list[str]:
         names = {sid: title for title, sid in self.ids.items()}
@@ -442,9 +442,9 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         )
         query = SearchPlan.model_validate(asked["plan"])
         self.assertEqual((query.action, query.tempo, query.sound), ("clarify", "", ""))
-        # Carried into the next search through merge_plan, the field is gone, so a tag
-        # search is not refused for a tempo nobody asked for.
-        result = run_plan(self.selector, plan(), BotRequest(prompt="fixture", previous=query))
+        # The plan that comes back is searchable as it is, so a tag search that carries it
+        # on is not refused for a tempo nobody asked for.
+        result = self.resolve(query.model_copy(update={"action": "search"}))
         self.assertEqual(SearchPlan.model_validate(result["plan"]).action, "search")
         self.assertTrue(result["tracks"])
 

@@ -161,18 +161,13 @@ class Selector:
         or an edit was made from, which a discovery lean leans against. A follow-up is not
         merged here: the search is the whole request."""
         total_length = search.filters.total_length
-        if total_length is not None and (search.filters.target_seconds or search.add_count):
-            raise BotError("A total length replaces target_seconds and add_count.", 422)
+        if total_length is not None and search.filters.target_seconds:
+            raise BotError("A total length replaces target_seconds.", 422)
         kept = kept or Kept()
         if kept.ids and search.scope != "library":
             raise BotError("Kept songs belong to a library search.", 422)
         if search.filters.discovery != "balanced" and search.scope != "library":
             raise BotError("Discovery belongs to a library search.", 422)
-        if search.action not in {"clarify", "unsupported"}:
-            search = replace(search, suggestions=())
-        # The person's Look in choice wins over the model's scope for this one request.
-        if request.scope is not None:
-            search = replace(search, scope=request.scope)
         scalar, embedding = self.active_recipes()
         search = self._refuse_unmeasured(search, scalar, embedding)
         if search.action != "search":
@@ -262,7 +257,7 @@ class Selector:
         retained: list[StoredSong] = []
         # A fixed number of new songs after the kept ones: the limit and the fill add no more.
         fixed = kept.new_songs
-        adding = fixed if fixed is not None else search.add_count
+        adding = fixed or 0
         if kept.ids or fixed is not None:
             # The engine checked that each is still in the library with a file. A number with
             # nothing kept still means "this many", so it caps the limit the same way.
@@ -275,21 +270,6 @@ class Selector:
                 len(retained) + adding if fixed is not None else max(filters.limit, len(retained))
             )
             filters = filters.model_copy(update={"limit": limit})
-        elif search.add_count:
-            # Keep the old order, rechecking every retained song against the new filters/files.
-            retained = [
-                view.stored[sid]
-                for sid in dict.fromkeys(request.proposal_ids)
-                if sid in view.stored
-                and self._matches(view.stored[sid], filters, liked, now)
-                and gates.verdict(filters, view.stored[sid]) in MATCHED
-                and self.player.local_file(sid) is not None
-            ]
-            retained_ids = {song.song_id for song in retained}
-            matched = [song for song in matched if song.song_id not in retained_ids]
-            if len(retained) + search.add_count > MAX_SELECTION_SONGS:
-                raise BotError("Adding those songs would exceed the 500-song selection limit.", 422)
-            filters = filters.model_copy(update={"limit": len(retained) + search.add_count})
         # What the fills and the reply read: the search with the filters as they now stand.
         search = replace(search, filters=filters)
         shown = frozenset(request.shown_ids)
@@ -333,14 +313,7 @@ class Selector:
         candidates = [view.stored[sid] for sid in walk]
         duration: dict[str, object] | None = None
         if total_length is None:
-            tracks, total = self._fill(
-                view,
-                search,
-                retained,
-                candidates,
-                seed_song,
-                fixed is None and not search.add_count,
-            )
+            tracks, total = self._fill(view, search, retained, candidates, seed_song, fixed is None)
         else:
             tracks, total, duration = self._fill_total(
                 view, search, candidates, seed_song, total_length, unknown_length, retained, fixed
@@ -388,7 +361,6 @@ class Selector:
             and drawn.sampled
             and added
             and len(added) < len(matched)
-            and not adding
             and fixed is None
         ):
             fits = set(relevance.values()) if relevance is not None else set()
@@ -489,12 +461,7 @@ class Selector:
             refusal = f"The {embedding.id} analysis cannot read a description of a sound."
         if not refusal:
             return search.with_filters(**cleared) if cleared else search
-        return replace(
-            search.with_filters(**cleared),
-            action="unsupported",
-            explanation=refusal,
-            suggestions=(),
-        )
+        return replace(search.with_filters(**cleared), action="unsupported", explanation=refusal)
 
     def _gates(
         self,
@@ -563,16 +530,16 @@ class Selector:
         song length, so a length target does not lean to short or long songs.
 
         The seed of "more like this" is never its own match, nor is another copy of it. A
-        library search, or any search that adds songs to a proposal, keeps the same title by the
-        same artist once and lets an artist fill at most two places unless the search names it.
-        Refining a proposal or the queue only filters that selection, so neither rule applies
-        there. A song with no artist tag has no artist to cap or to share a title with.
-        Retained proposal songs were checked already; they still count towards both rules, the
-        limit and the length, and are never cut by either. With `to_target` the walk stops
+        library search keeps the same title by the same artist once and lets an artist fill at
+        most two places unless the search names it. Refining a proposal or the queue only
+        filters that selection, so neither rule applies there. A song with no artist tag has no
+        artist to cap or to share a title with. An edit's kept songs are placed as they are;
+        they still count towards both rules, the limit and the length, and are never cut by
+        either. With `to_target` the walk stops
         once the total reaches `target_seconds`; adding a set number of songs does not.
         """
         filters = search.filters
-        capped = search.scope == "library" or bool(search.add_count)
+        capped = search.scope == "library"
         named = {_artist_key(name) for name in filters.artists}
         kept: set[tuple[str, str]] = set()
         seed_key = (
