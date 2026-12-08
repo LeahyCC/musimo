@@ -69,10 +69,10 @@ scripts/check.sh full
 | --------- | ---------------------------------------------------------- | ------------------- |
 | `fast`    | Locks, ruff, Prettier, ESLint                              | Every commit (hook) |
 | `full`    | `fast`, mypy, lock exports, tests, coverage, build, audits | Every push (hook)   |
-| `browser` | Docker smoke and the Playwright suite                      | By hand             |
-| `worker`  | The audio worker's own environment and tests               | By hand             |
+| `browser` | Docker smoke and the Playwright suite                      | By hand, and in CI  |
+| `worker`  | The audio worker's own environment and tests               | By hand, and in CI  |
 
-GitHub Actions runs only by hand. Browser tests, coverage and required checks are in [Testing and CI](testing.md).
+GitHub Actions runs all four modes on every pull request. Browser tests, coverage and required checks are in [Testing and CI](testing.md).
 
 After changing Windows-specific Python code or tests, run both `uv run mypy --platform win32` and `uv run mypy --platform linux`. CI checks Linux types even for tests it skips on Linux.
 

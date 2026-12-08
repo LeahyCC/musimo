@@ -18,7 +18,7 @@ Never submit credentials, recordings you have no right to share, private library
 
 Fork, clone your fork and make a focused branch such as `fix/preview-volume`. Setup, the dev server and the checks are in [Developing Musimo](docs/development.md). Use the isolated test music folder, never irreplaceable files.
 
-GitHub Actions does not run on pull requests, so the checks run on your machine. `npm ci --prefix frontend` installs git hooks: `scripts/check.sh fast` before each commit and `scripts/check.sh full` before each push. Run the full set by hand with:
+GitHub Actions runs the checks on every pull request. A first pull request from a fork waits for a maintainer to approve the run. The same checks run on your machine, which is faster: `npm ci --prefix frontend` installs git hooks: `scripts/check.sh fast` before each commit and `scripts/check.sh full` before each push. Run the full set by hand with:
 
 ```sh
 scripts/check.sh full

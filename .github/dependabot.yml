@@ -10,11 +10,19 @@ updates:
       # (3 of 4 tries on 2026-12-07; 1.63.0 never has). Take this out to try a later release.
       - dependency-name: '@playwright/test'
         versions: ['1.64.x', '1.65.x']
+    groups:
+      # One pull request a week for the small bumps, so CI runs once for all of them.
+      # Major versions and security fixes still come one at a time.
+      npm-minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    groups:
+      uv-minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /
     schedule:

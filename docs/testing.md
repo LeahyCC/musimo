@@ -1,13 +1,13 @@
 # Testing and CI
 
-The checks run on your machine. GitHub runs them only when someone starts a workflow by hand.
+The checks run on your machine first. GitHub runs them again on every pull request and on main.
 
 ```
 git commit ──> scripts/check.sh fast      lock, Ruff, ESLint, Prettier (about 15 s)
 git push   ──> scripts/check.sh full      fast + types, tests, build, audits (about a minute)
 by hand    ──> scripts/check.sh browser   Docker stack + Playwright, for UI changes
 by hand    ──> scripts/check.sh worker    audio worker tests, after a change under worker/
-GitHub     ──> CI, CodeQL                 Actions > pick the workflow > Run workflow
+GitHub     ──> CI, CodeQL                 every pull request, main after a merge, Mondays
 ```
 
 ## Local checks
@@ -176,7 +176,10 @@ Do not point these checks at the live library or restart its services.
 
 ## GitHub checks
 
-- CI and CodeQL run only by manual dispatch (`workflow_dispatch`), so pushes and PRs start nothing. The release workflow runs on `v*` tags. Dependency review runs only on PR events, so it is idle. `CI required` sums up a manual CI run.
+- CI and CodeQL run on every pull request, on main after a merge, and every Monday. Either can also be started by hand (Actions > pick the workflow > Run workflow). The release workflow runs on `v*` tags.
+- The repository is public, so GitHub's standard runners are free and have no minute limit. CI still keeps the wait short: a new push cancels the run before it, each Playwright project (chromium, firefox, webkit, mobile) has its own runner and Docker stack, a change that only touches docs skips the browser tests, and the worker tests run only when `worker/` changed.
+- `CI required` passes when every job passed or was skipped for one of those two reasons. It is the one check to require.
+- A pull request from a fork waits for a maintainer to approve the run. It gets a read-only token and no secrets.
 - Workflows have read-only default permissions, and Actions are pinned to commit SHAs. Fix audit findings in reviewed PRs, not with blanket ignores.
 - On a Dependabot Python PR, run `scripts/relock.sh` before merging and commit any changed `requirements*.lock` files. Dependabot updates `uv.lock`, not the exports.
-- Main needs a pull request with resolved conversations, and blocks deletion and force pushes. It requires no status checks, since nothing runs them automatically. No one can bypass it.
+- Main needs a pull request with resolved conversations, and blocks deletion and force pushes. No one can bypass it. Required status checks (`CI required` and the three CodeQL jobs) are set in the repository ruleset, under Settings > Rules.

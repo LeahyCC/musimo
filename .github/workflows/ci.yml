@@ -1,8 +1,16 @@
 name: CI
 
-# Manual only: Actions > CI > Run workflow. Run scripts/check.sh locally instead;
-# the git hooks in .githooks run it before each commit and push.
+# Runs on every pull request, on main after a merge, and once a week. scripts/check.sh
+# runs the same checks on your machine, and the git hooks in .githooks call it.
+# The repository is public, so GitHub's standard runners cost nothing here. The limits below
+# (cancel superseded runs, skip browser tests for docs) keep the wait short, not the bill.
 on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Mondays 14:00 UTC. Finds new advisories and runner image changes when no one is pushing.
+    - cron: '0 14 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -13,6 +21,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides which slow jobs this change needs. A pull request that only touches docs skips the
+  # browser tests, and the worker tests run only when the worker changed. Anything this job
+  # cannot work out runs everything.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+      worker: ${{ steps.filter.outputs.worker }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          app=true
+          worker=true
+          files=''
+          case "$EVENT" in
+            pull_request)
+              files="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')"
+              ;;
+            push)
+              files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename')"
+              ;;
+          esac
+          # The compare API stops at 300 files, so a longer list may be cut short: run everything.
+          if [ -n "$files" ] && [ "$(printf '%s\n' "$files" | wc -l)" -lt 300 ]; then
+            app=false
+            worker=false
+            while IFS= read -r file; do
+              case "$file" in
+                *.md | docs/* | site/* | LICENSE | .github/ISSUE_TEMPLATE/* | .github/FUNDING.yml | .github/CODEOWNERS | .github/dependabot.yml) ;;
+                *) app=true ;;
+              esac
+              case "$file" in
+                worker/* | scripts/check.sh | .github/workflows/ci.yml) worker=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "worker=$worker" >> "$GITHUB_OUTPUT"
+
   python:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-latest
@@ -32,13 +89,9 @@ jobs:
           enable-cache: true
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: uv sync --locked
-      - run: uv run ruff check backend tests scripts
-      - run: uv run ruff format --check backend tests scripts
+      - run: uv run ruff check backend tests scripts worker
+      - run: uv run ruff format --check backend tests scripts worker
       - run: uv run mypy
-      - name: Check exported runtime lock
-        run: |
-          uv export --locked --no-header --no-dev --no-emit-project --format requirements-txt --output-file /tmp/requirements.lock > /dev/null
-          diff -u requirements.lock /tmp/requirements.lock
       - name: Unit and integration tests with branch coverage
         run: uv run coverage run -m unittest discover -s tests -v
       - name: Coverage floor and report
@@ -75,12 +128,29 @@ jobs:
       - name: Validate workflow syntax and shell scripts
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
 
+  # One runner per Playwright project. Each has its own Docker stack, so the one-worker rule
+  # (settings and queue controls belong to the one test installation) still holds, and the
+  # 2,000 tests finish in the time 500 take.
   browser:
-    name: Docker and browser tests
+    name: Browser tests (${{ matrix.project }})
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
-    # About 2,000 Playwright tests on one worker take 43 minutes, plus setup. One worker is on
-    # purpose: settings and queue controls belong to the one test installation.
-    timeout-minutes: 60
+    # About 500 tests on one worker take 10 minutes, plus setup and one retry of a failure.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium
+            browser: chromium
+          - project: firefox
+            browser: firefox
+          - project: webkit
+            browser: webkit
+          # The phone project is Chromium with an iPhone's screen and touch.
+          - project: mobile
+            browser: chromium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +167,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: uv sync --locked
       - run: npm ci --prefix frontend
-      - run: npx --prefix frontend playwright install --with-deps chromium firefox webkit
+      - run: npx --prefix frontend playwright install --with-deps "$BROWSER"
+        env:
+          BROWSER: ${{ matrix.browser }}
       - name: Provide an audio output for headless Firefox
         run: |
           sudo apt-get install -y pulseaudio
@@ -107,7 +179,9 @@ jobs:
       - run: docker compose -f compose.ci.yaml -p musimo-ci up -d --build --wait --wait-timeout 120
       - name: Persistence and event replay across restart
         run: uv run python scripts/smoke.py --url http://127.0.0.1:18765 --restart --compose-file compose.ci.yaml --project-name musimo-ci
-      - run: npm run test:e2e --prefix frontend
+      - run: npm run test:e2e --prefix frontend -- --project="$PROJECT"
+        env:
+          PROJECT: ${{ matrix.project }}
       - name: Record API performance
         run: uv run python scripts/benchmark.py --url http://127.0.0.1:18765 --output runtime/ci-benchmark.json
       - name: Collect container logs
@@ -118,7 +192,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: browser-results
+          name: browser-results-${{ matrix.project }}
           path: |
             frontend/playwright-report/
             frontend/test-results/
@@ -128,6 +202,26 @@ jobs:
       - name: Remove test containers and test volumes
         if: always()
         run: docker compose -f compose.ci.yaml -p musimo-ci down --volumes
+
+  # The worker has its own lock, with librosa, which the web environment never installs.
+  worker:
+    name: Audio worker
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.7'
+          enable-cache: true
+          cache-dependency-glob: worker/uv.lock
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: uv sync --locked --project worker
+      - run: uv run --project worker python -m unittest discover -s worker/tests -t worker -v
 
   dependencies:
     name: Dependency audit
@@ -146,7 +240,18 @@ jobs:
         with:
           node-version: '26'
       - run: uv sync --locked
-      - run: uv run pip-audit --disable-pip --no-deps -r requirements.lock
+      # The worker projects pin their own Python, so the version setup-uv chose is dropped here.
+      - name: Check the exported locks (fix with scripts/relock.sh)
+        run: |
+          env -u UV_PYTHON sh scripts/relock.sh "$RUNNER_TEMP/locks"
+          for lock in requirements.lock worker/requirements.lock worker/beat/requirements-cpu.lock worker/beat/requirements-gpu.lock; do
+            diff -u "$lock" "$RUNNER_TEMP/locks/$lock"
+          done
+      - name: Audit every exported Python lock
+        run: |
+          for lock in requirements.lock worker/requirements.lock worker/beat/requirements-cpu.lock worker/beat/requirements-gpu.lock; do
+            uv run pip-audit --disable-pip --no-deps -r "$lock"
+          done
       - run: npm audit --prefix frontend --audit-level=high
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         if: github.event_name == 'pull_request'
@@ -156,11 +261,16 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [python, frontend, browser, dependencies]
+    needs: [changes, python, frontend, browser, worker, dependencies]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      # Only browser and worker may be skipped, and only because the changes job said so.
+      # If the changes job itself fails they are skipped too, and its failure fails this.
       - name: Require every test job to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'
+        run: |
+          echo "$RESULTS" | jq -e 'all(to_entries[];
+            .value.result == "success"
+            or (.value.result == "skipped" and (.key == "browser" or .key == "worker")))'
