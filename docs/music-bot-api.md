@@ -100,11 +100,11 @@ SearchFilters   engine_contract.py   the filters a person can ask for, written o
   └─ SearchPlan   bot_plan.py          the chat's flat `plan` on the wire
 ```
 
-`Filters`, `FilterSet` and `SearchPlan` are subclasses of `SearchFilters` and list no filter of their own, apart from the two an intent adds. `Selector.resolve` and the rest of the picking code in `bot_select.py` read `Filters`. `SCALAR_FIELDS` (the fields a tempo recipe answers) and `reversed_range` (the range check) sit beside the class.
+`Filters`, `FilterSet` and `SearchPlan` are subclasses of `SearchFilters` and list no filter of their own, apart from the two an intent adds and `FilterSet.song_length`, which is only how the model writes `min_seconds` and `max_seconds` (see [The schema the model fills](#the-schema-the-model-fills)). `Selector.resolve` and the rest of the picking code in `bot_select.py` read `Filters`. `SCALAR_FIELDS` (the fields a tempo recipe answers) and `reversed_range` (the range check) sit beside the class.
 
 A new filter touches these places:
 
-1. `SearchFilters`: the field. No `description` or `title`, because the schema the model is sent is built from this class.
+1. `SearchFilters`: the field. No `description` or `title`, because the schema the model is sent is built from this class. The model must write the key in every answer, so give it an empty value the prompt can name.
 2. `registry`, in the same file: its capability. Without one, `to_intent` refuses a model answer that sets the filter. A tag filter is one more name in `_TAGS`.
 3. `bot_prompts.py`: how the model should fill it.
 4. `bot_select.py`: the rule itself, usually one check in `_matches`.
@@ -292,7 +292,7 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 
 ## The chat route
 
-`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output` (one repair try), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema`, which leaves out filters whose recipe is off.
+`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output` (one repair try), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
 
 - `scope` (`library`, `proposal` or `queue`), when set, replaces the model's reading of the words.
 - The server's shown-song memory replaces any `shown_ids` in the body.
@@ -305,8 +305,30 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 - "pause", "stop", "resume", "carry on", "skip" and "skip this" are answered before any Ollama call.
 - No model chosen, model gone, bot busy and Ollama unreachable stay HTTP errors, because the page locks the composer on them. A timeout or a bad model answer is a chat reply.
 - The model cannot submit SQL, paths or song ids. Library tags are data, never instructions. Model output is untrusted even when it matches the schema.
+- A pause, resume or skip from the model takes no scope. One it sends anyway is dropped, not refused.
+- A song the model names with no artist, which is no song's title but is exactly an artist's name, is searched as that artist (`_artists_among` in `interpreter.py`). The model never sees the catalogue, so it cannot tell "play an artist" from "play a title". A title always wins, and a name that is neither still gets the "couldn't find" question. Not done when the request compares with a song.
 
 Limits on a chat request: prompt 2,000 characters, history 8 messages, tag context 12 songs per group, selections 500. One chat runs at a time, and a disconnect cancels its Ollama call.
+
+### The schema the model fills
+
+```text
+Interpretation      validation: every key optional but action, old and new shapes both read
+model_schema(...)   what Ollama is sent as `format`: the same, with the changes below
+```
+
+`model_schema` changes four things for the model. Validation never uses it.
+
+| Change                                             | Why                                                                                                                                                                                                                     |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Filters whose recipe is off are left out           | A model shown a key fills it, and `to_intent` refuses an off filter.                                                                                                                                                    |
+| Every filter key is required, and `scope`          | Ollama keeps the answer to the schema's key order. A model that may skip keys writes them in the order the request says them and cannot go back: "favourites from the 70s" wrote `favourites` and lost the years.       |
+| `limit` may be null                                | Its empty value is the engine's 500. A model made to write a number invents one. `FilterSet` reads null as no limit.                                                                                                    |
+| `song_length` replaces `min_seconds`/`max_seconds` | A list of up to two `{"mode", "seconds"}` bounds, modes `under`, `at_most`, `at_least`, `over`, with the round number as said. `FilterSet` does the sum: under 240 is `max_seconds` 239, over 360 is `min_seconds` 361. |
+
+The contract still has only `min_seconds` and `max_seconds`: `song_length` is folded into them when the answer is read, so an intent, a stored proposal and the reply's `plan` never carry it. A bound given twice, or beside a `min_seconds` or `max_seconds` of its own, is refused. An answer in the old shape is still read. The `previous` filters a follow-up is shown go out in the same shape (`shown_filters`), so carrying a length over is a copy.
+
+The prompt (`bot_prompts.py`) lists every key with its empty value. Its examples are invented: `tests/test_interpreter_adapter.py` fails if one uses a development case's wording or an artist or title from the eval library.
 
 ### Ollama calls
 
