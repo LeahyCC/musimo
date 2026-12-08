@@ -92,12 +92,6 @@ jobs:
       - run: uv run ruff check backend tests scripts worker
       - run: uv run ruff format --check backend tests scripts worker
       - run: uv run mypy
-      - name: Check the exported locks (fix with scripts/relock.sh)
-        run: |
-          sh scripts/relock.sh "$RUNNER_TEMP/locks"
-          for lock in requirements.lock worker/requirements.lock worker/beat/requirements-cpu.lock worker/beat/requirements-gpu.lock; do
-            diff -u "$lock" "$RUNNER_TEMP/locks/$lock"
-          done
       - name: Unit and integration tests with branch coverage
         run: uv run coverage run -m unittest discover -s tests -v
       - name: Coverage floor and report
@@ -246,6 +240,13 @@ jobs:
         with:
           node-version: '26'
       - run: uv sync --locked
+      # The worker projects pin their own Python, so the version setup-uv chose is dropped here.
+      - name: Check the exported locks (fix with scripts/relock.sh)
+        run: |
+          env -u UV_PYTHON sh scripts/relock.sh "$RUNNER_TEMP/locks"
+          for lock in requirements.lock worker/requirements.lock worker/beat/requirements-cpu.lock worker/beat/requirements-gpu.lock; do
+            diff -u "$lock" "$RUNNER_TEMP/locks/$lock"
+          done
       - name: Audit every exported Python lock
         run: |
           for lock in requirements.lock worker/requirements.lock worker/beat/requirements-cpu.lock worker/beat/requirements-gpu.lock; do
