@@ -8,6 +8,8 @@
     "test:e2e": "playwright test",
     "test:e2e:types": "tsc --project tsconfig.e2e.json",
     "test:e2e:report": "playwright show-report",
+    "presets:watch": "node scripts/watch-presets.ts",
+    "presets:piles": "node scripts/write-preset-piles.ts",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "format": "prettier --ignore-path ../.prettierignore --write ..",

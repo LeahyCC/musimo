@@ -8,7 +8,11 @@ import {
 
 import { HARD_PRESETS, PULSE_PRESETS, SOFT_PRESETS } from './visualizer-scenes'
 import type { Scene } from './visualizer-scenes'
-import { MORE_HARD_PRESETS, MORE_PULSE_PRESETS, MORE_SOFT_PRESETS } from './visualizer-scenes-more'
+import {
+  WATCHED_HARD_PRESETS,
+  WATCHED_PULSE_PRESETS,
+  WATCHED_SOFT_PRESETS,
+} from './visualizer-scenes-watched'
 
 /** One of butterchurn's preset packs. Each is a file of its own, fetched when a preset needs it. */
 export type PresetPack = 'base' | 'extra' | 'image' | 'md1'
@@ -162,10 +166,16 @@ export const DEFAULT_PRESET = 'Flexi, martin + geiss - dedicated to the sherwin 
 export const presetOrDefault = (name: string) => (PACK_OF.has(name) ? name : DEFAULT_PRESET)
 
 /**
- * Which presets "Change with the music" picks from. The base pack's piles were sorted by watching
- * each preset. The other packs' were sorted by counting words in their equations, which agrees
- * with the watching for about four in five, so a calm preset can land on a drop. `sorted` keeps
- * to the ones that were watched and is where a browser starts; `all` is every preset.
+ * Which presets "Change with the music" picks from, and so which sorting it trusts.
+ *
+ *   sorted   the base pack's 106, in the piles they were first given: a count of how often each
+ *            preset's equations read the bass (`visualizer-scenes.ts`). Where a browser starts.
+ *   all      every preset that drew when it was watched, in the pile it earned
+ *            (`visualizer-scenes-watched.ts`). The base pack is in there too, sorted again with
+ *            the rest. The few that drew black are in no pile, so the music never lands on one.
+ *
+ * Nobody ever sorted a pile by eye. `sorted` stays the start until the watched piles have been
+ * looked at; after that `all` can be, and the older lists can go.
  */
 export type AutoPool = 'sorted' | 'all'
 
@@ -173,11 +183,7 @@ export const autoPool = (value: string): AutoPool => (value === 'all' ? 'all' : 
 
 const PILES: Record<AutoPool, Record<Scene, readonly string[]>> = {
   sorted: { soft: SOFT_PRESETS, pulse: PULSE_PRESETS, hard: HARD_PRESETS },
-  all: {
-    soft: [...SOFT_PRESETS, ...MORE_SOFT_PRESETS],
-    pulse: [...PULSE_PRESETS, ...MORE_PULSE_PRESETS],
-    hard: [...HARD_PRESETS, ...MORE_HARD_PRESETS],
-  },
+  all: { soft: WATCHED_SOFT_PRESETS, pulse: WATCHED_PULSE_PRESETS, hard: WATCHED_HARD_PRESETS },
 }
 
 /** The presets that fit `scene` in `pool`. */
