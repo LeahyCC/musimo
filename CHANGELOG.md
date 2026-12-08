@@ -27,6 +27,7 @@
 - The model writes each song's length as `song_length`: a word (`under`, `at_most`, `at_least`, `over`) and the round number of seconds. The server turns it into `min_seconds` and `max_seconds`. Left to work out the inclusive second, the models were a second out on some runs ("under 10 minutes" came back as 600 on one run and 599 on the next). The intent, the stored proposal and the reply's `plan` are unchanged, an answer in the old shape is still read, and a follow-up is shown the earlier lengths as `song_length`.
 - A pause, resume or skip that the model answers with a scope is no longer refused. "Skip this one" came back with scope `queue`, the queue's songs went on the intent and the engine refused the skip.
 - A bare name the model files as a song title, which is no song's title but is exactly an artist's name, is searched as that artist. "Play" with an artist's name used to answer that the song could not be found.
+- The interpreter eval's temporary library now has a measured row for every song, with a fixed made-up tempo, energy and sound vector. It had none, so a case that turns an audio recipe on had a correct "calmer than this" refused by the engine and failed for every model. The requests sent to the model are byte for byte the same. Runs from before 8 December 2026 score those cases as refused (#179)
 
 ## 0.5.1 (2026-11-28)
 

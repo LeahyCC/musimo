@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import os
+import struct
 import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -25,6 +26,17 @@ from backend.library.player import Player
 from scripts.interpreter_eval_suite import SUITE, _as_dict, _ids, first_spelling, read_json
 
 SOUND_RECIPE = Recipe("eval-sound-v1", "embedding", dim=3, text_aligned=True)
+# The scalar recipe a `tempo_energy` case turns on.
+SCALAR_RECIPE = "tempo-beat-v1"
+
+# The made-up measurements run from the slow band, through medium, into the fast one
+# (`SLOW_BELOW` 90 and `FAST_FROM` 140 in backend/library/audio_profile.py).
+SLOWEST_BPM = 60.0
+BPM_STEPS = 1201  # Tenths of a beat, so the fastest is 180.0.
+QUIETEST = 0.02  # RMS, linear amplitude, as the worker stores it.
+ENERGY_STEPS = 3000  # Ten-thousandths, so the loudest is just under 0.32.
+# Any fixed time does. A row's age is not part of its freshness.
+MEASURED_AT = "2026-12-08T00:00:00.000000Z"
 
 
 def write_wav(path: Path) -> None:
@@ -81,6 +93,58 @@ def fixed_id(prefix: str, name: str) -> str:
     return prefix + hashlib.sha256(f"interpreter-eval:{name}".encode()).hexdigest()[:16]
 
 
+def fixed_measurement(key: str) -> tuple[float, float, bytes]:
+    """A song's tempo, energy and sound vector, made from its key like `fixed_id`.
+
+    Nothing is analysed: the eval's songs are a tenth of a second of silence. The values only
+    have to be the same on every run and spread out, so that "calmer", "faster", a tempo band
+    and a BPM range each match some songs and not others. The vector is three float32 values
+    for `SOUND_RECIPE`, none of them zero, so every song has a direction.
+    """
+    digest = hashlib.sha256(f"interpreter-eval:measured:{key}".encode()).digest()
+    tempo = SLOWEST_BPM + int.from_bytes(digest[0:2], "big") % BPM_STEPS / 10
+    energy = QUIETEST + int.from_bytes(digest[2:4], "big") % ENERGY_STEPS / 10000
+    vector = struct.pack("<3f", *((byte - 127.5) / 127.5 for byte in digest[4:7]))
+    return tempo, round(energy, 4), vector
+
+
+def measure_songs(store: Store, ids: dict[str, str]) -> None:
+    """Give every song a done row under both recipes, measured from its file as it is now.
+
+    A case that turns a recipe on describes a library that has been analysed. Without rows
+    the engine refused a correct comparison ("The reference song has not been measured"), so
+    such a case failed whatever the model answered. The rows are only read while a case has
+    the recipe on, and the model is never shown them.
+    """
+    with store.lock:
+        for key, song_id in ids.items():
+            file = store.db.execute(
+                "SELECT size, mtime_ns FROM library_files WHERE song_id=?", (song_id,)
+            ).fetchone()
+            tempo, energy, vector = fixed_measurement(key)
+            for recipe, bpm, level, dim, values in (
+                (SCALAR_RECIPE, tempo, energy, 0, None),
+                (SOUND_RECIPE.id, None, None, SOUND_RECIPE.dim, vector),
+            ):
+                store.db.execute(
+                    "INSERT INTO audio_profile (song_id, recipe, status, size, mtime_ns, "
+                    "tempo_bpm, energy, dim, vector, detail, updated_at) "
+                    "VALUES (?, ?, 'done', ?, ?, ?, ?, ?, ?, '', ?)",
+                    (
+                        song_id,
+                        recipe,
+                        int(file["size"]),
+                        int(file["mtime_ns"]),
+                        bpm,
+                        level,
+                        dim,
+                        values,
+                        MEASURED_AT,
+                    ),
+                )
+        store.db.commit()
+
+
 @contextmanager
 def proposal_named(case_id: str) -> Iterator[None]:
     """Give a proposal stored inside this block an id made from the case, not a random one."""
@@ -94,7 +158,7 @@ async def build_library(root: Path) -> tuple[Store, Player, dict[str, str]]:
     """The invented library, scanned into its own temp folder and sqlite database.
 
     The scan gives each song a random id. Each is replaced with `fixed_id` of the song's key
-    before anything else refers to it.
+    before anything else refers to it. Then every song gets its made-up measurements.
     """
     data = cast(dict[str, list[dict[str, object]]], read_json(SUITE / "library.json"))
     songs = data["songs"]
@@ -133,6 +197,7 @@ async def build_library(root: Path) -> tuple[Store, Player, dict[str, str]]:
                 ),
             )
         store.db.commit()
+    measure_songs(store, ids)
     store.bump_library_revision()
     liked = await player.linked_playlist()
     for song in songs:
@@ -171,7 +236,7 @@ def reset_case(store: Store, case: dict[str, object], ids: dict[str, str]) -> st
     recipes = {str(item) for item in _ids(case.get("recipes"))}
     store.update(
         {
-            "audio_scalar_recipe": "tempo-beat-v1" if "tempo_energy" in recipes else "",
+            "audio_scalar_recipe": SCALAR_RECIPE if "tempo_energy" in recipes else "",
             "audio_energy": "tempo_energy" in recipes,
             "audio_embedding_recipe": SOUND_RECIPE.id if "sound" in recipes else "",
         }
