@@ -276,14 +276,14 @@ function VisualizerSettings() {
             aria-describedby="visualizer-auto-pool-note"
             onChange={(event) => setAutoPool(autoPool(event.target.value))}
           >
-            <option value="sorted">Sorted by hand ({autoPoolSize('sorted')})</option>
+            <option value="base">The first pack ({autoPoolSize('base')})</option>
             <option value="all">All of them ({autoPoolSize('all')})</option>
           </FieldSelect>
           <p id="visualizer-auto-pool-note" className="text-tiny">
-            Each preset is filed as calm, middling or loud, so the picture fits the moment. The
-            first {autoPoolSize('sorted')} were filed by watching them. The rest were filed from
-            their equations, which is right about four times in five, so a calm one can land on a
-            loud moment. The preset list and [ and ] always have every preset.
+            Each preset is filed as calm, middling or loud by reading its equations, so the picture
+            fits the moment. The filing has not been checked by eye, so a calm one can land on a
+            loud moment. The first pack is the {autoPoolSize('base')} the music picked from before
+            the other packs were added. The preset list and [ and ] always have every preset.
           </p>
         </div>
         <div className="grid gap-[6px]">

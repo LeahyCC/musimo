@@ -460,7 +460,7 @@ test('Your settings carries the two-preset controls, and they reach the stored c
   ).toEqual(['on', '0.7', 'spiral', 'on'])
 })
 
-test('the music picks from the presets sorted by hand until all of them are asked for', async ({
+test('the music picks from the first pack until all of them are asked for', async ({
   page,
   isMobile,
 }) => {
@@ -470,9 +470,9 @@ test('the music picks from the presets sorted by hand until all of them are aske
   const pool = page.getByLabel('Presets the music picks from')
   await auto.selectOption('on')
   await expect(pool).toBeEnabled()
-  await expect(pool).toHaveValue('sorted')
+  await expect(pool).toHaveValue('base')
   // The two sizes are counted from the piles, so a pack that changes shows here.
-  await expect(pool.locator('option')).toHaveText(['Sorted by hand (106)', 'All of them (468)'])
+  await expect(pool.locator('option')).toHaveText(['The first pack (106)', 'All of them (468)'])
   await pool.selectOption('all')
   expect(await page.evaluate(() => localStorage.getItem('musimo.visualizer-auto-pool'))).toBe('all')
   await page.reload()

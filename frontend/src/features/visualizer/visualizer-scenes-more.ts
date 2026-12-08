@@ -1,8 +1,9 @@
 // The presets outside the base pack, in the same three piles as `visualizer-scenes.ts`. These were
 // sorted by counting, in each preset's equations, how often it reads the bass attack, then the bass,
 // then the mids, and cutting the ranking in thirds. The same count puts 84 of the base pack's 107
-// presets in the pile they were given by hand. Presets that do not draw (`BROKEN_PRESETS`) are
-// left out.
+// presets in the pile `visualizer-scenes.ts` gives them, which was read from their equations too.
+// Neither sorting has been checked by watching the presets draw. Presets that do not draw
+// (`BROKEN_PRESETS`) are left out.
 
 export const MORE_SOFT_PRESETS = [
   '_Eo.S. - glowsticks v2 02 - Geiss HPF',

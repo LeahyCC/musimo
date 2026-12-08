@@ -102,7 +102,7 @@ With **Song title on a new track** on, the title flies across the picture when a
 | `musimo.now-playing-view`              | artwork or visualizer, toggled with V                |
 | `musimo.now-playing-size`              | small or large docked stage, toggled with S          |
 | `musimo.visualizer-auto`               | on or off: whether the preset changes with the music |
-| `musimo.visualizer-auto-pool`          | sorted or all: which presets the music picks from    |
+| `musimo.visualizer-auto-pool`          | base or all: which presets the music picks from      |
 | `musimo.visualizer-preset`             | the chosen preset's name, walked with `[` and `]`    |
 | `musimo.visualizer-behind`             | the preset that was showing before it                |
 | `musimo.visualizer-two`                | on or off: two presets at once, toggled with T       |
@@ -143,15 +143,16 @@ Auto / Hold on the stage is the same setting. `music-moments.test.ts` covers the
 ### Which presets the music picks from
 
 ```text
-pool             presets   how they were put in a pile
-sorted (default)   106     by watching each one (visualizer-scenes.ts)
-all                468     the 106, plus 362 by counting words (visualizer-scenes-more.ts)
+pool             presets   what is in it
+base (default)     106     the base pack (visualizer-scenes.ts)
+all                468     the 106, plus the other packs' 362 (visualizer-scenes-more.ts)
 ```
 
-- The base pack was sorted by hand. The other packs were sorted by counting how often each preset's equations read the bass attack, then the bass, then the mids. That count agrees with the hand sorting for 84 of the base pack's 107, about four in five, so with all of them a calm preset can land on a drop.
-- So the music starts with the 106. **Presets the music picks from** in Your settings switches to all 468.
+- Every pile was filled by reading the presets' equations. The base pack was ranked by how strongly its equations listen for the bass attack, then the rest of the low end. The other packs were ranked by counting how often each preset's equations read the bass attack, then the bass, then the mids. Both rankings were cut in thirds.
+- The two rankings put 84 of the base pack's 107 in the same pile, about four in five. Neither has been checked by watching the presets draw, so a calm preset can land on a drop from either pool.
+- The music starts with the 106 because that is all it picked from before the other packs were added. **Presets the music picks from** in Your settings switches to all 468.
 - This is only about what the music picks. The preset picker, `[` and `]`, and saved pairs always have every preset.
-- Sorting the other packs by watching them draw would let this default move to all.
+- Sorting every pack by watching it draw would settle which pile each preset belongs in.
 
 ## The command palette
 
