@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   blendShare,
+  createBlendShape,
   fillBlendShape,
   isShapeId,
   newSeed,
@@ -74,6 +75,73 @@ describe('blend shapes', () => {
     const c = new Float32Array(10).fill(4)
     fillBlendShape('wipe', 1, WIDE, a, c)
     expect([...a, ...c]).toEqual([...Array<number>(10).fill(3), ...Array<number>(10).fill(4)])
+  })
+})
+
+describe('shapes that move', () => {
+  const MOVING: ShapeId[] = ['wipe', 'blinds', 'columns', 'spiral', 'clock', 'rings', 'waves']
+
+  function at(shape: ShapeId, phase: number, seed = 7) {
+    const a = new Float32Array(CORNERS)
+    const c = new Float32Array(CORNERS)
+    createBlendShape(shape, seed, WIDE).fill(a, c, phase)
+    return { a, c }
+  }
+
+  it('draws a shape at phase 0 as a melt draws it', () => {
+    for (const shape of SHAPE_IDS) expect(at(shape, 0).c).toEqual(filled(shape, 7).c)
+  })
+
+  it('says which shapes move, and moves only those', () => {
+    for (const shape of SHAPE_IDS) {
+      const moves = createBlendShape(shape, 7, WIDE).moves
+      expect(moves).toBe(MOVING.includes(shape))
+      if (moves) expect(at(shape, 0.3).c).not.toEqual(at(shape, 0).c)
+      else expect(at(shape, 0.3).c).toEqual(at(shape, 0).c)
+    }
+  })
+
+  it('brings each shape back round to where it began', () => {
+    // The clock and the rings repeat every bar, the slower ones every two, a wipe every eight.
+    const near = (shape: ShapeId, phase: number) => {
+      const moved = at(shape, phase).c
+      at(shape, 0).c.forEach((value, i) => expect(moved[i]).toBeCloseTo(value, 3))
+    }
+    near('clock', 1)
+    near('rings', 1)
+    near('blinds', 2)
+    near('columns', 2)
+    near('spiral', 2)
+    near('waves', 2)
+    near('wipe', 8)
+  })
+
+  it('moves a little for a little phase, so the split glides', () => {
+    // A sixtieth of a bar is about a frame. No corner of a wipe or of waves should jump.
+    for (const shape of ['wipe', 'waves'] as const) {
+      const before = shares(at(shape, 1), 0.5)
+      const after = shares(at(shape, 1 + 1 / 60), 0.5)
+      before.forEach((share, i) => expect(Math.abs(share - (after[i] ?? 0))).toBeLessThan(0.2))
+    }
+  })
+
+  it('keeps every corner covered as it moves', () => {
+    for (const shape of MOVING)
+      for (const phase of [0.25, 1.5, 37.3]) {
+        const arrays = at(shape, phase)
+        expect(shares(arrays, 0).every((share) => share === 0)).toBe(true)
+        expect(shares(arrays, 1).every((share) => share === 1)).toBe(true)
+      }
+  })
+
+  it('draws the same picture again without working the shape out again', () => {
+    const shape = createBlendShape('clouds', 3, WIDE)
+    const first = { a: new Float32Array(CORNERS), c: new Float32Array(CORNERS) }
+    const second = { a: new Float32Array(CORNERS), c: new Float32Array(CORNERS) }
+    shape.fill(first.a, first.c)
+    shape.fill(second.a, second.c)
+    expect(second.c).toEqual(first.c)
+    expect(second.c).toEqual(filled('clouds', 3).c)
   })
 })
 
