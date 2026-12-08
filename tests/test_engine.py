@@ -999,9 +999,13 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
 
     def test_the_filters_are_defined_once_and_shared(self) -> None:
         shared = SearchFilters.model_fields
-        # An intent adds the two a client sets. The model's set and the chat's plan add none.
+        # An intent adds the two a client sets. The chat's plan adds none. The model's set adds
+        # `song_length`, which is only its way to write min_seconds and max_seconds and is
+        # folded into them as the answer is read.
         self.assertEqual(set(Filters.model_fields) - set(shared), {"exclude_ids", "discovery"})
-        self.assertEqual(set(FilterSet.model_fields), set(shared))
+        self.assertEqual(set(FilterSet.model_fields) - set(shared), {"song_length"})
+        folded = FilterSet.model_validate({"song_length": [{"mode": "under", "seconds": 240}]})
+        self.assertEqual((folded.song_length, folded.max_seconds), ([], 239))
         self.assertEqual(
             set(SearchPlan.model_fields) - set(shared),
             {

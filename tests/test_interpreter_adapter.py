@@ -1,6 +1,7 @@
 """Tests for the model-output adapter in `backend.library.interpreter`."""
 
 import json
+import re
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,7 @@ from backend.library.interpreter import (
     TotalLengthModel,
     model_schema,
     parse_model_output,
+    shown_filters,
     to_intent,
     validation_error,
 )
@@ -289,6 +291,142 @@ class ToIntentTests(unittest.TestCase):
         self.assertIsInstance(result, Reply)
         self.assertEqual(result.action, "unsupported")
 
+    def test_a_bare_name_that_is_only_an_artist_becomes_the_artist_filter(self) -> None:
+        # The model cannot see the catalogue, so "play Kestrel Run" arrives as a title.
+        interp = Interpretation(
+            action="search",
+            filters=FilterSet(artists=["Ada Vance"], year_from=2020),
+            named_songs=[NamedSong(title="kestrel run")],
+        )
+        result = to_intent(interp, CATALOGUE, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.scope, "library")
+        self.assertEqual(result.filters.artists, ["Ada Vance", "kestrel run"])
+        self.assertEqual(result.filters.year_from, 2020)
+        self.assertEqual(result.context.proposal_ids, [])
+
+    def test_a_title_wins_over_an_artist_of_the_same_name(self) -> None:
+        catalogue = [*CATALOGUE, FakeSong("Tidal Songs", "Tidal", "tr-0000000000000005")]
+        interp = Interpretation(action="search", named_songs=[NamedSong(title="Tidal")])
+        result = to_intent(interp, catalogue, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, [])
+        self.assertEqual(result.context.proposal_ids, ["tr-0000000000000004"])
+
+    def test_a_name_with_an_artist_given_is_never_read_as_an_artist(self) -> None:
+        interp = Interpretation(
+            action="search", named_songs=[NamedSong(title="Kestrel Run", artist="Orchard")]
+        )
+        result = to_intent(interp, CATALOGUE, fake_registry())
+        assert isinstance(result, Reply)
+        self.assertEqual(result.action, "clarify")
+
+    def test_an_artist_name_is_not_a_song_to_compare_with(self) -> None:
+        interp = Interpretation(
+            action="search",
+            filters=FilterSet(similar_to_current=True),
+            named_songs=[NamedSong(title="Kestrel Run")],
+        )
+        result = to_intent(interp, CATALOGUE, fake_registry())
+        assert isinstance(result, Reply)
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("Kestrel Run", result.explanation)
+
+    def test_too_many_artists_leaves_the_name_as_a_title(self) -> None:
+        interp = Interpretation(
+            action="search",
+            filters=FilterSet(artists=[f"Artist {number}" for number in range(10)]),
+            named_songs=[NamedSong(title="Kestrel Run")],
+        )
+        result = to_intent(interp, CATALOGUE, fake_registry())
+        assert isinstance(result, Reply)
+        self.assertEqual(result.action, "clarify")
+
+
+class SongLengthTests(unittest.TestCase):
+    """`song_length` is the word and the round number. The adapter does the sum."""
+
+    def filters(self, *bounds: tuple[str, int], **others: object) -> FilterSet:
+        answer = {
+            "action": "search",
+            "filters": {
+                "song_length": [{"mode": mode, "seconds": seconds} for mode, seconds in bounds],
+                **others,
+            },
+        }
+        parsed = parse_model_output(json.dumps(answer))
+        assert isinstance(parsed, Interpretation), parsed
+        return parsed.filters
+
+    def test_each_word_becomes_its_inclusive_second(self) -> None:
+        expected = {
+            "under": (0, 239),
+            "at_most": (0, 240),
+            "at_least": (240, None),
+            "over": (241, None),
+        }
+        for mode, (shortest, longest) in expected.items():
+            with self.subTest(mode=mode):
+                filters = self.filters((mode, 240))
+                self.assertEqual((filters.min_seconds, filters.max_seconds), (shortest, longest))
+                self.assertEqual(filters.song_length, [])
+
+    def test_two_bounds_make_a_range(self) -> None:
+        filters = self.filters(("over", 180), ("under", 300))
+        self.assertEqual((filters.min_seconds, filters.max_seconds), (181, 299))
+
+    def test_a_bound_given_twice_is_refused(self) -> None:
+        for bounds in (
+            (("under", 240), ("at_most", 300)),
+            (("over", 240), ("at_least", 300)),
+        ):
+            with self.subTest(bounds=bounds):
+                answer = {
+                    "action": "search",
+                    "filters": {"song_length": [{"mode": m, "seconds": s} for m, s in bounds]},
+                }
+                self.assertIsInstance(parse_model_output(json.dumps(answer)), Reply)
+
+    def test_a_bound_beside_its_own_seconds_is_refused(self) -> None:
+        for extra in ({"max_seconds": 500}, {"min_seconds": 60}):
+            with self.subTest(extra=extra):
+                bound = ("under", 240) if "max_seconds" in extra else ("over", 240)
+                answer = {
+                    "action": "search",
+                    "filters": {"song_length": [{"mode": bound[0], "seconds": bound[1]}], **extra},
+                }
+                self.assertIsInstance(parse_model_output(json.dumps(answer)), Reply)
+
+    def test_a_reversed_range_and_an_empty_one_are_refused(self) -> None:
+        for bounds in ((("over", 300), ("under", 180)), (("under", 1),)):
+            with self.subTest(bounds=bounds):
+                answer = {
+                    "action": "search",
+                    "filters": {"song_length": [{"mode": m, "seconds": s} for m, s in bounds]},
+                }
+                self.assertIsInstance(parse_model_output(json.dumps(answer)), Reply)
+
+    def test_the_old_keys_are_still_read(self) -> None:
+        parsed = parse_model_output('{"action": "search", "filters": {"max_seconds": 239}}')
+        assert isinstance(parsed, Interpretation)
+        self.assertEqual(parsed.filters.max_seconds, 239)
+
+    def test_shown_filters_round_trip_through_the_model_shape(self) -> None:
+        contract = {"genres": ["jazz"], "min_seconds": 301, "max_seconds": 599, "limit": 500}
+        shown = shown_filters(contract)
+        self.assertEqual(list(shown), ["genres", "song_length", "limit"])
+        back = FilterSet.model_validate(shown)
+        self.assertEqual((back.min_seconds, back.max_seconds), (301, 599))
+        self.assertEqual(shown_filters({"min_seconds": 0, "max_seconds": None})["song_length"], [])
+
+    def test_a_null_limit_is_no_limit(self) -> None:
+        parsed = parse_model_output('{"action": "search", "filters": {"limit": null}}')
+        assert isinstance(parsed, Interpretation)
+        self.assertEqual(parsed.filters.limit, FilterSet().limit)
+        parsed = parse_model_output('{"action": "search", "filters": {"limit": 20}}')
+        assert isinstance(parsed, Interpretation)
+        self.assertEqual(parsed.filters.limit, 20)
+
 
 def fake_model(answer: dict[str, object]) -> str:
     """A stand-in for the local model: the raw text it would send back for one answer."""
@@ -303,7 +441,8 @@ class PromptExampleTests(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        self.prompt = interpretation_prompt(None, None)
+        # Line breaks fall where the prompt wraps, so the rules are matched on one line.
+        self.prompt = " ".join(interpretation_prompt(None, None).split())
 
     def adapt(self, answer: dict[str, object]) -> Intent | Reply:
         parsed = parse_model_output(fake_model(answer))
@@ -311,22 +450,29 @@ class PromptExampleTests(unittest.TestCase):
         return to_intent(parsed, CATALOGUE, fake_registry())
 
     def test_prompt_says_only_genre_exclusion_is_unsupported(self) -> None:
-        self.assertIn('"nothing by X" or "not by X" for an artist puts X in', self.prompt)
-        self.assertIn("filters.exclude_artists", self.prompt)
-        self.assertIn("Only genre exclusion is unsupported", self.prompt)
+        self.assertIn(
+            '"nothing by X" or "not by X" for an artist puts X here and never in artists',
+            self.prompt,
+        )
+        self.assertIn("exclude_artists []", self.prompt)
+        self.assertIn("leaving out a genre", self.prompt)
         self.assertNotIn("There is no genre exclusion", self.prompt)
 
     def test_artist_exclusion_example_becomes_a_search(self) -> None:
-        self.assertIn('"folk but not by Marrow"', self.prompt)
+        self.assertIn('"deep house without Tin Lantern"', self.prompt)
         result = self.adapt(
             {
                 "action": "search",
                 "scope": "library",
-                "filters": {"genres": ["folk"], "exclude_artists": ["Marrow"], "artists": []},
+                "filters": {
+                    "genres": ["deep house"],
+                    "exclude_artists": ["Tin Lantern"],
+                    "artists": [],
+                },
             }
         )
         assert isinstance(result, Intent)
-        self.assertEqual(result.filters.exclude_artists, ["Marrow"])
+        self.assertEqual(result.filters.exclude_artists, ["Tin Lantern"])
 
     def test_bare_title_goes_in_named_songs_and_the_server_asks(self) -> None:
         self.assertIn("the server asks which version", self.prompt)
@@ -339,7 +485,7 @@ class PromptExampleTests(unittest.TestCase):
         self.assertIn("Which version", result.explanation)
 
     def test_clarify_examples_are_in_the_prompt_and_accepted(self) -> None:
-        self.assertIn("similar music with current and reference empty", self.prompt)
+        self.assertIn("current and reference empty and no song named", self.prompt)
         self.assertIn("lengthen or shorten the playlist with no amount", self.prompt)
         for question in ("Which song should I match?", "How long should it be?"):
             with self.subTest(question=question):
@@ -382,6 +528,48 @@ class PromptExampleTests(unittest.TestCase):
             )
         )
         self.assertIsInstance(parsed, Reply)
+
+    def test_each_song_length_example_survives_the_adapter(self) -> None:
+        self.assertIn('song_length [{"mode": "over", "seconds": 480}]', self.prompt)
+        result = self.adapt(
+            {
+                "action": "search",
+                "scope": "library",
+                "filters": {
+                    "genres": ["ambient"],
+                    "song_length": [{"mode": "over", "seconds": 480}],
+                    "total_length": {"mode": "about", "seconds": 7200},
+                },
+            }
+        )
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.min_seconds, 481)
+
+    def test_the_prompt_has_not_seen_the_eval(self) -> None:
+        # The held-out cases ask the same rules in other words, against the same invented
+        # library. An example lifted from a development case or naming one of that library's
+        # artists or songs would score well there without the model having learned the rule.
+        # Only dev.json and library.json are read. The held-out file stays sealed.
+        suite = Path(__file__).resolve().parent.parent / "evals" / "interpreter"
+        cases = json.loads((suite / "dev.json").read_text(encoding="utf-8"))["cases"]
+        songs = json.loads((suite / "library.json").read_text(encoding="utf-8"))["songs"]
+        from backend.core.audio_recipes import Recipe
+
+        scalar = Recipe("scalar", "scalar", energy=True)
+        sound = Recipe("embed", "embedding", dim=3, text_aligned=True)
+        prompts = [interpretation_prompt(None, None), interpretation_prompt(scalar, sound)]
+        text = " ".join(" ".join(prompts).casefold().split())
+        # A request of one or two words ("pause", "carry on") is the rule's own vocabulary.
+        long_enough = 3
+        for case in cases:
+            wording = " ".join(str(case["prompt"]).casefold().split())
+            if len(wording.split()) >= long_enough:
+                with self.subTest(case=case["id"]):
+                    self.assertNotIn(wording, text)
+        for song in songs:
+            for name in (str(song["artist"]), str(song["title"])):
+                with self.subTest(name=name):
+                    self.assertNotRegex(text, rf"\b{re.escape(name.casefold())}\b")
 
 
 class DevCasesInterpretationTests(unittest.TestCase):
@@ -494,12 +682,38 @@ class ModelSchemaTests(unittest.TestCase):
 
     def test_every_recipe_on_keeps_every_filter(self) -> None:
         keys = self.keys(fake_registry(scalar=True, energy=True, sound=True))
-        self.assertEqual(keys, set(FilterSet.model_fields))
+        # `song_length` is how the model writes the two fields left out.
+        self.assertEqual(keys, set(FilterSet.model_fields) - {"min_seconds", "max_seconds"})
 
-    def test_filter_keys_stay_optional(self) -> None:
+    def test_every_filter_key_is_required(self) -> None:
+        # Ollama keeps the answer to the schema's key order. A model that may skip a key writes
+        # them in the order the request says them and cannot go back for an earlier one.
         for capabilities in (fake_registry(), fake_registry(scalar=True, energy=True, sound=True)):
             with self.subTest():
-                self.assertNotIn("required", self.filter_set(model_schema(capabilities)))
+                filter_set = self.filter_set(model_schema(capabilities))
+                properties = filter_set["properties"]
+                assert isinstance(properties, dict)
+                self.assertEqual(filter_set["required"], list(properties))
+
+    def test_scope_is_required_and_the_rest_of_the_answer_is_not(self) -> None:
+        self.assertEqual(model_schema(fake_registry())["required"], ["action", "scope"])
+
+    def test_song_length_stands_where_the_two_seconds_fields_were(self) -> None:
+        properties = self.filter_set(model_schema(fake_registry()))["properties"]
+        assert isinstance(properties, dict)
+        names = list(properties)
+        self.assertNotIn("min_seconds", names)
+        self.assertNotIn("max_seconds", names)
+        self.assertEqual(names.index("song_length"), names.index("exclude_played_days") + 1)
+        self.assertLess(names.index("song_length"), names.index("total_length"))
+
+    def test_the_model_may_answer_null_for_limit(self) -> None:
+        properties = self.filter_set(model_schema(fake_registry()))["properties"]
+        assert isinstance(properties, dict)
+        limit = properties["limit"]
+        assert isinstance(limit, dict)
+        self.assertEqual(limit["anyOf"][1], {"type": "null"})
+        self.assertEqual(limit["anyOf"][0]["maximum"], FilterSet().limit)
 
     def test_validation_keeps_its_own_schema(self) -> None:
         model_schema(fake_registry())
