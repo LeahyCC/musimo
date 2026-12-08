@@ -108,7 +108,7 @@ npm run test:e2e:report --prefix frontend
 
 ## Music bot checks
 
-The music bot tests use generated files, real SQLite and a mocked Ollama. The main files: `tests/test_music_bot.py`, `test_music_bot_ollama.py`, `test_music_bot_audio.py`, `test_music_bot_octave.py`, `test_selection.py`, `test_engine.py` (the engine contract and total-length maths), `test_discovery.py`, `test_proposals.py`, `test_proposal_summary.py` and `test_shown_memory.py`. Browser specs: `e2e/music-bot*.spec.ts` and `queue-editing.spec.ts`.
+The music bot tests use generated files, real SQLite and a mocked Ollama. The main files: `tests/test_music_bot.py`, `test_music_bot_ollama.py`, `test_music_bot_audio.py`, `test_music_bot_octave.py`, `test_selection.py`, `test_engine.py` (the engine contract and total-length maths), `test_music_bot_layers.py` (which file may import which), `test_discovery.py`, `test_proposals.py`, `test_proposal_summary.py` and `test_shown_memory.py`. Browser specs: `e2e/music-bot*.spec.ts` and `queue-editing.spec.ts`.
 
 Evaluation suites, each with its own README:
 
@@ -126,7 +126,7 @@ For a chat answer:
 1. From the tab's session storage key `musimo.music-bot.proposal`, take `plan`, `generation_seed`, `reference_id` and `current_id`.
 2. On a copy of the database from when the answer was made, read `SELECT revision, generations FROM bot_memory`. The revision must equal `snapshot.shown.memory_revision` in the proposal's stored snapshot, or the memory cannot be rebuilt.
 3. Flatten the `ids` of `generations`, newest first, each once, keeping the first 500 (as `Store.shown_memory` does).
-4. Build a `Player` with the same music roots and a `MusicBot` on it, then call `bot.resolve(SearchPlan.model_validate(plan).search(), BotRequest(prompt="repro", generation_seed=seed, shown_ids=shown, proposal_ids=proposal, reference_id=reference_id, current_id=current_id))`. Ollama is not involved. `search()` turns the browser's plan into what `resolve` runs, with the plan's `total_length`. `proposal_ids` matters only for a `proposal` scope. A plan holds no removed songs, kept songs or discovery lean, so for an answer that had any of them, post the reply's `intent` to `POST /api/music-bot/intent` with its seed instead.
+4. Build a `Player` with the same music roots and a `Selector` on it (`backend/library/bot_select.py`), then call `selector.resolve(SearchPlan.model_validate(plan).search(), BotRequest(prompt="repro", generation_seed=seed, shown_ids=shown, proposal_ids=proposal, reference_id=reference_id, current_id=current_id))`. Ollama is not involved. `search()` turns the browser's plan into what `resolve` runs, with the plan's `total_length`. `proposal_ids` matters only for a `proposal` scope. A plan holds no removed songs, kept songs or discovery lean, so for an answer that had any of them, post the reply's `intent` to `POST /api/music-bot/intent` with its seed instead.
 
 The library must match: songs, Liked playlist, profile rows, local day, and the files at the same paths under an enabled root (a missing file is skipped). A database copy taken after the card was shown already holds that answer, so the repeat may differ.
 

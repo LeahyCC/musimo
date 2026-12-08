@@ -18,9 +18,12 @@ from test_player import tag, write_wav
 
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.store import Store
+from backend.library.bot_error import BotError
 from backend.library.bot_ollama import _fitted_messages
+from backend.library.bot_plan import BotMessage, BotRequest
+from backend.library.bot_select import Selector
 from backend.library.index import Library
-from backend.library.music_bot import BotError, BotMessage, BotRequest, MusicBot
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 
 TOO_LONG = "the prompt is longer than the context length"
@@ -132,7 +135,8 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         self.store.bump_library_revision()
         self.ollama = FakeOllama()
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(self.ollama))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
 
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
@@ -327,7 +331,7 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(500, content=b"")
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(bare)) as client:
-            bot = MusicBot(self.store, self.player, client)
+            bot = MusicBot(Selector(self.store, self.player), client)
             with self.assertLogs("uvicorn.error", "WARNING"):
                 with self.assertRaises(BotError) as caught:
                     await bot.models()
@@ -365,7 +369,7 @@ class DockerAddressTests(unittest.IsolatedAsyncioTestCase):
             raise httpx.ConnectError("offline")
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(offline)) as client:
-            bot = MusicBot(self.store, Player(self.store, []), client)
+            bot = MusicBot(Selector(self.store, Player(self.store, [])), client)
             app = FastAPI()
             install_music_bot_routes(app, lambda: bot)
             async with httpx.AsyncClient(

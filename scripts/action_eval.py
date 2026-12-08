@@ -32,6 +32,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from backend.core.store import Store
+from backend.library.bot_select import Selector
 from backend.library.music_bot import MusicBot
 from backend.main import create_app
 from scripts.interpreter_eval_library import tag, write_wav
@@ -308,14 +309,10 @@ def running(case: dict[str, Any], suite: dict[str, Any]) -> Iterator[tuple[TestC
     stub = Stub({} if offline else ollama.get("reply", {}), offline)
     made: list[MusicBot] = []
 
-    def bot_with_stub(store: Store, player: Any, _: httpx.AsyncClient, profiles: Any) -> MusicBot:
-        bot = MusicBot(
-            store,
-            player,
-            httpx.AsyncClient(transport=httpx.MockTransport(stub)),
-            profiles,
-            new_seed=lambda: 0,
-        )
+    def bot_with_stub(selector: Selector, _: httpx.AsyncClient) -> MusicBot:
+        # The app's own song picking, with the seed pinned and the model stubbed.
+        selector.new_seed = lambda: 0
+        bot = MusicBot(selector, httpx.AsyncClient(transport=httpx.MockTransport(stub)))
         made.append(bot)
         return bot
 

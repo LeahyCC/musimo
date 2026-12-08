@@ -17,17 +17,12 @@ from test_player import tag, write_wav
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.models import Settings
 from backend.core.store import Store
-from backend.library.bot_plan import merge_plan
+from backend.library.bot_error import BotError
+from backend.library.bot_plan import BotRequest, Search, SearchPlan, ValidateSelection, merge_plan
+from backend.library.bot_select import Selector
 from backend.library.duration import TotalLength
 from backend.library.index import Library
-from backend.library.music_bot import (
-    BotError,
-    BotRequest,
-    MusicBot,
-    Search,
-    SearchPlan,
-    ValidateSelection,
-)
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 
 
@@ -58,11 +53,11 @@ def plan(**updates: object) -> SearchPlan:
     )
 
 
-def run_plan(bot: MusicBot, query: SearchPlan, request: BotRequest) -> dict[str, object]:
+def run_plan(selector: Selector, query: SearchPlan, request: BotRequest) -> dict[str, object]:
     """Resolve a chat plan the way these tests state a request: as a plan, laid over the
     request's previous plan when it has one. `resolve` itself takes a `Search` and merges
     nothing, so the follow-up rule is applied here first."""
-    return bot.resolve(merge_plan(request.previous, query).search(), request)
+    return selector.resolve(merge_plan(request.previous, query).search(), request)
 
 
 def interpretation(**updates: object) -> dict[str, object]:
@@ -152,7 +147,8 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
         self.now = datetime(2026, 10, 14, 12, tzinfo=ZoneInfo("Pacific/Honolulu"))
 
     async def asyncTearDown(self) -> None:
@@ -164,7 +160,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         with patch("backend.library.bot_select.datetime") as clock:
             clock.now.return_value = self.now
             clock.fromisoformat.side_effect = datetime.fromisoformat
-            return run_plan(self.bot, query, request or BotRequest(prompt="fixture"))
+            return run_plan(self.selector, query, request or BotRequest(prompt="fixture"))
 
     def test_acceptance_and_shortfall_do_not_relax_exclusions(self) -> None:
         query = plan(
@@ -513,7 +509,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Picked", str(self.seeded(plan(), 1)["summary"]))
         # Without one, each search draws a fresh seed and says which.
         seeds = iter([7, 8])
-        self.bot.new_seed = lambda: next(seeds)
+        self.selector.new_seed = lambda: next(seeds)
         self.assertEqual(self.resolve(plan())["generation_seed"], 7)
         self.assertEqual(self.resolve(plan())["generation_seed"], 8)
         # Questions and refinements draw nothing.
@@ -788,24 +784,24 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(seconds=seconds):
                 broken = dataclasses.replace(song, duration=seconds)
                 self.assertFalse(
-                    self.bot._matches(broken, plan(target_seconds=3600), set(), self.now)
+                    self.selector._matches(broken, plan(target_seconds=3600), set(), self.now)
                 )
                 # Without a time to fill it can still be found.
-                self.assertTrue(self.bot._matches(broken, plan(), set(), self.now))
+                self.assertTrue(self.selector._matches(broken, plan(), set(), self.now))
 
     def test_recheck_deleted_file_or_new_play(self) -> None:
         sid = self.ids["A yesterday"]
-        self.bot.validate(ValidateSelection(ids=[sid], plan=plan()))
+        self.selector.validate(ValidateSelection(ids=[sid], plan=plan()))
         path = self.player.local_file(sid)
         assert path is not None
         path.unlink()
         with self.assertRaises(BotError):
-            self.bot.validate(ValidateSelection(ids=[sid], plan=plan()))
+            self.selector.validate(ValidateSelection(ids=[sid], plan=plan()))
         sid = self.ids["E other"]
         self.store.record_play(sid)
         self.store.bump_library_revision()
         with self.assertRaises(BotError):
-            self.bot.validate(ValidateSelection(ids=[sid], plan=plan(exclude_played_days=1)))
+            self.selector.validate(ValidateSelection(ids=[sid], plan=plan(exclude_played_days=1)))
 
     async def test_validated_chat_and_invalid_response(self) -> None:
         result = await self.bot.chat(BotRequest(prompt="rock"))
@@ -898,7 +894,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         remembered = [self.ids["E other"], self.ids["A yesterday"]]
         self.store.record_shown("pr-0123456789abcdef:1", remembered)
         asked: list[list[str]] = []
-        real = self.bot.resolve
+        real = self.selector.resolve
 
         def spy(
             query: Search, request: BotRequest, *rest: object, **named: object
@@ -906,7 +902,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             asked.append(list(request.shown_ids))
             return real(query, request, *rest, **named)  # type: ignore[arg-type]
 
-        with patch.object(self.bot, "resolve", spy):
+        with patch.object(self.selector, "resolve", spy):
             await self.bot.chat(BotRequest(prompt="rock", shown_ids=[self.ids["B today"]]))
         self.assertEqual(asked, [remembered])
         # The model is shown the same memory, not the body's list.
@@ -962,7 +958,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
-            bot = MusicBot(self.store, self.player, client)
+            bot = MusicBot(Selector(self.store, self.player), client)
             task = asyncio.create_task(bot.chat(BotRequest(prompt="rock")))
             await entered.wait()
             task.cancel()
@@ -979,7 +975,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
 
             async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as client:
                 with self.assertRaises(BotError):
-                    await MusicBot(self.store, self.player, client).models()
+                    await MusicBot(Selector(self.store, self.player), client).models()
         for body in [b"not json", b"x" * 131073, b'{"models": [4]}']:
             async with httpx.AsyncClient(
                 transport=httpx.MockTransport(
@@ -987,7 +983,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
                 )
             ) as client:
                 with self.assertRaises(BotError):
-                    await MusicBot(self.store, self.player, client).models()
+                    await MusicBot(Selector(self.store, self.player), client).models()
 
     async def test_cancellation_releases_busy_slot(self) -> None:
         entered = asyncio.Event()
@@ -998,7 +994,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(waiting)) as client:
-            bot = MusicBot(self.store, self.player, client)
+            bot = MusicBot(Selector(self.store, self.player), client)
             task = asyncio.create_task(bot.chat(BotRequest(prompt="rock")))
             await entered.wait()
             with self.assertRaisesRegex(BotError, "busy"):

@@ -15,18 +15,12 @@ from urllib.parse import urlsplit
 import httpx
 
 from backend.core.store import Store
+from backend.library.bot_error import BotError
 
 MAX_OLLAMA_BODY_BYTES = 128 * 1024  # A model list or answer is small. More means the wrong server.
 MAX_MODEL_LIST = 200
 NUM_CTX_PARTS = 2  # A Modelfile line reads "num_ctx <tokens>".
 MAX_MODEL_NAME_CHARS = 200
-
-
-class BotError(Exception):
-    def __init__(self, detail: str, status: int = 502):
-        self.detail = detail
-        self.status = status
-
 
 # Seconds to cache Ollama /api/tags and /api/show answers, so one chat makes one model trip.
 _OLLAMA_CACHE_TTL = 60
@@ -177,7 +171,7 @@ def _unreachable_detail(url: str) -> str:
 
 
 class OllamaMixin:
-    """The Ollama half of MusicBot. It reads what MusicBot sets in __init__."""
+    """The Ollama half of MusicBot, the chat. It reads what MusicBot sets in __init__."""
 
     store: Store
     client: httpx.AsyncClient

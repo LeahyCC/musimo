@@ -1,25 +1,19 @@
-"""Ollama interprets requests; this service alone chooses library songs."""
+"""The chat: Ollama reads a request into an Interpretation, and the engine picks the songs.
+
+This is the top of the music bot. It calls the engine, the proposals and the song picking
+below it, and none of them imports this module.
+"""
 
 import asyncio
 import json
+import secrets
 import time
-from collections.abc import Callable
-from dataclasses import replace
-from typing import TYPE_CHECKING, Literal
-
-if TYPE_CHECKING:
-    from backend.library.engine_contract import Intent
-    from backend.library.interpreter import Interpretation, Reply
-
 from http import HTTPStatus
+from typing import Literal
 
 import httpx
 
-from backend.core.audio_recipes import Recipe, recipe_for
-from backend.core.store import Store
-from backend.library.audio_profile import (
-    AudioProfiles,
-)
+from backend.library.bot_error import BotError
 from backend.library.bot_ollama import (
     _CHAT_SEED,
     _NUM_PREDICT,
@@ -27,53 +21,35 @@ from backend.library.bot_ollama import (
     _fitted_messages,
     _ModelSetup,
 )
-from backend.library.bot_ollama import BotError as BotError
 from backend.library.bot_plan import (
-    ARTIST_CAP as ARTIST_CAP,
-)
-from backend.library.bot_plan import (
-    MISSING_REFERENCE_QUESTION as MISSING_REFERENCE_QUESTION,
-)
-from backend.library.bot_plan import (
-    AudioGates as AudioGates,
-)
-from backend.library.bot_plan import (
-    BotMessage as BotMessage,
-)
-from backend.library.bot_plan import (
-    BotRequest as BotRequest,
-)
-from backend.library.bot_plan import (
-    Kept as Kept,
-)
-from backend.library.bot_plan import (
-    Search as Search,
-)
-from backend.library.bot_plan import (
-    SearchPlan as SearchPlan,
-)
-from backend.library.bot_plan import (
-    ValidateSelection as ValidateSelection,
-)
-from backend.library.bot_plan import (
-    negation_only as negation_only,
-)
-from backend.library.bot_plan import (
-    same_octave as same_octave,
-)
-from backend.library.bot_plan import (
+    MISSING_REFERENCE_QUESTION,
+    BotRequest,
+    Search,
+    SearchPlan,
     transport_command,
 )
-from backend.library.bot_plan import (
-    widen_single_bpm as widen_single_bpm,
+from backend.library.bot_prompts import interpretation_prompt
+from backend.library.bot_select import Selector
+from backend.library.engine import Engine
+from backend.library.engine_contract import (
+    CONTRACT_VERSION,
+    Context,
+    EngineError,
+    Filters,
+    Intent,
+    SearchFilters,
+    registry,
 )
-from backend.library.bot_prompts import interpretation_prompt as interpretation_prompt
-from backend.library.bot_select import SelectMixin
-from backend.library.engine_contract import SearchFilters
-from backend.library.player import LibraryView, Player
-from backend.library.selection import (
-    new_seed,
+from backend.library.interpreter import (
+    Interpretation,
+    Reply,
+    model_schema,
+    parse_model_output,
+    resolve_named_songs,
+    to_intent,
 )
+from backend.library.player import LibraryView
+from backend.library.proposals import Proposals
 
 # The chat page locks the composer and refetches models on these. They stay HTTP errors.
 # A timeout or a bad model answer is a chat reply instead, so the person sees a sentence.
@@ -90,39 +66,20 @@ def _stays_http(exc: BotError) -> bool:
     return any(mark in exc.detail for mark in _HTTP_ERROR_MARKS)
 
 
-class MusicBot(SelectMixin, OllamaMixin):
-    def __init__(
-        self,
-        store: Store,
-        player: Player,
-        client: httpx.AsyncClient,
-        profiles: AudioProfiles | None = None,
-        new_seed: Callable[[], int] = new_seed,
-    ):
-        self.store = store
-        self.player = player
+class MusicBot(OllamaMixin):
+    """One chat request at a time: the model call, then the engine or a proposal edit."""
+
+    def __init__(self, selector: Selector, client: httpx.AsyncClient):
+        # The song picking the engine runs on. The chat reads the same store and player.
+        self.selector = selector
+        self.store = selector.store
+        self.player = selector.player
         self.client = client
-        self.profiles = profiles or AudioProfiles(store)
-        # Where a library search gets its generation seed when the request names none.
-        self.new_seed = new_seed
+        self.engine = Engine(selector)
+        self.proposals = Proposals(selector)
         self.busy = False
         self._models_cache: tuple[float, dict[str, object]] | None = None
         self._options_cache: dict[str, tuple[float, _ModelSetup]] = {}
-
-    def active_recipes(self) -> tuple[Recipe | None, Recipe | None]:
-        """The scalar and embedding recipes the settings name. Empty, or unregistered, is off."""
-        settings = self.store.current()
-        scalar = recipe_for(settings.audio_scalar_recipe) if settings.audio_scalar_recipe else None
-        embedding = (
-            recipe_for(settings.audio_embedding_recipe) if settings.audio_embedding_recipe else None
-        )
-        if scalar is not None and scalar.kind != "scalar":
-            scalar = None
-        if scalar is not None:
-            scalar = replace(scalar, energy=settings.audio_energy)
-        if embedding is not None and embedding.kind != "embedding":
-            embedding = None
-        return scalar, embedding
 
     def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, object]]:
         """Up to 12 songs of context for the model: id, title, artist, genre and year.
@@ -150,8 +107,6 @@ class MusicBot(SelectMixin, OllamaMixin):
         if proposal_id is not None:
             stored = self.store.proposal_revision(proposal_id, None)
             if stored is not None and stored.get("revision") is not None:
-                from backend.library.engine_contract import Intent
-
                 intent = Intent.model_validate(stored["intent"])
                 ids = stored["ids"]
                 assert isinstance(ids, list)
@@ -176,20 +131,12 @@ class MusicBot(SelectMixin, OllamaMixin):
         self,
         request: BotRequest,
         previous: dict[str, object] | None,
-    ) -> "Interpretation | Reply":
+    ) -> Interpretation | Reply:
         """Ask the model once for an Interpretation, with one repair attempt on failure."""
-        from backend.library.engine_contract import registry
-        from backend.library.interpreter import (
-            Interpretation,
-            Reply,
-            model_schema,
-            parse_model_output,
-        )
-
         settings = self.store.current()
         options = await self.chat_options(settings.ollama_model)
         num_ctx = await self.chat_context(settings.ollama_model)
-        recipes = self.active_recipes()
+        recipes = self.selector.active_recipes()
         prompt = interpretation_prompt(*recipes)
         schema = model_schema(registry(*recipes))
         view = await asyncio.to_thread(self.player.view)
@@ -282,14 +229,11 @@ class MusicBot(SelectMixin, OllamaMixin):
 
     def _build_intent(
         self,
-        interp: "Interpretation",
+        interp: Interpretation,
         request: BotRequest,
         current_ids: list[str] | None,
-    ) -> "Intent | Reply":
+    ) -> Intent | Reply:
         """Validate the interpretation and attach scope-specific context."""
-        from backend.library.engine_contract import registry
-        from backend.library.interpreter import Reply, to_intent
-
         # A title with no open card is a new preview of those songs, not a refinement.
         if interp.scope == "proposal" and not current_ids and not interp.named_songs:
             return Reply(
@@ -302,7 +246,9 @@ class MusicBot(SelectMixin, OllamaMixin):
             )
 
         intent = to_intent(
-            interp, list(self.player.view().stored.values()), registry(*self.active_recipes())
+            interp,
+            list(self.player.view().stored.values()),
+            registry(*self.selector.active_recipes()),
         )
         if isinstance(intent, Reply):
             return intent
@@ -345,17 +291,12 @@ class MusicBot(SelectMixin, OllamaMixin):
 
     async def _run_edit(
         self,
-        interp: "Interpretation",
+        interp: Interpretation,
         proposal_id: str,
         revision: int,
         ids: list[str],
     ) -> dict[str, object]:
         """Resolve edit songs and run the proposal edit route."""
-        import secrets
-
-        from backend.library.interpreter import Reply, resolve_named_songs
-        from backend.library.proposals import Proposals
-
         if interp.edit is None:
             return await self._reply(Reply("unsupported", "That edit is not supported."))
 
@@ -392,20 +333,11 @@ class MusicBot(SelectMixin, OllamaMixin):
         else:
             return await self._reply(Reply("unsupported", "That edit is not supported."))
 
-        edited = await asyncio.to_thread(Proposals(self).edit, proposal_id, body, lambda: False)
+        edited = await asyncio.to_thread(self.proposals.edit, proposal_id, body, lambda: False)
         return self._edit_reply(edited)
 
-    async def _reply(self, reply: "Reply") -> dict[str, object]:
+    async def _reply(self, reply: Reply) -> dict[str, object]:
         """A non-search reply as an engine result the chat can show directly."""
-        from backend.library.engine import Engine
-        from backend.library.engine_contract import (
-            CONTRACT_VERSION,
-            Context,
-            EngineError,
-            Filters,
-            Intent,
-        )
-
         intent = Intent(
             contract_version=CONTRACT_VERSION,
             action=reply.action,
@@ -415,10 +347,10 @@ class MusicBot(SelectMixin, OllamaMixin):
             explanation=reply.explanation,
         )
         try:
-            return Engine(self).run(intent)
+            return self.engine.run(intent)
         except EngineError as exc:
             intent = intent.model_copy(update={"action": "unsupported", "explanation": exc.message})
-            return Engine(self).run(intent)
+            return self.engine.run(intent)
 
     def _open_proposal(self, request: BotRequest) -> tuple[str, int] | None:
         """The proposal a follow-up applies to.
@@ -469,8 +401,6 @@ class MusicBot(SelectMixin, OllamaMixin):
 
         The page shows `stored` and does not create a second proposal from the plan.
         """
-        from backend.library.engine_contract import Intent
-
         proposal = edited["proposal"]
         tracks = edited["tracks"]
         assert isinstance(proposal, dict) and isinstance(tracks, list)
@@ -525,8 +455,6 @@ class MusicBot(SelectMixin, OllamaMixin):
                     # (no model, model gone, offline, busy).
                     if _stays_http(exc):
                         raise
-                    from backend.library.interpreter import Reply
-
                     result = await self._reply(Reply("unsupported", exc.detail))
             return self._chat_fields(result, request) | {
                 "elapsed_ms": round((time.monotonic() - started) * 1000)
@@ -536,24 +464,18 @@ class MusicBot(SelectMixin, OllamaMixin):
 
     async def _transport(self, action: Literal["pause", "resume", "skip"]) -> dict[str, object]:
         """The reply the model path gives for this transport action, without the model."""
-        from backend.library.engine import Engine
-        from backend.library.engine_contract import EngineError, registry
-        from backend.library.interpreter import Interpretation, Reply, to_intent
-
-        intent = to_intent(Interpretation(action=action), [], registry(*self.active_recipes()))
+        intent = to_intent(
+            Interpretation(action=action), [], registry(*self.selector.active_recipes())
+        )
         if isinstance(intent, Reply):
             return await self._reply(intent)
         try:
-            return Engine(self).run(intent)
+            return self.engine.run(intent)
         except EngineError as exc:
             return await self._reply(Reply("unsupported", exc.message))
 
     async def _interpreted_chat(self, request: BotRequest) -> dict[str, object]:
         """Model -> Interpretation -> to_intent -> Engine.run."""
-        from backend.library.engine import Engine
-        from backend.library.engine_contract import EngineError
-        from backend.library.interpreter import Reply
-
         try:
             current = self._open_proposal(request)
             current_id = current[0] if current is not None else None
@@ -589,7 +511,7 @@ class MusicBot(SelectMixin, OllamaMixin):
             if isinstance(intent_or_reply, Reply):
                 return await self._reply(intent_or_reply)
 
-            return Engine(self).run(intent_or_reply)
+            return self.engine.run(intent_or_reply)
         except EngineError as exc:
             if exc.code == "missing_reference":
                 # "More like this" or "calmer" with nothing playing is a fair request that

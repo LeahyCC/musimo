@@ -13,15 +13,13 @@ from test_player import tag, write_wav
 
 from backend.core.audio_recipes import SCALAR_RECIPE, Recipe, registered
 from backend.core.store import Store
+from backend.library.bot_error import BotError
+from backend.library.bot_plan import MISSING_REFERENCE_QUESTION, BotRequest
+from backend.library.bot_prompts import interpretation_prompt
+from backend.library.bot_select import Selector
 from backend.library.engine_contract import CONTRACT_VERSION, Filters, Intent
 from backend.library.index import Library
-from backend.library.music_bot import (
-    MISSING_REFERENCE_QUESTION,
-    BotError,
-    BotRequest,
-    MusicBot,
-    interpretation_prompt,
-)
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 from backend.library.proposals import Proposals
 
@@ -90,7 +88,8 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={"done": True, "message": {"content": content}})
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
         self.playback = self._playback()
 
     async def asyncTearDown(self) -> None:
@@ -153,7 +152,7 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             scope="library",
             filters=Filters(genres=["Soul & Funk"]),
         )
-        made = Proposals(self.bot).create(intent.model_dump(), lambda: False)
+        made = Proposals(self.selector).create(intent.model_dump(), lambda: False)
         proposal = made["proposal"]
         assert isinstance(proposal, dict)
         return str(proposal["id"])
@@ -178,7 +177,7 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     (song.song_id, SCALAR_RECIPE, song.size, song.mtime_ns, bpm, energy),
                 )
             self.store.db.commit()
-        self.bot.profiles.generation += 1
+        self.selector.profiles.generation += 1
 
     async def test_valid_search_runs_through_the_engine(self) -> None:
         result = await self.chat()

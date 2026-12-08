@@ -16,6 +16,7 @@ from typing import cast
 import httpx
 
 from backend.core.audio_recipes import registered
+from backend.library.bot_select import Selector
 from backend.library.engine import Engine
 from backend.library.engine_contract import Intent
 from backend.library.music_bot import MusicBot
@@ -224,7 +225,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
         context_cap = store.current().music_bot_context_cap
         transport = FaultTransport(httpx.AsyncHTTPTransport())
         async with httpx.AsyncClient(transport=transport, timeout=120) as client:
-            bot = MusicBot(store, player, client, new_seed=lambda: 0)
+            bot = MusicBot(Selector(store, player, new_seed=lambda: 0), client)
             with registered(SOUND_RECIPE, lambda phrase: [1.0, 0.0, 0.0]):
                 await unload(args.ollama_url, args.model)
                 idle = _query_vram()

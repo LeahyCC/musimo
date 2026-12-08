@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from backend.library.bot_prompts import interpretation_prompt
 from backend.library.engine_contract import (
     Capability,
     Intent,
@@ -302,8 +303,6 @@ class PromptExampleTests(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        from backend.library.music_bot import interpretation_prompt
-
         self.prompt = interpretation_prompt(None, None)
 
     def adapt(self, answer: dict[str, object]) -> Intent | Reply:

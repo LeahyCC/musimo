@@ -1,4 +1,9 @@
-"""Song picking for MusicBot: filters, the audio gates, the fill and the recheck."""
+"""Song picking: the filters, the audio gates, the fill and the recheck.
+
+This is the bottom of the music bot. The engine and the chat sit above it and it imports
+neither: it reads the library through the store, the player and the audio profiles, and
+calls no model.
+"""
 
 import math
 from collections.abc import Callable, Iterable, Sequence
@@ -6,7 +11,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from backend.core.audio_recipes import Recipe
+from backend.core.audio_recipes import Recipe, recipe_for
 from backend.core.store import Store
 from backend.core.text import normalize
 from backend.library.audio_profile import (
@@ -15,7 +20,7 @@ from backend.library.audio_profile import (
     encode_phrase,
     percentile_bands,
 )
-from backend.library.bot_ollama import BotError
+from backend.library.bot_error import BotError
 from backend.library.bot_plan import (
     ARTIST_CAP,
     MATCHED,
@@ -57,20 +62,43 @@ from backend.library.selection import (
     Drawn,
     broad_order,
     need_for,
+    new_seed,
     refine_order,
 )
 
 
-class SelectMixin:
-    """The song-picking half of MusicBot. It reads what MusicBot sets in __init__."""
+class Selector:
+    """Picks the songs of a search from the library, and rechecks a picked list."""
 
-    store: Store
-    player: Player
-    profiles: AudioProfiles
-    new_seed: Callable[[], int]
-    active_recipes: Callable[[], tuple[Recipe | None, Recipe | None]]
+    def __init__(
+        self,
+        store: Store,
+        player: Player,
+        profiles: AudioProfiles | None = None,
+        new_seed: Callable[[], int] = new_seed,
+    ):
+        self.store = store
+        self.player = player
+        self.profiles = profiles or AudioProfiles(store)
+        # Where a library search gets its generation seed when the request names none.
+        self.new_seed = new_seed
 
-    def _liked(self) -> set[str]:
+    def active_recipes(self) -> tuple[Recipe | None, Recipe | None]:
+        """The scalar and embedding recipes the settings name. Empty, or unregistered, is off."""
+        settings = self.store.current()
+        scalar = recipe_for(settings.audio_scalar_recipe) if settings.audio_scalar_recipe else None
+        embedding = (
+            recipe_for(settings.audio_embedding_recipe) if settings.audio_embedding_recipe else None
+        )
+        if scalar is not None and scalar.kind != "scalar":
+            scalar = None
+        if scalar is not None:
+            scalar = replace(scalar, energy=settings.audio_energy)
+        if embedding is not None and embedding.kind != "embedding":
+            embedding = None
+        return scalar, embedding
+
+    def liked(self) -> set[str]:
         number = playlist_number(self.player.liked_id())
         return set(song_list(self.store.playlist(number))) if number is not None else set()
 
@@ -176,7 +204,7 @@ class SelectMixin:
                 raise BotError("That description could not be read. Try other words.", 422)
         if now is None:
             now = datetime.now(ZoneInfo(self.store.current().music_timezone))
-        liked = self._liked()
+        liked = self.liked()
         # Every in-scope match is gated, then ordered. No song metadata is sent to Ollama here,
         # and files are only checked while the list is being filled. A refinement walks the
         # person's own order.
@@ -712,7 +740,7 @@ class SelectMixin:
             "The selection changed or a file is unavailable. Ask again before applying.", 409
         )
         view = self.player.view()
-        liked = self._liked()
+        liked = self.liked()
         now = datetime.now(ZoneInfo(self.store.current().music_timezone))
         scalar, embedding = self.active_recipes()
         search = selection.plan.search()
