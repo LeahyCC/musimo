@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
-from test_music_bot import plan, result_ids, run_plan
+from test_music_bot import plan, result_ids
 from test_player import tag, write_wav
 
 from backend.core.audio_recipes import BEAT_RECIPE, RECIPES
@@ -221,9 +221,8 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     def titles(self, query: SearchPlan, reference: str | None = None) -> tuple[list[str], str]:
-        result = run_plan(
-            self.selector,
-            query,
+        result = self.selector.resolve(
+            query.search(),
             BotRequest(prompt="fixture", reference_id=self.ids[reference] if reference else None),
         )
         names = {sid: title for title, sid in self.ids.items()}
@@ -268,9 +267,8 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
         self.store.update({"audio_energy": False})
         # Energy words are refused, the fields cleared, and nothing searched.
         for filled in ({"energy": "high"}, {"energy_compared": "calmer"}):
-            refused = run_plan(
-                self.selector,
-                plan(**filled),
+            refused = self.selector.resolve(
+                plan(**filled).search(),
                 BotRequest(prompt="fixture", reference_id=self.ids["Arrow"]),
             )
             query = SearchPlan.model_validate(refused["plan"])

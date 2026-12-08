@@ -118,7 +118,7 @@ It then reaches the model's schema, the intent, the stored proposal and the repl
 A chat or intent reply carries a `plan`: the action, the scope, the explanation and every `SearchFilters` field, flat. The browser sends it back as `previous` on a chat request and as `plan` on `POST validate`, where it is read as a `SearchPlan`. It is a wire shape only: nothing is selected from it until it is turned back into the contract's filters.
 
 - `exclude_ids` and `discovery` are never in a plan. They travel in the `intent`.
-- `change_filters`, `allow_artists` and `add_count` are always `[]`, `[]` and `0` in a reply, and `suggestions` is `[]`. They were the first chat model's way to describe a follow-up. The page still lists the keys, so they stay.
+- `change_filters`, `allow_artists` and `add_count` are always `[]`, `[]` and `0` in a reply, and `suggestions` is `[]`. They were the first chat model's way to describe a follow-up. The page still lists the keys, so they stay. A plan that comes back has them checked (the names in `change_filters`, at most 500 for `add_count`, three suggestions of 60 characters) and then ignored: nothing merges a follow-up or adds songs from a plan.
 - A filter left out of a plan that comes back is the empty filter. Names are trimmed, and a blank name, a reversed range or an unknown key is refused with 422.
 
 ## Versions
