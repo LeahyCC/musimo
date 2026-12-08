@@ -55,10 +55,25 @@ export const isShapeId = (value: string): value is ShapeId =>
 
 export const shapeChoice = (value: string): ShapeChoice => (isShapeId(value) ? value : 'random')
 
-/** The shape a melt with this seed follows: the one chosen, or one picked by the seed. */
+/**
+ * The shapes "a new one each time" picks from. These look like one picture melting into the next.
+ * The others cut the picture into blocks, slats or wedges, which reads as a slide transition, so
+ * they come up only when picked by name.
+ */
+export const SOFT_SHAPE_IDS = [
+  'wipe',
+  'circle',
+  'diamond',
+  'clouds',
+  'spiral',
+  'rings',
+  'waves',
+] as const satisfies readonly ShapeId[]
+
+/** The shape a melt with this seed follows: the one chosen, or a soft one picked by the seed. */
 export function shapeFor(choice: ShapeChoice, seed: number): ShapeId {
   if (choice !== 'random') return choice
-  return SHAPE_IDS[Math.abs(Math.trunc(seed)) % SHAPE_IDS.length] ?? 'wipe'
+  return SOFT_SHAPE_IDS[Math.abs(Math.trunc(seed)) % SOFT_SHAPE_IDS.length] ?? 'wipe'
 }
 
 /** A seed for the next melt. Kept small so it stores and compares exactly. */

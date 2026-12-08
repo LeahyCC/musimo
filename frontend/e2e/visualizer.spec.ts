@@ -459,3 +459,25 @@ test('Your settings carries the two-preset controls, and they reach the stored c
     ),
   ).toEqual(['on', '0.7', 'spiral', 'on'])
 })
+
+test('the music picks from the presets sorted by hand until all of them are asked for', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'The settings layout is checked on desktop.')
+  await page.goto('/settings/user')
+  const auto = page.getByLabel('Change with the music')
+  const pool = page.getByLabel('Presets the music picks from')
+  await auto.selectOption('on')
+  await expect(pool).toBeEnabled()
+  await expect(pool).toHaveValue('sorted')
+  // The two sizes are counted from the piles, so a pack that changes shows here.
+  await expect(pool.locator('option')).toHaveText(['Sorted by hand (106)', 'All of them (468)'])
+  await pool.selectOption('all')
+  expect(await page.evaluate(() => localStorage.getItem('musimo.visualizer-auto-pool'))).toBe('all')
+  await page.reload()
+  await expect(page.getByLabel('Presets the music picks from')).toHaveValue('all')
+  // The pool only means something while the music is choosing.
+  await page.getByLabel('Change with the music').selectOption('off')
+  await expect(page.getByLabel('Presets the music picks from')).toBeDisabled()
+})
