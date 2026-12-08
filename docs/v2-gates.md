@@ -106,6 +106,6 @@ Missing, failed or stale rows count as abstentions, never as a negative label. A
 
 ## What happens next
 
-1. 2A: Colin installs the shortlisted models on the Ollama computer. Then one run per model with `scripts/interpreter_eval.py`, reported with the SHA, model digests, settings, results and failures.
+1. 2A: the models are installed and two development runs are done (28 November and 7 December 2026). Both `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` missed the marks. Next is prompt work on the development cases, by a session that has not read `heldout.json`. Then freeze the prompt. Then one held-out run per model with `scripts/interpreter_eval.py`, reported with the SHA, model digests, settings, results and failures.
 2. 3A starts after a 2A model passes.
 3. 4A: build and label the 120-clip blind set and seal its held-out part, then run the frozen candidates once.
