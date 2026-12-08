@@ -104,6 +104,7 @@ These were fixed before any run.
 ## Run details
 
 - The run stops before scoring when the model thinks and `/api/show` lists no off switch, or when an interpreter request does not send `think: false`, temperature 0, seed 42 and `num_ctx` 8192. A model that cannot turn thinking off cannot be evaluated as the gates require.
+- Song and proposal ids are fixed. A song's id is made from its key and a stored proposal's id from the case id (`fixed_id` in `scripts/interpreter_eval.py`), in place of the app's random ones. The model reads those ids in its context, and with random ids the same commit and model answered a case differently from one run to the next (`qwen3.5:9b` on d035, 7 December 2026). A case now sends the same request on every run, so one that still changes between runs is the model itself. Runs from before that date had random ids and can differ by a case.
 - The runner sets `music_bot_context_cap` to 8192 in its temporary settings, so the app's model-sized context (up to 32768) does not change the request. It ignores any `MUSIMO_*` variables in your shell.
 - Faults are injected by a transport in front of Ollama, so `interpreter.py` and `music_bot.py` are not changed to fake them. The faults that replace the model's answer replace the one repair too.
 - Timed cases call `MusicBot.chat` in process, which is the server clock the gates mean, including the hop to Ollama. `X-Musimo-Listener` is needed only on the HTTP route: a missing or unknown header on `/api/music-bot/chat` is a 401 (`tests/test_interpreter_eval.py`).

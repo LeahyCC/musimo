@@ -32,12 +32,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
+from unittest import mock
 
 import httpx
 from mutagen.id3 import TALB, TCON, TDRC, TIT2, TPE1
 from mutagen.wave import WAVE
 
+from backend.core import proposal_records
 from backend.core.audio_recipes import Recipe, registered
 from backend.core.store import Store
 from backend.library.engine import Engine
@@ -560,8 +563,31 @@ def check_controls(body: dict[str, object], thinking: bool) -> None:
         )
 
 
+def fixed_id(prefix: str, name: str) -> str:
+    """An id made from a name, so the same case sends the model the same text on every run.
+
+    The app gives songs and proposals random ids, and the model reads those ids in its context.
+    With random ids the same commit and model answered a case differently from one run to the
+    next (qwen3.5:9b on d035, 7 December 2026), so a small gain could not be told from noise.
+    """
+    return prefix + hashlib.sha256(f"interpreter-eval:{name}".encode()).hexdigest()[:16]
+
+
+@contextmanager
+def proposal_named(case_id: str) -> Iterator[None]:
+    """Give a proposal stored inside this block an id made from the case, not a random one."""
+    token = fixed_id("", f"proposal:{case_id}")
+    stand_in = SimpleNamespace(token_hex=lambda _size: token)
+    with mock.patch.object(proposal_records, "secrets", stand_in):
+        yield
+
+
 async def build_library(root: Path) -> tuple[Store, Player, dict[str, str]]:
-    """The invented library, scanned into its own temp folder and sqlite database."""
+    """The invented library, scanned into its own temp folder and sqlite database.
+
+    The scan gives each song a random id. Each is replaced with `fixed_id` of the song's key
+    before anything else refers to it.
+    """
     data = cast(dict[str, list[dict[str, object]]], read_json(SUITE / "library.json"))
     songs = data["songs"]
     music = root / "music"
@@ -579,12 +605,15 @@ async def build_library(root: Path) -> tuple[Store, Player, dict[str, str]]:
         (str(track["title"]), str(track["artist"])): str(track["id"])
         for track in player.view().tracks
     }
-    ids = {str(song["key"]): found[(str(song["title"]), str(song["artist"]))] for song in songs}
+    scanned = {str(song["key"]): found[(str(song["title"]), str(song["artist"]))] for song in songs}
+    ids = {key: fixed_id("tr-", f"song:{key}") for key in scanned}
     with store.lock:
         for song in songs:
             store.db.execute(
-                "UPDATE library_files SET duration=?, play_count=?, last_played=? WHERE song_id=?",
+                "UPDATE library_files SET song_id=?, duration=?, play_count=?, last_played=? "
+                "WHERE song_id=?",
                 (
+                    ids[str(song["key"])],
                     float(str(song["seconds"])),
                     int(str(song["plays"])),
                     _timestamp(
@@ -592,7 +621,7 @@ async def build_library(root: Path) -> tuple[Store, Player, dict[str, str]]:
                         if song["played_days_ago"] is not None
                         else None
                     ),
-                    ids[str(song["key"])],
+                    scanned[str(song["key"])],
                 ),
             )
         store.db.commit()
@@ -789,24 +818,25 @@ def reset_case(store: Store, case: dict[str, object], ids: dict[str, str]) -> st
             filters=Filters.model_validate(first_spelling(_as_dict(previous.get("filters")))),
             context=context,
         )
-        saved = store.save_proposal(
-            None,
-            0,
-            {
-                "intent": intent.model_dump(),
-                "seed": 0,
-                "ids": previous_ids,
-                "snapshot": {},
-                "checks": [],
-                "totals": {
-                    "total_seconds": 0,
-                    "shortfall_seconds": 0,
-                    "duration": None,
-                    "summary": "",
-                    "dropped_ids": [],
+        with proposal_named(str(case.get("id") or "")):
+            saved = store.save_proposal(
+                None,
+                0,
+                {
+                    "intent": intent.model_dump(),
+                    "seed": 0,
+                    "ids": previous_ids,
+                    "snapshot": {},
+                    "checks": [],
+                    "totals": {
+                        "total_seconds": 0,
+                        "shortfall_seconds": 0,
+                        "duration": None,
+                        "summary": "",
+                        "dropped_ids": [],
+                    },
                 },
-            },
-        )
+            )
         if isinstance(saved, tuple):
             proposal_id = saved[0]
     return proposal_id
