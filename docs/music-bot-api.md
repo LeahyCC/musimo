@@ -348,7 +348,17 @@ The prompt (`bot_prompts.py`) lists every key with its empty value. Its examples
 
 ## Preview and confirm in the browser
 
-`features/music-bot/bot-chat.tsx`, `use-bot-commit.ts` (the confirm and apply flow) and `proposals.ts`. Every playback action goes through `PlayerProvider`.
+All in `features/music-bot/`. Every playback action goes through `PlayerProvider`.
+
+| File                  | Job                                                                   |
+| --------------------- | --------------------------------------------------------------------- |
+| `bot-chat.tsx`        | The provider: the chat's state, the request guards, Clear and Cancel  |
+| `use-bot-send.ts`     | One request to `music-bot/chat` and what each kind of answer does     |
+| `preview-step.ts`     | Which call stores a search answer: an add edit, a refine or a new one |
+| `use-bot-card.ts`     | The card's own actions: refresh, remove, pin, another set, add, undo  |
+| `use-bot-commit.ts`   | The confirm and apply flow: edits, play, queue and save               |
+| `use-shown-memory.ts` | Reading, adding to and forgetting the server's memory of shown songs  |
+| `proposals.ts`        | The proposal routes and the intents sent to them                      |
 
 ```text
 answer -> proposal, revision 1 -> card shows that stored revision
