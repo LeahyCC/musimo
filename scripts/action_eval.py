@@ -34,7 +34,8 @@ from fastapi.testclient import TestClient
 from backend.core.store import Store
 from backend.library.music_bot import MusicBot
 from backend.main import create_app
-from scripts.interpreter_eval import git_sha, tag, write_wav
+from scripts.interpreter_eval_library import tag, write_wav
+from scripts.interpreter_eval_suite import git_sha
 
 SUITE = Path(__file__).resolve().parents[1] / "evals" / "actions"
 REPORTS = SUITE / "reports"

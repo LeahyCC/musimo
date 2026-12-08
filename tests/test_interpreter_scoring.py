@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 
 from backend.library.engine_contract import Filters
-from scripts.interpreter_eval import score_case, summarize
+from scripts.interpreter_eval_score import score_case
+from scripts.interpreter_eval_summary import summarize
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "interpreter_eval"
 S01 = "tr-0000000000000001"

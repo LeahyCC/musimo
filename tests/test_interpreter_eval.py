@@ -23,26 +23,20 @@ from backend.core.listener import CHOOSE, HEADER
 from backend.core.models import Settings
 from backend.library.engine_contract import Filters
 from backend.main import create_app
-from scripts import interpreter_eval
-from scripts.interpreter_eval import (
-    NUM_CTX,
+from scripts import interpreter_eval_runner
+from scripts.interpreter_eval_library import fixed_id, open_store
+from scripts.interpreter_eval_report import markdown
+from scripts.interpreter_eval_runner import NUM_CTX, ModelError, check_controls, runner_settings
+from scripts.interpreter_eval_score import (
     CaseScore,
-    ModelError,
-    SealError,
-    _as_dict,
     _outcome,
-    check_controls,
-    fixed_id,
     invalid_reply,
-    load_split,
-    markdown,
     note_engine_ids,
-    open_store,
     reply_text,
-    runner_settings,
     score_case,
-    summarize,
 )
+from scripts.interpreter_eval_suite import SealError, _as_dict, load_split
+from scripts.interpreter_eval_summary import summarize
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "interpreter_eval"
 IDS = {"s01": "tr-0000000000000001", "s02": "tr-0000000000000002"}
@@ -510,25 +504,27 @@ class ContextTests(unittest.TestCase):
             runs=runs,
         )
         split_data = (
-            mock.patch.object(interpreter_eval, "load_split", return_value=data)
+            mock.patch.object(interpreter_eval_runner, "load_split", return_value=data)
             if data is not None
             else contextlib.nullcontext()
         )
         with (
             split_data,
             mock.patch(
-                "scripts.interpreter_eval.httpx.AsyncHTTPTransport",
+                "scripts.interpreter_eval_runner.httpx.AsyncHTTPTransport",
                 lambda: httpx.MockTransport(ollama),
             ),
             mock.patch.object(
-                interpreter_eval, "model_info", mock.AsyncMock(return_value={"digest": "d"})
+                interpreter_eval_runner, "model_info", mock.AsyncMock(return_value={"digest": "d"})
             ),
-            mock.patch.object(interpreter_eval, "unload", mock.AsyncMock()),
-            mock.patch.object(interpreter_eval, "ps_info", mock.AsyncMock(return_value=None)),
-            mock.patch.object(interpreter_eval, "_query_vram", return_value=None),
-            mock.patch.object(interpreter_eval, "VramSampler"),
+            mock.patch.object(interpreter_eval_runner, "unload", mock.AsyncMock()),
+            mock.patch.object(
+                interpreter_eval_runner, "ps_info", mock.AsyncMock(return_value=None)
+            ),
+            mock.patch.object(interpreter_eval_runner, "_query_vram", return_value=None),
+            mock.patch.object(interpreter_eval_runner, "VramSampler"),
         ):
-            return asyncio.run(interpreter_eval.evaluate(args))
+            return asyncio.run(interpreter_eval_runner.evaluate(args))
 
     def test_evaluate_sends_the_pinned_cap_to_a_bigger_model(self) -> None:
         # The fake model is trained for 65536, so without the runner's cap the app would send
