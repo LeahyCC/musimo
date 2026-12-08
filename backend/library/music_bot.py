@@ -46,6 +46,7 @@ from backend.library.interpreter import (
     model_schema,
     parse_model_output,
     resolve_named_songs,
+    shown_filters,
     to_intent,
 )
 from backend.library.player import LibraryView
@@ -104,6 +105,8 @@ class MusicBot(OllamaMixin):
         New clients name the open proposal; old clients still send a previous SearchPlan.
         The stored proposal wins when both are present.
         """
+        # Either way the filters go out in the shape the model writes back (`shown_filters`),
+        # so carrying one over is a copy.
         if proposal_id is not None:
             stored = self.store.proposal_revision(proposal_id, None)
             if stored is not None and stored.get("revision") is not None:
@@ -113,18 +116,19 @@ class MusicBot(OllamaMixin):
                 return {
                     "proposal_id": proposal_id,
                     "scope": intent.scope,
-                    "filters": intent.filters.model_dump(),
+                    "filters": shown_filters(intent.filters.model_dump()),
                     "songs": self._song_context(view, [str(sid) for sid in ids]),
                 }
         if previous is not None:
-            # The model has always been shown this text for a browser's plan: the scope again
-            # inside the filters, and no total_length key unless a length was asked for.
+            # A browser's plan has always been shown with the scope again inside the filters,
+            # and no total_length key unless a length was asked for.
             shown = set(SearchFilters.model_fields)
             if previous.total_length is None:
                 shown.remove("total_length")
             return {
                 "scope": previous.scope,
-                "filters": {"scope": previous.scope} | previous.model_dump(include=shown),
+                "filters": {"scope": previous.scope}
+                | shown_filters(previous.model_dump(include=shown)),
             }
         return None
 
@@ -235,6 +239,12 @@ class MusicBot(OllamaMixin):
         current_ids: list[str] | None,
     ) -> Intent | Reply:
         """Validate the interpretation and attach scope-specific context."""
+        # Pause, resume and skip take no scope. A model that adds one ("skip this one" came
+        # back with scope queue) still answered the request, so the scope is dropped here. Left
+        # in, it put the queue's songs on the intent and the engine refused the skip.
+        if interp.action in {"pause", "resume", "skip"}:
+            return to_intent(interp, [], registry(*self.selector.active_recipes()))
+
         # A title with no open card is a new preview of those songs, not a refinement.
         if interp.scope == "proposal" and not current_ids and not interp.named_songs:
             return Reply(
