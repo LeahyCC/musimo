@@ -1,6 +1,5 @@
 #!/usr/bin/env sh
-# Runs the checks GitHub Actions used to run on every push and pull request.
-# CI is manual-only now, so these run on your machine instead:
+# Runs on your machine the checks GitHub Actions runs on every pull request:
 #   scripts/check.sh fast     lint, format and dependency locks (pre-commit hook)
 #   scripts/check.sh full     fast + types, tests, build and audits (pre-push hook)
 #   scripts/check.sh browser  Docker smoke and Playwright suite (run by hand)
