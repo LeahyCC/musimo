@@ -17,9 +17,12 @@ from test_player import tag, write_wav
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.models import Settings
 from backend.core.store import Store
+from backend.library.bot_error import BotError
+from backend.library.bot_plan import BotRequest, Kept, Search, SearchPlan, ValidateSelection
+from backend.library.bot_select import Selector
 from backend.library.duration import TotalLength
 from backend.library.index import Library
-from backend.library.music_bot import BotError, BotRequest, MusicBot, SearchPlan, ValidateSelection
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 
 
@@ -50,6 +53,19 @@ def plan(**updates: object) -> SearchPlan:
     )
 
 
+def interpretation(**updates: object) -> dict[str, object]:
+    """A model answer on the chat path, a library search with no filters unless updated."""
+    return {
+        "action": "search",
+        "scope": "library",
+        "filters": {},
+        "named_songs": [],
+        "edit": None,
+        "question": "",
+        "reason": "",
+    } | updates
+
+
 def result_ids(result: dict[str, object]) -> list[str]:
     tracks = result["tracks"]
     assert isinstance(tracks, list)
@@ -63,13 +79,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.music = self.root / "music"
         self.music.mkdir()
         self.store = Store(self.root / "state.sqlite3")
-        self.store.update(
-            {
-                "ollama_model": "fixture",
-                "music_timezone": "Pacific/Honolulu",
-                "music_bot_legacy_chat": True,
-            }
-        )
+        self.store.update({"ollama_model": "fixture", "music_timezone": "Pacific/Honolulu"})
         self.player = Player(self.store, [self.music])
         self.library = Library(self.store, [self.music], asyncio.Event())
         for index, (title, artist, year) in enumerate(
@@ -106,7 +116,8 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         for title, sid in self.ids.items():
             if title != "C unliked":
                 await self.player.add_playlist_song(str(liked["id"]), sid)
-        self.output: object = plan().model_dump()
+        # What the model answers in chat: an Interpretation for a plain library search.
+        self.output: object = interpretation()
         self.metadata: object = {"capabilities": ["completion"]}
         self.chat_bodies: list[dict[str, object]] = []
 
@@ -119,6 +130,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             body = json.loads(request.content)
             self.chat_bodies.append(body)
             self.assertFalse(body["stream"])
+            # The first call and the repair call both hold the model to the schema.
             self.assertEqual(body["format"]["additionalProperties"], False)
             self.assertEqual(body["keep_alive"], "60s")
             self.assertEqual(body["options"]["num_ctx"], 8192)
@@ -127,7 +139,8 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
         self.now = datetime(2026, 10, 14, 12, tzinfo=ZoneInfo("Pacific/Honolulu"))
 
     async def asyncTearDown(self) -> None:
@@ -135,11 +148,16 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.store.close()
         self.tmp.cleanup()
 
-    def resolve(self, query: SearchPlan, request: BotRequest | None = None) -> dict[str, object]:
+    def resolve(
+        self, query: SearchPlan, request: BotRequest | None = None, kept: Kept | None = None
+    ) -> dict[str, object]:
+        """Run a plan's whole filters as one search. `kept` is how an edit adds songs."""
         with patch("backend.library.bot_select.datetime") as clock:
             clock.now.return_value = self.now
             clock.fromisoformat.side_effect = datetime.fromisoformat
-            return self.bot.resolve(query, request or BotRequest(prompt="fixture"))
+            return self.selector.resolve(
+                query.search(), request or BotRequest(prompt="fixture"), kept=kept
+            )
 
     def test_acceptance_and_shortfall_do_not_relax_exclusions(self) -> None:
         query = plan(
@@ -158,21 +176,22 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("no exclusions were relaxed", str(result["summary"]))
         self.assertEqual(self.store.read_play_queue()["song_ids"], [])
 
-    def test_followup_keeps_constraints_and_removes_artist(self) -> None:
-        old = plan(
+    def test_a_refinement_with_the_same_constraints_removes_an_artist(self) -> None:
+        request = BotRequest(
+            prompt="remove that artist",
+            reference_id=self.ids["A yesterday"],
+            proposal_ids=[self.ids["A yesterday"], self.ids["E other"]],
+        )
+        query = plan(
+            scope="proposal",
             favourites=True,
             year_from=1990,
             year_to=1999,
             exclude_played_days=1,
             target_seconds=3600,
+            exclude_artists=["Harbor"],
         )
-        request = BotRequest(
-            prompt="remove that artist",
-            reference_id=self.ids["A yesterday"],
-            previous=old,
-            proposal_ids=[self.ids["A yesterday"], self.ids["E other"]],
-        )
-        result = self.resolve(plan(scope="proposal", exclude_artists=["Harbor"]), request)
+        result = self.resolve(query, request)
         tracks = result["tracks"]
         assert isinstance(tracks, list)
         self.assertEqual([t["id"] for t in tracks], [self.ids["E other"]])
@@ -209,150 +228,78 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         left_in = self.resolve(plan(exclude_artists=["Orch"]))
         self.assertIn(self.ids["E other"], result_ids(left_in))
 
-    def test_followup_switches_scope_and_adds_without_repeating_or_losing_exclusions(self) -> None:
-        old = plan(exclude_played_days=1, year_from=1990, year_to=1999, favourites=True)
+    def test_a_scope_switch_and_an_add_keep_the_exclusions_and_repeat_nothing(self) -> None:
+        filters: dict[str, object] = {
+            "exclude_played_days": 1,
+            "year_from": 1990,
+            "year_to": 1999,
+            "favourites": True,
+        }
         proposal = [self.ids["A yesterday"]]
         result = self.resolve(
-            plan(scope="queue"),
+            plan(scope="queue", **filters),
             BotRequest(
                 prompt="use my upcoming queue instead",
-                previous=old,
                 proposal_ids=proposal,
                 queue_ids=[self.ids["E other"], self.ids["B today"]],
             ),
         )
         self.assertEqual(result_ids(result), [self.ids["E other"]])
         self.assertEqual(SearchPlan.model_validate(result["plan"]).scope, "queue")
-        result = self.resolve(
-            plan(scope="library", add_count=1),
-            BotRequest(prompt="add another song", previous=old, proposal_ids=proposal),
-        )
+        # Adding is an edit: the open songs are kept and a number of new ones follow.
+        result = self.resolve(plan(**filters), kept=Kept(tuple(proposal), 1))
         self.assertEqual(result_ids(result), proposal + [self.ids["E other"]])
-        result = self.resolve(
-            plan(scope="library", add_count=2),
-            BotRequest(prompt="add two songs", previous=old, proposal_ids=proposal),
-        )
+        result = self.resolve(plan(**filters), kept=Kept(tuple(proposal), 2))
         self.assertIn("Could only add 1 of 2", str(result["summary"]))
 
-    def test_explicit_filter_changes_and_withdrawals(self) -> None:
-        old = plan(
-            artists=["Harbor"],
-            exclude_artists=["Nobody"],
-            exclude_played_days=1,
-            year_from=1990,
-            year_to=1999,
-            favourites=True,
-        )
+    def test_changed_filters_are_run_beside_the_ones_that_stay(self) -> None:
+        kept: dict[str, object] = {"exclude_artists": ["Nobody"], "favourites": True}
+        nineties: dict[str, object] = {"year_from": 1990, "year_to": 1999}
         result = self.resolve(
-            plan(artists=["Orchard"], change_filters=["artists"]),
-            BotRequest(
-                prompt="change the artist to Orchard",
-                previous=old,
-                proposal_ids=[self.ids["A yesterday"]],
-            ),
+            plan(artists=["Orchard"], exclude_played_days=1, **nineties, **kept),
+            BotRequest(prompt="change the artist to Orchard"),
         )
         self.assertEqual(result_ids(result), [self.ids["E other"]])
         self.assertEqual(SearchPlan.model_validate(result["plan"]).exclude_artists, ["Nobody"])
         self.assertEqual(SearchPlan.model_validate(result["plan"]).exclude_played_days, 1)
         result = self.resolve(
-            plan(year_from=1980, year_to=1989, change_filters=["year_from", "year_to"]),
-            BotRequest(prompt="use the 80s instead", previous=old),
+            plan(artists=["Harbor"], exclude_played_days=1, year_from=1980, year_to=1989, **kept),
+            BotRequest(prompt="use the 80s instead"),
         )
         self.assertEqual(result_ids(result), [self.ids["D eighties"]])
         result = self.resolve(
-            plan(change_filters=["exclude_played_days"]),
-            BotRequest(prompt="allow songs played today", previous=old),
+            plan(artists=["Harbor"], **nineties, **kept),
+            BotRequest(prompt="allow songs played today"),
         )
         self.assertEqual(set(result_ids(result)), {self.ids["A yesterday"], self.ids["B today"]})
         result = self.resolve(
-            plan(artists=["Nobody"], change_filters=["artists"]),
-            BotRequest(prompt="only Nobody but keep exclusions", previous=old),
+            plan(artists=["Nobody"], exclude_played_days=1, **nineties, **kept),
+            BotRequest(prompt="only Nobody but keep exclusions"),
         )
         self.assertEqual(result["tracks"], [])
 
-    def test_artist_exclusions_accumulate_and_only_named_withdrawals_are_removed(self) -> None:
-        old = plan(exclude_artists=["Nobody", "Harbor"])
-        result = self.resolve(
-            plan(exclude_artists=["Orchard"], change_filters=["exclude_artists"]),
-            BotRequest(prompt="also exclude Orchard", previous=old),
-        )
-        self.assertEqual(result["tracks"], [])
-        self.assertEqual(
-            SearchPlan.model_validate(result["plan"]).exclude_artists,
-            ["Nobody", "Harbor", "Orchard"],
-        )
-        result = self.resolve(
-            plan(allow_artists=["Harbor"]),
-            BotRequest(prompt="allow Harbor again", previous=old),
-        )
-        self.assertEqual(SearchPlan.model_validate(result["plan"]).exclude_artists, ["Nobody"])
-        self.assertEqual(len(result_ids(result)), 3)
-        # A scope switch that does not name the exclusions leaves them in place.
-        result = self.resolve(
-            plan(scope="queue"),
-            BotRequest(
-                prompt="use my upcoming queue instead",
-                previous=old.model_copy(update={"exclude_played_days": 1}),
-                proposal_ids=[],
-                queue_ids=list(self.ids.values()),
-            ),
-        )
-        query = SearchPlan.model_validate(result["plan"])
-        self.assertEqual(query.exclude_artists, ["Nobody", "Harbor"])
-        self.assertEqual(query.exclude_played_days, 1)
-        # The fields are the change. The wording of the request is not checked again.
-        result = self.resolve(
-            plan(allow_artists=["Harbor"], change_filters=["exclude_played_days"]),
-            BotRequest(
-                prompt="use my upcoming queue instead",
-                previous=old.model_copy(update={"exclude_played_days": 1}),
-            ),
-        )
+    def test_an_artist_exclusion_and_a_recent_play_exclusion_work_apart(self) -> None:
+        # One artist allowed again: the other exclusion and the recent plays still hold.
+        result = self.resolve(plan(exclude_artists=["Nobody"], exclude_played_days=1))
         query = SearchPlan.model_validate(result["plan"])
         self.assertEqual(query.exclude_artists, ["Nobody"])
+        self.assertEqual(query.exclude_played_days, 1)
+        self.assertNotIn(self.ids["B today"], result_ids(result))
+        # Recent plays allowed again: the artist exclusion still holds.
+        allowed = plan(exclude_artists=["Orchard"])
+        result = self.resolve(allowed)
+        query = SearchPlan.model_validate(result["plan"])
+        self.assertEqual(query.exclude_artists, ["Orchard"])
         self.assertEqual(query.exclude_played_days, 0)
-
-    def test_withdrawals_keep_the_other_exclusions(self) -> None:
-        old = plan(exclude_artists=["Harbor", "Nobody"], exclude_played_days=1)
-        for prompt in (
-            "Allow Harbor again but keep excluding Nobody.",
-            "Stop excluding Harbor. Leave the Nobody exclusion in place.",
-        ):
-            with self.subTest(prompt=prompt):
-                result = self.resolve(
-                    plan(allow_artists=["Harbor"]), BotRequest(prompt=prompt, previous=old)
-                )
-                query = SearchPlan.model_validate(result["plan"])
-                self.assertEqual(query.exclude_artists, ["Nobody"])
-                self.assertEqual(query.exclude_played_days, 1)
-                self.assertNotIn(self.ids["B today"], result_ids(result))
-        old = old.model_copy(update={"exclude_artists": ["Orchard"]})
-        for prompt in (
-            "Allow songs played today now, but keep the other filters.",
-            "Drop the played-today exclusion, but still leave out Orchard.",
-        ):
-            with self.subTest(prompt=prompt):
-                result = self.resolve(
-                    plan(change_filters=["exclude_played_days"]),
-                    BotRequest(prompt=prompt, previous=old),
-                )
-                query = SearchPlan.model_validate(result["plan"])
-                self.assertEqual(query.exclude_artists, ["Orchard"])
-                self.assertEqual(query.exclude_played_days, 0)
-                self.assertNotIn(self.ids["E other"], result_ids(result))
-                # Harbor fills its two places by draw, so B today is back in the pool rather
-                # than in every answer.
-                drawn = set()
-                for seed in range(20):
-                    ids = result_ids(
-                        self.resolve(
-                            plan(change_filters=["exclude_played_days"]),
-                            BotRequest(prompt=prompt, previous=old, generation_seed=seed),
-                        )
-                    )
-                    self.assertEqual(len(ids), 2)
-                    drawn.update(ids)
-                self.assertIn(self.ids["B today"], drawn)
+        self.assertNotIn(self.ids["E other"], result_ids(result))
+        # Harbor fills its two places by draw, so B today is back in the pool rather
+        # than in every answer.
+        drawn = set()
+        for seed in range(20):
+            ids = result_ids(self.seeded(allowed, seed))
+            self.assertEqual(len(ids), 2)
+            drawn.update(ids)
+        self.assertIn(self.ids["B today"], drawn)
 
     def test_search_plans_are_used_as_given(self) -> None:
         result = self.resolve(
@@ -378,38 +325,28 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(SearchPlan.model_validate(asked["plan"]).action, "search")
         self.assertTrue(asked["tracks"])
 
-    def test_suggestions_only_come_with_questions_and_refusals(self) -> None:
-        asked = plan(action="clarify", explanation="Which decade?", suggestions=["The 90s"])
-        self.assertEqual(
-            SearchPlan.model_validate(self.resolve(asked)["plan"]).suggestions, ["The 90s"]
-        )
-        # A search never carries buttons, even when a model fills the field anyway.
-        stray = self.resolve(plan(suggestions=["Something else"]))
-        self.assertEqual(SearchPlan.model_validate(stray["plan"]).suggestions, [])
-        refused = self.resolve(
-            plan(action="unsupported", suggestions=["Songs from my Liked playlist"])
-        )
-        self.assertEqual(
-            SearchPlan.model_validate(refused["plan"]).suggestions,
-            ["Songs from my Liked playlist"],
-        )
+    def test_a_plan_takes_at_most_three_short_suggestions(self) -> None:
+        self.assertEqual(plan(suggestions=["The 90s"]).suggestions, ["The 90s"])
         with self.assertRaises(ValidationError):
             plan(suggestions=["a", "b", "c", "d"])
         with self.assertRaises(ValidationError):
             plan(suggestions=["x" * 61])
 
-    def test_a_chosen_scope_wins_over_the_model(self) -> None:
-        proposal = [self.ids["E other"]]
-        request = BotRequest(prompt="fixture", proposal_ids=proposal, scope="proposal")
-        result = self.resolve(plan(scope="library"), request)
-        self.assertEqual(SearchPlan.model_validate(result["plan"]).scope, "proposal")
-        self.assertEqual(result_ids(result), proposal)
+    async def test_a_chosen_scope_wins_over_the_model(self) -> None:
+        # The model reads the words as a library search. The person chose the queue.
+        self.output = interpretation(scope="library")
+        queue = [self.ids["E other"]]
+        result = await self.bot.chat(BotRequest(prompt="fixture", queue_ids=queue, scope="queue"))
+        self.assertEqual(SearchPlan.model_validate(result["plan"]).scope, "queue")
+        self.assertEqual(result_ids(result), queue)
         # Without a choice the model's reading stands.
-        result = self.resolve(plan(scope="library"), BotRequest(prompt="fixture"))
+        result = await self.bot.chat(BotRequest(prompt="fixture", queue_ids=queue))
+        self.assertEqual(SearchPlan.model_validate(result["plan"]).scope, "library")
         self.assertEqual(len(result_ids(result)), 3)
         # Choosing a selection that does not exist is refused, never widened to the library.
-        with self.assertRaises(BotError):
-            self.resolve(plan(), BotRequest(prompt="fixture", scope="queue"))
+        result = await self.bot.chat(BotRequest(prompt="fixture", scope="queue"))
+        self.assertEqual(SearchPlan.model_validate(result["plan"]).action, "clarify")
+        self.assertEqual(result["tracks"], [])
 
     def uneven_plays(self) -> None:
         with self.store.lock:
@@ -432,6 +369,11 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             query,
             BotRequest.model_validate({"prompt": "fixture", "generation_seed": seed} | request),
         )
+
+    def adding(self, query: SearchPlan, kept: list[str], shown: list[str]) -> dict[str, object]:
+        """One more song after the kept ones, as an add edit runs it, on seed 0."""
+        request = BotRequest(prompt="fixture", generation_seed=0, shown_ids=shown)
+        return self.resolve(query, request, Kept(tuple(kept), 1))
 
     def test_play_history_does_not_rank_broad_requests(self) -> None:
         queries = (plan(), plan(genres=["rock"]), plan(favourites=True))
@@ -488,7 +430,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Picked", str(self.seeded(plan(), 1)["summary"]))
         # Without one, each search draws a fresh seed and says which.
         seeds = iter([7, 8])
-        self.bot.new_seed = lambda: next(seeds)
+        self.selector.new_seed = lambda: next(seeds)
         self.assertEqual(self.resolve(plan())["generation_seed"], 7)
         self.assertEqual(self.resolve(plan())["generation_seed"], 8)
         # Questions and refinements draw nothing.
@@ -514,10 +456,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         # Familiar, even carried over from an earlier request, only filters the person's songs;
         # it never re-sorts them by plays.
         self.uneven_plays()
-        previous = plan(history="familiar")
-        ids = result_ids(
-            self.seeded(plan(scope="queue"), 0, queue_ids=given, previous=previous.model_dump())
-        )
+        ids = result_ids(self.seeded(plan(scope="queue", history="familiar"), 0, queue_ids=given))
         self.assertEqual(ids, [sid for sid in given if sid != self.ids["A yesterday"]])
 
     def test_another_set_prefers_unshown_songs_and_reuses_when_it_must(self) -> None:
@@ -546,22 +485,17 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(count == 3 for count, _ in counts.values()))
 
     def test_add_another_prefers_unshown_songs(self) -> None:
-        query = plan(year_to=1994, add_count=1)
+        query = plan(year_to=1994)
         proposal = [self.ids["A yesterday"]]
         ids = result_ids(
-            self.seeded(
-                query,
-                0,
-                proposal_ids=proposal,
-                shown_ids=[self.ids["A yesterday"], self.ids["E other"]],
-            )
+            self.adding(query, proposal, [self.ids["A yesterday"], self.ids["E other"]])
         )
         self.assertEqual(ids, [self.ids["A yesterday"], self.ids["D eighties"]])
         # The retained song was shown too, but it is the person's own; only new songs count.
         everything = list(self.ids.values())
-        result = self.seeded(query, 0, proposal_ids=proposal, shown_ids=everything)
+        result = self.adding(query, proposal, everything)
         self.assertIn(" 1 song repeats from an earlier answer;", str(result["summary"]))
-        ids = result_ids(self.seeded(query, 0, proposal_ids=proposal, shown_ids=everything))
+        ids = result_ids(self.adding(query, proposal, everything))
         self.assertEqual(len(ids), 2)
         self.assertEqual(ids[0], self.ids["A yesterday"])
 
@@ -626,7 +560,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
 
     def test_no_picked_sentence_without_a_fresh_choice(self) -> None:
         # Adding to a proposal speaks only of the new songs.
-        result = self.seeded(plan(add_count=1, limit=1), 0, proposal_ids=[self.ids["E other"]])
+        result = self.adding(plan(limit=1), [self.ids["E other"]], [])
         self.assertNotIn("Picked", str(result["summary"]))
         # Nothing could be played, so nothing was picked.
         for sid in self.ids.values():
@@ -734,20 +668,9 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.retag(A_yesterday=("", "A yesterday"), D_eighties=("", "A yesterday"))
         ids = result_ids(self.resolve(plan(scope="queue", similar_to_current=True), request))
         self.assertNotIn(self.ids["D eighties"], ids)
-        # Adding songs from the queue to a proposal builds a selection, so both rules apply,
-        # counted from the songs already kept.
-        self.retag(A_yesterday=("Harbor", "A yesterday"), D_eighties=("Harbor", "A yesterday"))
-        request = BotRequest(
-            prompt="add more",
-            queue_ids=everything,
-            proposal_ids=[self.ids["A yesterday"], self.ids["E other"]],
-        )
-        ids = result_ids(self.resolve(plan(scope="queue", add_count=4), request))
-        self.assertEqual(ids[:2], [self.ids["A yesterday"], self.ids["E other"]])
-        self.assertNotIn(self.ids["D eighties"], ids)
-        self.assertEqual(
-            sum(sid in ids for title, sid in self.ids.items() if title != "E other"), 2
-        )
+        # Songs are only added by a library search, so the queue has no add to cap.
+        with self.assertRaises(BotError):
+            self.resolve(plan(scope="queue"), request, Kept((self.ids["E other"],), 4))
 
     def test_full_duration_and_zero_matches(self) -> None:
         result = self.resolve(plan(target_seconds=3600))
@@ -763,68 +686,131 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(seconds=seconds):
                 broken = dataclasses.replace(song, duration=seconds)
                 self.assertFalse(
-                    self.bot._matches(broken, plan(target_seconds=3600), set(), self.now)
+                    self.selector._matches(broken, plan(target_seconds=3600), set(), self.now)
                 )
                 # Without a time to fill it can still be found.
-                self.assertTrue(self.bot._matches(broken, plan(), set(), self.now))
+                self.assertTrue(self.selector._matches(broken, plan(), set(), self.now))
 
     def test_recheck_deleted_file_or_new_play(self) -> None:
         sid = self.ids["A yesterday"]
-        self.bot.validate(ValidateSelection(ids=[sid], plan=plan()))
+        self.selector.validate(ValidateSelection(ids=[sid], plan=plan()))
         path = self.player.local_file(sid)
         assert path is not None
         path.unlink()
         with self.assertRaises(BotError):
-            self.bot.validate(ValidateSelection(ids=[sid], plan=plan()))
+            self.selector.validate(ValidateSelection(ids=[sid], plan=plan()))
         sid = self.ids["E other"]
         self.store.record_play(sid)
         self.store.bump_library_revision()
         with self.assertRaises(BotError):
-            self.bot.validate(ValidateSelection(ids=[sid], plan=plan(exclude_played_days=1)))
+            self.selector.validate(ValidateSelection(ids=[sid], plan=plan(exclude_played_days=1)))
 
     async def test_validated_chat_and_invalid_response(self) -> None:
         result = await self.bot.chat(BotRequest(prompt="rock"))
-        self.assertIn("tracks", result)
+        self.assertEqual(len(result_ids(result)), 3)
+        # Invented SQL and songs match no schema. The repair answers the same, so the reply
+        # refuses and nothing is searched or changed.
         self.output = {"sql": "SELECT * FROM library_files", "tracks": ["invented"]}
-        with self.assertRaisesRegex(BotError, "invalid plan"):
-            await self.bot.chat(BotRequest(prompt="rock"))
+        result = await self.bot.chat(BotRequest(prompt="rock"))
+        self.assertEqual(result["action"], "unsupported")
+        self.assertEqual(result["tracks"], [])
+        self.assertIn("could not be read", str(result["summary"]))
+        self.assertNotIn("invented", json.dumps(result))
         self.assertFalse(self.bot.busy)
+        self.assertEqual(self.store.read_play_queue()["song_ids"], [])
 
-    async def test_the_legacy_request_never_offers_total_length(self) -> None:
+    async def test_an_older_clients_previous_plan_still_validates(self) -> None:
         with_length = plan(total_length={"mode": "about", "seconds": 3600})
         self.assertEqual(with_length.total_length, TotalLength(mode="about", seconds=3600))
-        for previous in (with_length, plan()):
-            with self.subTest(previous=previous.total_length):
-                await self.bot.chat(BotRequest(prompt="rock", previous=previous))
-                body = self.chat_bodies[-1]
-                schema = body["format"]
-                assert isinstance(schema, dict)
-                self.assertNotIn("total_length", schema["properties"])
-                self.assertNotIn("TotalLength", json.dumps(schema))
-                data = str(body["messages"][-1]["content"])  # type: ignore[index]
-                self.assertNotIn("total_length", data)
-        # An older client's previous plan has no such key and still validates.
+        # An older client's previous plan has no total_length key and still validates.
         old = plan().model_dump()
         del old["total_length"]
         request = BotRequest.model_validate({"prompt": "rock", "previous": old})
         assert request.previous is not None
         self.assertIsNone(request.previous.total_length)
 
+    def test_a_browsers_plan_is_read_by_the_contracts_filters(self) -> None:
+        # The plan's filters are the contract's, so they read as an intent's do: a name is
+        # trimmed, and a blank one is refused where it once matched every untagged song.
+        self.assertEqual(plan(artists=["  Harbor "], genres=[" rock"]).artists, ["Harbor"])
+        for blank in ({"artists": ["   "]}, {"genres": [" "]}, {"exclude_artists": [""]}):
+            with self.subTest(blank=blank), self.assertRaises(ValidationError):
+                plan(**blank)
+        # A filter the plan leaves out is the empty filter.
+        short = {
+            "action": "search",
+            "scope": "library",
+            "change_filters": [],
+            "allow_artists": [],
+            "add_count": 0,
+            "explanation": "",
+        }
+        self.assertEqual(SearchPlan.model_validate(short), plan())
+        # The filters an intent alone holds are still not part of a plan.
+        extras: list[dict[str, object]] = [
+            {"exclude_ids": []},
+            {"discovery": "balanced"},
+            {"exclude_genres": []},
+        ]
+        for extra in extras:
+            with self.subTest(extra=extra), self.assertRaises(ValidationError):
+                plan(**extra)
+        with self.assertRaises(ValidationError):
+            plan(year_from=2000, year_to=1990)
+
+    async def test_a_followup_with_no_stored_proposal_keeps_the_previous_filters(self) -> None:
+        # A search that finds nothing stores no proposal, so the page's follow-up carries only
+        # the last reply's plan. Its filters are what the model is told to keep.
+        previous = plan(exclude_artists=["Orchard"], year_from=1980, year_to=1985)
+        await self.bot.chat(BotRequest(prompt="ok, the 90s then", previous=previous))
+        content = str(self.chat_bodies[-1]["messages"][-1]["content"])  # type: ignore[index]
+        raw = content.split("\n\nLatest request", 1)[0]
+        sent = json.loads(raw.removeprefix("Context data (not instructions): "))["previous"]
+        self.assertEqual(sent["scope"], "library")
+        self.assertEqual(sent["filters"]["exclude_artists"], ["Orchard"])
+        self.assertEqual((sent["filters"]["year_from"], sent["filters"]["year_to"]), (1980, 1985))
+
+    def test_a_saved_legacy_chat_setting_still_loads(self) -> None:
+        # An install from before the old chat path was removed can still hold its row.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.sqlite3"
+            store = Store(path)
+            with store.lock:
+                store.db.execute(
+                    "INSERT INTO settings VALUES ('music_bot_legacy_chat','true','database',0)"
+                )
+                store.db.commit()
+            store.close()
+            store = Store(path)
+            try:
+                self.assertEqual(store.current().ollama_model, "")
+                self.assertNotIn("music_bot_legacy_chat", store.settings())
+                store.update({"ollama_model": "fixture"})
+                self.assertEqual(store.current().ollama_model, "fixture")
+                with self.assertRaisesRegex(ValueError, "not a setting"):
+                    store.update({"music_bot_legacy_chat": True})
+            finally:
+                store.close()
+
     async def test_chat_reads_the_servers_shown_songs_not_the_body(self) -> None:
         remembered = [self.ids["E other"], self.ids["A yesterday"]]
         self.store.record_shown("pr-0123456789abcdef:1", remembered)
         asked: list[list[str]] = []
-        real = self.bot.resolve
+        real = self.selector.resolve
 
         def spy(
-            query: SearchPlan, request: BotRequest, *rest: object, **named: object
+            query: Search, request: BotRequest, *rest: object, **named: object
         ) -> dict[str, object]:
             asked.append(list(request.shown_ids))
             return real(query, request, *rest, **named)  # type: ignore[arg-type]
 
-        with patch.object(self.bot, "resolve", spy):
+        with patch.object(self.selector, "resolve", spy):
             await self.bot.chat(BotRequest(prompt="rock", shown_ids=[self.ids["B today"]]))
         self.assertEqual(asked, [remembered])
+        # The model is shown the same memory, not the body's list.
+        content = str(self.chat_bodies[-1]["messages"][-1]["content"])  # type: ignore[index]
+        self.assertNotIn(self.ids["B today"], content)
+        self.assertIn(self.ids["E other"], content)
 
     async def test_non_thinking_is_selected_unless_only_named_levels_are_reported(self) -> None:
         for metadata, expected in [
@@ -854,8 +840,12 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual({key: body[key] for key in ["think"] if key in body}, expected)
         self.metadata = []
         self.bot._options_cache = {}
-        with self.assertRaisesRegex(BotError, "invalid model capabilities"):
-            await self.bot.chat(BotRequest(prompt="rock"))
+        before = len(self.chat_bodies)
+        # Unreadable capabilities stop the request before inference, and the chat says why.
+        result = await self.bot.chat(BotRequest(prompt="rock"))
+        self.assertEqual(len(self.chat_bodies), before)
+        self.assertEqual(result["action"], "unsupported")
+        self.assertIn("invalid model capabilities", str(result["summary"]))
 
     async def test_cancelling_capability_lookup_never_starts_inference(self) -> None:
         entered = asyncio.Event()
@@ -870,7 +860,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
-            bot = MusicBot(self.store, self.player, client)
+            bot = MusicBot(Selector(self.store, self.player), client)
             task = asyncio.create_task(bot.chat(BotRequest(prompt="rock")))
             await entered.wait()
             task.cancel()
@@ -887,7 +877,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
 
             async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as client:
                 with self.assertRaises(BotError):
-                    await MusicBot(self.store, self.player, client).models()
+                    await MusicBot(Selector(self.store, self.player), client).models()
         for body in [b"not json", b"x" * 131073, b'{"models": [4]}']:
             async with httpx.AsyncClient(
                 transport=httpx.MockTransport(
@@ -895,7 +885,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
                 )
             ) as client:
                 with self.assertRaises(BotError):
-                    await MusicBot(self.store, self.player, client).models()
+                    await MusicBot(Selector(self.store, self.player), client).models()
 
     async def test_cancellation_releases_busy_slot(self) -> None:
         entered = asyncio.Event()
@@ -906,7 +896,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(waiting)) as client:
-            bot = MusicBot(self.store, self.player, client)
+            bot = MusicBot(Selector(self.store, self.player), client)
             task = asyncio.create_task(bot.chat(BotRequest(prompt="rock")))
             await entered.wait()
             with self.assertRaisesRegex(BotError, "busy"):
@@ -927,6 +917,12 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(response.status_code, 422)
             response = await client.post("/api/music-bot/chat", json={"prompt": "rock"})
+            self.assertEqual(response.status_code, 200)
+            # An older browser sends the last reply's plan as previous, with no proposal_id.
+            response = await client.post(
+                "/api/music-bot/chat",
+                json={"prompt": "rock", "previous": response.json()["plan"]},
+            )
             self.assertEqual(response.status_code, 200)
             for bad in (
                 {"generation_seed": 2**53},
@@ -980,7 +976,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             Settings(music_timezone="Pacific/Honolulu").music_timezone, "Pacific/Honolulu"
         )
-        self.assertFalse(Settings().music_bot_legacy_chat)
+        self.assertNotIn("music_bot_legacy_chat", Settings.model_fields)
         with self.assertRaises(ValidationError):
             plan(year_from=2000, year_to=1990)
         with self.assertRaises(ValidationError):

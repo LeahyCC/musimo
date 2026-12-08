@@ -22,6 +22,7 @@ Owner answers are marked **Colin**. The rest are recommendations Colin signed of
 - Shortlist rule: two to four instruct models in that range that Ollama can run with structured JSON output, at Q4_K_M or Q5_K_M, whose licence allows personal use. Each must fit in VRAM with `num_ctx` 8192 and no CPU offload. llama3.1:8b passed 20/20 in the [earlier check](history/music-bot-review-fixes.md) and is kept as the baseline, not as a candidate.
 - Each model runs with temperature 0 and a fixed seed. Each case runs three times so the report shows whether answers change between runs.
 - Note, 7 December 2026: the runner now gives the eval library fixed song and proposal ids. They were random on every run and the model reads them, so one case in 68 could move between two runs of the same commit. Runs from before this date can differ by a case for that reason. No pass mark changes.
+- Note, 8 December 2026: the runner now gives every song in the eval library a fixed, made-up tempo, energy and sound row. The library had none, so with a recipe on the engine refused a correct comparison with the playing song, and such a case (d034 on the development split) failed for every model. Runs from before this date score recipe cases as refused. No pass mark changes.
 
 ### The prompt suite
 
@@ -51,7 +52,7 @@ Quality, measured on the held-out set:
 | Cold load                                 | at most 30 s                  |
 | Peak VRAM at `num_ctx` 8192               | at most 14 GB, no CPU offload |
 
-The bot now sends the model's own `num_ctx`, up to `music_bot_context_cap` (default 32768), not a fixed 8192. VRAM grows with the context, so a model that passes at 8192 can offload at 32768. Measure peak VRAM at the `num_ctx` the bot will actually send for that model, or lower `music_bot_context_cap` to 8192 for the run, and record which. `scripts/interpreter_eval.py` pins the cap to 8192 in its own settings.
+The bot now sends the model's own `num_ctx`, up to `music_bot_context_cap` (default 32768), not a fixed 8192. VRAM grows with the context, so a model that passes at 8192 can offload at 32768. Measure peak VRAM at the `num_ctx` the bot will actually send for that model, or lower `music_bot_context_cap` to 8192 for the run, and record which. The interpreter eval pins the cap to 8192 in its own settings (`runner_settings` in `scripts/interpreter_eval_runner.py`).
 
 Latency includes the network hop to the other computer and is measured from the Musimo server. Retrieval and rendering time are reported separately.
 
@@ -106,6 +107,6 @@ Missing, failed or stale rows count as abstentions, never as a negative label. A
 
 ## What happens next
 
-1. 2A: the models are installed and two development runs are done (28 November and 7 December 2026). Both `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` missed the marks. Next is prompt work on the development cases, by a session that has not read `heldout.json`. Then freeze the prompt. Then one held-out run per model with `scripts/interpreter_eval.py`, reported with the SHA, model digests, settings, results and failures.
+1. 2A: the models are installed and two development runs are done (28 November and 7 December 2026). Both `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` missed the marks. Prompt and schema work on the development cases followed on 8 December 2026, by a session that had not read `heldout.json`: `gemma4:12b-it-q4_K_M` now passes the five quality marks on the development cases and `qwen3.5:9b` does not. Next is Colin's call on freezing the prompt. Then one held-out run per model with `scripts/interpreter_eval.py`, reported with the SHA, model digests, settings, results and failures.
 2. 3A starts after a 2A model passes.
 3. 4A: build and label the 120-clip blind set and seal its held-out part, then run the frozen candidates once.

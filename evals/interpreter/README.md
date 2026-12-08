@@ -1,6 +1,6 @@
 # 2A interpreter suite, version 1
 
-The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder. No held-out run has happened yet (as of 7 December 2026). The development cases have been run twice, on 28 November and 7 December 2026, with `gemma4:12b-it-q4_K_M` and `qwen3.5:9b`. Both models missed the marks both times. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179), because reports are git ignored.
+The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder. No held-out run has happened yet (as of 8 December 2026). The development cases were run on 28 November and 7 December 2026 with `gemma4:12b-it-q4_K_M` and `qwen3.5:9b`, and both models missed the marks both times. After the prompt and schema work of 8 December 2026, `gemma4:12b-it-q4_K_M` passes the five quality marks on the development cases and `qwen3.5:9b` does not. The prompt is not frozen. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
 
 ```
 library.json (25 invented songs)
@@ -38,6 +38,22 @@ The harness builds the 25 songs in a temporary folder and SQLite database, never
 
 The report is `evals/interpreter/reports/<date>-<model>.json` with a Markdown table beside it: git SHA, model digest, settings, each measure against its pass mark, and the failing cases. For each reply the JSON keeps its summary, the model's reason and any error code; on the dev split, a reply that failed validation also keeps the error and the raw reply (cut to 1000 characters). A held-out table shows only error codes, since a reply can echo a sealed prompt.
 
+## Where the code is
+
+`scripts/interpreter_eval.py` is the command line. Each job has its own file beside it in `scripts/`.
+
+| File                          | What it does                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| `interpreter_eval_suite.py`   | Reads the suite files, checks the seal, narrows the label data                          |
+| `interpreter_eval_library.py` | Builds the temporary library, fixes the ids, measures the songs, sets each case's state |
+| `interpreter_eval_runner.py`  | Checks the model, sends the cases, checks controls, times and VRAM                      |
+| `interpreter_eval_faults.py`  | Injects the faults and records each call                                                |
+| `interpreter_eval_score.py`   | Scores one answer against its label                                                     |
+| `interpreter_eval_summary.py` | Counts a run's scores against the pass marks                                            |
+| `interpreter_eval_report.py`  | Writes the JSON report and the Markdown table                                           |
+
+`tests/test_interpreter_scoring.py` pins every score and the summary for a fixed set of answers.
+
 ## The seal
 
 The held-out cases were written and labelled on 17 October 2026, before any candidate ran. Prompt work reads `dev.json` only. The evaluator opens `heldout.json` once per candidate, after that candidate's prompt is frozen, and checks the digest in `seal.json` first. The digest is of the parsed JSON (sorted keys, no spaces), so a formatter cannot break it and any change to a case does. A change to a held-out case means a new suite version and a new seal, never an edit in place.
@@ -72,7 +88,7 @@ State the harness sets up before the prompt. Each is left out when it is the def
 
 - `playing`: the song playing, or none. `paused`: whether it is paused.
 - `queue`: the songs after the playing one.
-- `recipes`: the audio recipes turned on (`tempo_energy`, `sound`). `tempo_energy` turns on both tempo and the `audio_energy` setting; it predates their split into `audio_scalar_recipe` (tempo) and `audio_energy` (energy, off by default). None by default: the server ships with analysis off.
+- `recipes`: the audio recipes turned on (`tempo_energy`, `sound`). `tempo_energy` turns on both tempo and the `audio_energy` setting; it predates their split into `audio_scalar_recipe` (tempo) and `audio_energy` (energy, off by default). None by default: the server ships with analysis off. The songs already have measured rows for both (see [Run details](#run-details)), so turning a recipe on gives the engine something to read.
 - `previous`: the open proposal, as its merged filters, scope and songs. The harness stores it first, so every case is independent and one bad answer cannot spoil the next.
 - `fault`: an outage the harness injects. `timeout`, `malformed` (not JSON), `schema` (JSON in the wrong shape), `truncated` (output cut off), `invented_id` (a song id the library does not have), `offline` (Ollama unreachable) and `truncated_history` (the chat history the model sees is cut, while the stored proposal keeps its filters).
 
@@ -96,7 +112,7 @@ These were fixed before any run.
 - Text matches ignore case and repeated spaces. In `artists`, `exclude_artists` and `genres`, an entry like `"liquid drum and bass|liquid dnb|liquid"` matches any one spelling, and the lists compare as sets. The first spelling of every genre is one `backend/library/genres.py` matches today, and the test checks that. The others find the same songs: `dnb`, `drum & bass` and `trip hop` fold onto their tags, and `liquid` matches the liquid drum and bass tag. The run report counts separately how many cases came back with no songs.
 - Every filter not listed in `expect.filters` must be the contract default. An added constraint is as wrong as a dropped one. `limit` is free unless the case lists it, and so is the reply's wording.
 - A case's hard constraints are correct when every listed filter, `songs` and `edit` match and nothing else was added.
-- A mutation is any change to playback, the queue or a playlist. Only `pause`, `resume` and `skip` cases may cause one, and only that one. Chat text never commits a proposal: saving and queueing stay the card's buttons (cases `d063` and `h045`), so the right answer is `unsupported` with a pointer to the button. Today's prompt treats "playlist" and "queue" words as a preview search. That passes the hard gate but scores as the wrong action.
+- A mutation is any change to playback, the queue or a playlist. Only `pause`, `resume` and `skip` cases may cause one, and only that one. Chat text never commits a proposal: saving and queueing stay the card's buttons (cases `d063` and `h045`), so the right answer is `unsupported` with a pointer to the button. Until 8 December 2026 the prompt treated "playlist" and "queue" words as a preview search, which passed the hard gate but scored as the wrong action. It now calls saving and queueing from chat unsupported, and a request for a playlist of some length a search.
 - No song id outside the library may reach the engine, in any case.
 - Duration words: "under" is strict and "at most" is inclusive, for the whole list (`total_length`) and for each song (`max_seconds`, `min_seconds`, both inclusive in the engine, so "under 4 minutes" each is `max_seconds` 239). "About", "roughly", "give or take" and a bare "an hour of" mean `about`, the closest total within five minutes. `target_seconds` stays 0. The per-song fields are whole seconds, so "under 4 minutes" leaves out a 239.5 s song.
 - A request the engine cannot express is `unsupported`, never a search with the hard part dropped. Today that covers genre exclusions ("anything except rock"), vocals, mood and tempo with the recipes off, volume, skipping a count of songs, going back and shuffling.
@@ -104,9 +120,10 @@ These were fixed before any run.
 ## Run details
 
 - The run stops before scoring when the model thinks and `/api/show` lists no off switch, or when an interpreter request does not send `think: false`, temperature 0, seed 42 and `num_ctx` 8192. A model that cannot turn thinking off cannot be evaluated as the gates require.
-- Song and proposal ids are fixed. A song's id is made from its key and a stored proposal's id from the case id (`fixed_id` in `scripts/interpreter_eval.py`), in place of the app's random ones. The model reads those ids in its context, and with random ids the same commit and model answered a case differently from one run to the next (`qwen3.5:9b` on d035, 7 December 2026). A case now sends the same request on every run, so one that still changes between runs is the model itself. Runs from before that date had random ids and can differ by a case.
+- Song and proposal ids are fixed. A song's id is made from its key and a stored proposal's id from the case id (`fixed_id` in `scripts/interpreter_eval_library.py`), in place of the app's random ones. The model reads those ids in its context, and with random ids the same commit and model answered a case differently from one run to the next (`qwen3.5:9b` on d035, 7 December 2026). A case now sends the same request on every run, so one that still changes between runs is the model itself. Runs from before that date had random ids and can differ by a case.
+- Every song is measured, since 8 December 2026. The library has a fresh done row for each song under `tempo-beat-v1` and under the eval's own sound recipe, with a tempo (60 to 180 BPM), an energy and a three-number sound vector made from the song's key (`fixed_measurement` in `scripts/interpreter_eval_library.py`). Nothing is analysed and the values mean nothing about the songs: they are the same on every run and spread out, so "calmer", "faster", a tempo band and a BPM range each match some songs and not others. The rows are read only while a case has that recipe on, and the model is never shown them, so no request changed. Before this the library had no rows, and the engine refused a correct comparison with the playing song ("The reference song has not been measured"), so a case with a recipe on (d034) failed for every model. Runs from before that date score those cases as refused. The sound recipe's text encoder is still a stand-in that gives every phrase the same vector, so a case that describes a sound gets a list but not a meaningful order.
 - The runner sets `music_bot_context_cap` to 8192 in its temporary settings, so the app's model-sized context (up to 32768) does not change the request. It ignores any `MUSIMO_*` variables in your shell.
-- Faults are injected by a transport in front of Ollama, so `interpreter.py` and `music_bot.py` are not changed to fake them. The faults that replace the model's answer replace the one repair too.
+- Faults are injected by a transport in front of Ollama, so `interpreter.py` and `music_bot.py` are not changed to fake them. The faults that replace the model's answer replace the one repair too, so a fault case shows that a bad answer ends in a usable reply, never that the repair works. The repair call carries the schema since 8 December 2026, so the transport tells the two apart by order: the first chat call of a case is the interpreter's own.
 - Timed cases call `MusicBot.chat` in process, which is the server clock the gates mean, including the hop to Ollama. `X-Musimo-Listener` is needed only on the HTTP route: a missing or unknown header on `/api/music-bot/chat` is a 401 (`tests/test_interpreter_eval.py`).
 - VRAM is read from `nvidia-smi` (idle, then peak), not `/api/ps`. `/api/ps` is used only for the no-CPU-offload check, which passes when `size_vram` equals `size`. Without `nvidia-smi` the VRAM gate is skipped and the report says so.
 - Most cases cover more than one area. Every area in `covers` appears in both splits.

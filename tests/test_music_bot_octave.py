@@ -17,18 +17,19 @@ from test_player import tag, write_wav
 from backend.core.audio_recipes import BEAT_RECIPE, RECIPES
 from backend.core.store import Store
 from backend.library.audio_profile import Profile, ProfileSet
-from backend.library.engine_contract import registry
-from backend.library.index import Library
-from backend.library.music_bot import (
+from backend.library.bot_plan import (
     AudioGates,
     BotRequest,
-    MusicBot,
     SearchPlan,
     ValidateSelection,
     same_octave,
-    system_prompt,
     widen_single_bpm,
 )
+from backend.library.bot_prompts import interpretation_prompt
+from backend.library.bot_select import Selector
+from backend.library.engine_contract import registry
+from backend.library.index import Library
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 
 BEAT = RECIPES[BEAT_RECIPE]
@@ -211,7 +212,8 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(404)
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
 
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
@@ -219,8 +221,8 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     def titles(self, query: SearchPlan, reference: str | None = None) -> tuple[list[str], str]:
-        result = self.bot.resolve(
-            query,
+        result = self.selector.resolve(
+            query.search(),
             BotRequest(prompt="fixture", reference_id=self.ids[reference] if reference else None),
         )
         names = {sid: title for title, sid in self.ids.items()}
@@ -230,7 +232,7 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
         # Comet (72) and Flint (100) have high energy, so they fit "fast" at double. Dune and
         # Grove have low energy and stay out; Hollow doubled is 120, not fast.
         for seed in range(5):
-            self.bot.new_seed = functools.partial(int, seed)
+            self.selector.new_seed = functools.partial(int, seed)
             titles, summary = self.titles(plan(tempo="fast"))
             self.assertEqual(set(titles[:2]), {"Arrow", "Blaze"})
             self.assertEqual(set(titles[2:]), {"Comet", "Flint"})
@@ -265,8 +267,9 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
         self.store.update({"audio_energy": False})
         # Energy words are refused, the fields cleared, and nothing searched.
         for filled in ({"energy": "high"}, {"energy_compared": "calmer"}):
-            refused = self.bot.resolve(
-                plan(**filled), BotRequest(prompt="fixture", reference_id=self.ids["Arrow"])
+            refused = self.selector.resolve(
+                plan(**filled).search(),
+                BotRequest(prompt="fixture", reference_id=self.ids["Arrow"]),
             )
             query = SearchPlan.model_validate(refused["plan"])
             self.assertEqual(query.action, "unsupported")
@@ -281,19 +284,19 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Tempo and energy", summary)
         faster, _ = self.titles(plan(tempo_compared="faster"), reference="Flint")
         self.assertEqual(set(faster), {"Arrow", "Blaze", "Grove"})
-        scalar, embedding = self.bot.active_recipes()
+        scalar, embedding = self.selector.active_recipes()
         assert scalar is not None
-        prompt = system_prompt(scalar, embedding)
-        self.assertIn("energy and energy_compared stay", prompt)
+        prompt = interpretation_prompt(scalar, embedding)
+        self.assertIn("Tempo is measured", prompt)
         self.assertIn("Energy, mood, instruments and vocals need audio analysis", prompt)
-        self.assertIn('"Calmer music needs audio analysis, which is not enabled."', prompt)
+        self.assertNotIn("energy_compared", prompt)
         available = {c.id: c.available for c in registry(scalar, embedding)}
         self.assertTrue(available["tempo"])
         self.assertFalse(available["energy"])
         self.assertFalse(available["energy_compared"])
 
     def test_validate_accepts_an_octave_match(self) -> None:
-        self.bot.validate(ValidateSelection(ids=[self.ids["Comet"]], plan=plan(tempo="fast")))
+        self.selector.validate(ValidateSelection(ids=[self.ids["Comet"]], plan=plan(tempo="fast")))
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ from test_player import tag, write_wav
 
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.store import Store
+from backend.library.bot_plan import ARTIST_CAP, Search
 from backend.library.duration import TotalLength
 from backend.library.engine import Engine, parse_intent
 from backend.library.engine_contract import (
@@ -28,7 +29,7 @@ from backend.library.engine_contract import (
     registry,
 )
 from backend.library.index import Library
-from backend.library.music_bot import ARTIST_CAP, MusicBot
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player, StoredSong
 from backend.library.selection import (
     RELEVANCE_RATIO,
@@ -280,8 +281,8 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.code, "invalid_intent")
 
     def test_the_chat_plan_never_carries_discovery(self) -> None:
-        plan = self.engine._plan(parse_intent(V6 | {"filters": {"discovery": "explore"}}))
-        self.assertNotIn("discovery", plan.model_dump())
+        plan = Search.of(parse_intent(V6 | {"filters": {"discovery": "explore"}})).plan()
+        self.assertNotIn("discovery", plan)
 
     # Balanced is today
 

@@ -1,6 +1,6 @@
 """The versioned request and result of Musimo's music engine, and what it can do today.
 
-An intent is the canonical, already-merged form of a request `MusicBot.resolve` supports: no
+An intent is the canonical, already-merged form of a request `Selector.resolve` supports: no
 follow-up merging, no model wording. Anything the intent cannot say is an unknown field and is
 refused, never dropped. The registry lists only what resolve does now; the unavailable entries
 exist so a client can tell "not built yet" from "mistyped". A proposal is a stored result a
@@ -14,7 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.core.audio_recipes import Recipe
 from backend.library.duration import ABOUT_WINDOW, CANDIDATE_CAP, WORK_LIMIT, TotalLength
-from backend.library.music_bot import Discovery, SongId
 from backend.library.selection import SEED_LIMIT, SHOWN_LIMIT
 
 # The shape of the intent and the result. Bump on any change a client could notice.
@@ -60,10 +59,20 @@ EXCLUDE_LIMIT = 1000
 
 Action = Literal["search", "pause", "resume", "skip", "clarify", "unsupported"]
 Scope = Literal["library", "proposal", "queue"]
+SongId = Annotated[str, StringConstraints(pattern=r"^tr-[0-9a-f]{16}$")]
+# How far a library search leans from the songs in view. A soft preference, never a filter.
+Discovery = Literal["close", "balanced", "explore"]
 
 
-class Filters(BaseModel):
-    """The hard filters of a search. An omitted field is the empty filter."""
+class SearchFilters(BaseModel):
+    """The filters a person can ask for in words. This is the one place they are defined: the
+    model's `FilterSet` (interpreter.py) and the chat's flat `plan` (`SearchPlan` in
+    bot_plan.py) are subclasses, so a field added here is in the schema the model fills, in
+    the plan the browser sends back and in what `Selector.resolve` reads. An omitted field is
+    the empty filter.
+
+    Nothing here may carry a description or a title: the schema the model is sent is built
+    from these fields, and the 2A eval is scored on that exact text."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -91,6 +100,34 @@ class Filters(BaseModel):
     energy_compared: Literal["", "calmer", "more_intense"] = ""
     tempo_compared: Literal["", "slower", "faster"] = ""
     sound: str = Field(default="", max_length=120)
+
+
+# The fields a scalar recipe answers. Each is a hard gate on a fresh measured row.
+SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
+
+
+def reversed_range(filters: SearchFilters) -> str | None:
+    """The first range that was given back to front, in words, or None. Not a validator on the
+    model: an intent, a model answer and a browser's plan each refuse it in their own shape,
+    and an intent's refusal is part of the contract."""
+    if filters.year_from and filters.year_to and filters.year_from > filters.year_to:
+        return "Year range is reversed"
+    if filters.max_seconds is not None and filters.min_seconds > filters.max_seconds:
+        return "Duration range is reversed"
+    if (
+        filters.tempo_min is not None
+        and filters.tempo_max is not None
+        and filters.tempo_min > filters.tempo_max
+    ):
+        return "Tempo range is reversed"
+    return None
+
+
+class Filters(SearchFilters):
+    """The filters of an intent: what a person can ask for, and the two a client sets that
+    words never do. The model is not offered these two and the chat's plan does not carry
+    them."""
+
     # Songs never picked, in any scope: the ones a person removed. Version 5.
     exclude_ids: list[SongId] = Field(default_factory=list, max_length=EXCLUDE_LIMIT)
     # A soft preference, library scope only: it reorders the songs that pass every filter and

@@ -8,7 +8,7 @@ The source of truth is [`backend/library/engine_contract.py`](../backend/library
 words ──> POST chat ──> Ollama, one schema call ──> Interpretation ──> to_intent ──┐
                                                                                    v
 client ──> POST intent ──────────────────────────────────────────────────> Engine.run
-                                                                     (MusicBot.resolve)
+                                                                     (Selector.resolve)
 POST proposals ──> revision 1 ──> revisions (refine) or edits ──> revision n
                                                                      │
                        POST commit ──> playlist saved, or a queue receipt
@@ -37,6 +37,33 @@ Every route is under `/api/music-bot/`.
 
 No route plays, queues or records history. A browser that cancels gets 499 and nothing is written.
 
+## Where the code lives
+
+Imports point down only. The chat is on top, and nothing below it imports it.
+
+```text
+api/music_bot_api.py          the routes
+  │
+library/music_bot.py          MusicBot, the chat: one Ollama call, then the engine or an edit
+  │   bot_ollama.py             the trip to Ollama
+  │   bot_prompts.py            the system prompt
+  │   interpreter.py            the model's answer ──> an intent
+  v
+library/proposals.py          Proposals: stored revisions, edits, commit, shown-song memory
+  v
+library/engine.py             Engine: checks an intent, runs it, records the snapshot
+  v
+library/bot_select.py         Selector: resolve picks the songs, validate rechecks them
+  v
+library/bot_plan.py           Search, the audio gates, the chat's request and plan shapes
+library/engine_contract.py    the intent, the filters, the errors, the registry
+```
+
+- `Selector` reads the library through the store, the player and the audio profiles. It calls no model.
+- `Engine` and `Proposals` are built on a `Selector`. `MusicBot` is built on one too, with the Ollama client, and makes its own `Engine` and `Proposals` from it.
+- The intent, proposal and validate routes use the chat's `selector`, so they answer with no model in the way.
+- `tests/test_music_bot_layers.py` fails when one of these files imports a file above it, or imports another of them inside a function.
+
 ## An intent
 
 ```json
@@ -55,14 +82,45 @@ No route plays, queues or records history. A browser that cancels gets 499 and n
 
 - `action`: `search`, `pause`, `resume`, `skip`, `clarify` or `unsupported`. Pause, resume and skip are reported only. The browser applies them.
 - `scope`: `library` draws from the whole library. `proposal` and `queue` refine a list in the person's order, and nothing is drawn.
-- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`) and the soft `discovery`.
+- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`) and the soft `discovery`. They are [defined once](#one-definition-of-the-filters).
 - `seed`: 0 to `2**53 - 1`, library search only. Omitted, the server draws one.
 - `context`: `current_id`, `reference_id`, `proposal_ids`, `queue_ids`, `shown_ids`, and the edit fields `keep_ids`, `pinned_ids`, `add_count`.
 - `explanation`: the question or refusal, for `clarify` and `unsupported`.
 
-The intent is the whole request, with no follow-up merging. `library/engine.py` turns it into a `SearchPlan` and `BotRequest` and calls `MusicBot.resolve`. So identity, the artist cap, the named-artist exception, the relevance window, missing-file skipping and refinement order are the same as the chat's.
+The intent is the whole request, with no follow-up merging. `library/engine.py` hands `Selector.resolve` (`library/bot_select.py`) the intent's own filters (in a `Search`, with the action and scope) and a `BotRequest` for the songs it is about. Nothing is copied into another model on the way. The chat goes through the same call, so identity, the artist cap, the named-artist exception, the relevance window, missing-file skipping and refinement order are the same as the chat's.
 
-The reply has `status: ok`, `ids` (ordered `tr-` ids), `tracks`, the totals and summary, `duration` (null without `total_length`), the drawn `seed`, the `intent` as run with that seed (post it back to repeat the selection), the `plan`, `state_changed: false` and a `snapshot`.
+The reply has `status: ok`, `ids` (ordered `tr-` ids), `tracks`, the totals and summary, `duration` (null without `total_length`), the drawn `seed`, the `intent` as run with that seed (post it back to repeat the selection), the [`plan`](#the-plan-object), `state_changed: false` and a `snapshot`.
+
+### One definition of the filters
+
+```text
+SearchFilters   engine_contract.py   the filters a person can ask for, written once
+  ├─ Filters      engine_contract.py   an intent's: adds exclude_ids and discovery ──> Selector.resolve
+  ├─ FilterSet    interpreter.py       what the model fills in ──> to_intent ──> Filters
+  └─ SearchPlan   bot_plan.py          the chat's flat `plan` on the wire
+```
+
+`Filters`, `FilterSet` and `SearchPlan` are subclasses of `SearchFilters` and list no filter of their own, apart from the two an intent adds and `FilterSet.song_length`, which is only how the model writes `min_seconds` and `max_seconds` (see [The schema the model fills](#the-schema-the-model-fills)). `Selector.resolve` and the rest of the picking code in `bot_select.py` read `Filters`. `SCALAR_FIELDS` (the fields a tempo recipe answers) and `reversed_range` (the range check) sit beside the class.
+
+A new filter touches these places:
+
+1. `SearchFilters`: the field. No `description` or `title`, because the schema the model is sent is built from this class. The model must write the key in every answer, so give it an empty value the prompt can name.
+2. `registry`, in the same file: its capability. Without one, `to_intent` refuses a model answer that sets the filter. A tag filter is one more name in `_TAGS`.
+3. `bot_prompts.py`: how the model should fill it.
+4. `bot_select.py`: the rule itself, usually one check in `_matches`.
+5. `Proposals._checks`, only when the filter reads something a commit does not recheck yet (today: file and tags always, play history, likes and measurements when a filter uses them).
+6. The browser, only to show or keep it: `botPlanSchema` in `frontend/src/api.ts`, `filtersSchema` and the intent it builds in `features/music-bot/proposals.ts`, and the chips in `bot-replies.ts`. Until then the page drops the key it does not know.
+
+It then reaches the model's schema, the intent, the stored proposal and the reply's `plan` with no other edit. A new key in an intent or a plan is a change a client can see, so it also means a new `CONTRACT_VERSION`. `tests/test_engine.py` pins the plan's keys and fails until the new one is listed.
+
+### The plan object
+
+A chat or intent reply carries a `plan`: the action, the scope, the explanation and every `SearchFilters` field, flat. The browser sends it back as `previous` on a chat request and as `plan` on `POST validate`, where it is read as a `SearchPlan`. It is a wire shape only: nothing is selected from it until it is turned back into the contract's filters.
+
+- `exclude_ids` and `discovery` are never in a plan. They travel in the `intent`.
+- `similar_to_current` with no embedding recipe searches by the reference song's genres, or its artist when it has none, and the plan lists them. A name over 120 characters, or more than ten genres, would not be accepted back, so then the plan's `artists` and `genres` are empty. `POST validate` reads the names from the reference song again, so send `reference_id` or `current_id`.
+- `change_filters`, `allow_artists` and `add_count` are always `[]`, `[]` and `0` in a reply, and `suggestions` is `[]`. They were the first chat model's way to describe a follow-up. The page still lists the keys, so they stay. A plan that comes back has them checked (the names in `change_filters`, at most 500 for `add_count`, three suggestions of 60 characters) and then ignored: nothing merges a follow-up or adds songs from a plan.
+- A filter left out of a plan that comes back is the empty filter. Names are trimmed, and a blank name, a reversed range or an unknown key is refused with 422.
 
 ## Versions
 
@@ -234,17 +292,66 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 
 ## The chat route
 
-`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output` (one repair try), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema`, which leaves out filters whose recipe is off. The `SearchPlan` chat path runs instead when the `music_bot_legacy_chat` setting is on (default off).
+`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output`, at most one repair call (see [The repair call](#the-repair-call)), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
 
 - `scope` (`library`, `proposal` or `queue`), when set, replaces the model's reading of the words.
 - The server's shown-song memory replaces any `shown_ids` in the body.
 - `generation_seed` (optional) repeats a library selection. The reply carries the seed it drew, or null.
 - Follow-ups name the open proposal in `proposal_id`. Edits go through the edits route, and the reply's `stored` is the revision the server wrote.
+- `previous` (optional) is the last search reply's `plan`, and `proposal_ids` that reply's song ids. With a `proposal_id`, neither says what the follow-up keeps. Without one:
+  - Empty `proposal_ids`: the last search found nothing and stored no proposal. The model is shown `previous`, and no stored list can be edited or refined. If `previous.scope` is `proposal`, it was a refinement, so edits and refinements still act on the latest stored proposal.
+  - Songs in `proposal_ids` (an older page, or a card with no stored revision): the latest stored proposal wins, and with none stored the model is shown `previous`.
+  - No `previous` either (a new tab, or after Clear chat): nothing is carried over.
 - "pause", "stop", "resume", "carry on", "skip" and "skip this" are answered before any Ollama call.
 - No model chosen, model gone, bot busy and Ollama unreachable stay HTTP errors, because the page locks the composer on them. A timeout or a bad model answer is a chat reply.
 - The model cannot submit SQL, paths or song ids. Library tags are data, never instructions. Model output is untrusted even when it matches the schema.
+- A pause, resume or skip from the model takes no scope. One it sends anyway is dropped, not refused.
+- A song the model names with no artist, which is no song's title but is exactly an artist's name, is searched as that artist (`_artists_among` in `interpreter.py`). The model never sees the catalogue, so it cannot tell "play an artist" from "play a title". A title always wins, and a name that is neither still gets the "couldn't find" question. Not done when the request compares with a song.
 
 Limits on a chat request: prompt 2,000 characters, history 8 messages, tag context 12 songs per group, selections 500. One chat runs at a time, and a disconnect cancels its Ollama call.
+
+### The schema the model fills
+
+```text
+Interpretation      validation: every key optional but action, old and new shapes both read
+model_schema(...)   what Ollama is sent as `format`: the same, with the changes below
+```
+
+`model_schema` changes four things for the model. Validation never uses it.
+
+| Change                                             | Why                                                                                                                                                                                                                     |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Filters whose recipe is off are left out           | A model shown a key fills it, and `to_intent` refuses an off filter.                                                                                                                                                    |
+| Every filter key is required, and `scope`          | Ollama keeps the answer to the schema's key order. A model that may skip keys writes them in the order the request says them and cannot go back: "favourites from the 70s" wrote `favourites` and lost the years.       |
+| `limit` may be null                                | Its empty value is the engine's 500. A model made to write a number invents one. `FilterSet` reads null as no limit.                                                                                                    |
+| `song_length` replaces `min_seconds`/`max_seconds` | A list of up to two `{"mode", "seconds"}` bounds, modes `under`, `at_most`, `at_least`, `over`, with the round number as said. `FilterSet` does the sum: under 240 is `max_seconds` 239, over 360 is `min_seconds` 361. |
+
+The contract still has only `min_seconds` and `max_seconds`: `song_length` is folded into them when the answer is read, so an intent, a stored proposal and the reply's `plan` never carry it. A bound given twice, or beside a `min_seconds` or `max_seconds` of its own, is refused. An answer in the old shape is still read. The `previous` filters a follow-up is shown go out in the same shape (`shown_filters`), so carrying a length over is a copy.
+
+The prompt (`bot_prompts.py`) lists every key with its empty value. Its examples are invented: `tests/test_interpreter_adapter.py` fails if one uses a development case's wording or an artist or title from the eval library.
+
+### The repair call
+
+```text
+first answer valid ───────────────────────────> to_intent
+first answer cut off at the 1,200 token limit ─> "could not be read", no second call
+any other invalid answer ──> one repair call ──> valid: to_intent
+                                                 still invalid: "could not be read"
+```
+
+`MusicBot._repair` (`music_bot.py`) sends the first call again with two messages added: the refused answer (its first 1,500 characters) and a note naming the rule it broke.
+
+| Sent            | Value                                                                                                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messages`      | The first call's, unchanged, then the refused answer and the note. The model reads the request again. Ollama has the shared start cached, so the call costs about one answer. |
+| `format`        | The same schema as the first call.                                                                                                                                            |
+| `num_predict`   | 400. One answer is 130 to 230 tokens, so a repair that goes wrong stops after about 2 to 3 seconds.                                                                           |
+| The rule        | `broken_rules` in `interpreter.py`: up to three faults as `where: what`, such as `filters: Value error, Year range is reversed`. It never quotes the answer.                  |
+| Everything else | The first call's: `temperature`, `seed`, `num_ctx`, `think`, `keep_alive`.                                                                                                    |
+
+- There is never a second repair. A repaired answer goes through the same validation and `to_intent` as a first answer, and a bad one never searches or changes playback.
+- An answer that stopped at the token limit (`done_reason: "length"`) is not repaired. It has already taken several seconds. That a second try would run on again is a judgement, not a measurement: no such answer has turned up to test.
+- Why the request is sent again: until 8 December 2026 the repair call saw only the broken answer, with the schema pasted into a system message and no `format`. Measured that day by breaking a real first answer eight ways on `gemma4:12b-it-q4_K_M` and `qwen3.5:9b`: gemma turned prose and a cut-off answer into a search that had lost or changed the lengths asked for, both models copied a reversed range or a length set twice back unchanged, and qwen wrote the schema out to the 1,200 token limit (6.2 s) on four of the eight. The call now fixes all eight on both models in 0.6 to 1.1 s.
 
 ### Ollama calls
 
@@ -253,7 +360,7 @@ Limits on a chat request: prompt 2,000 characters, history 8 messages, tag conte
 | Call                          | Deadline | Notes                                        |
 | ----------------------------- | -------- | -------------------------------------------- |
 | Model list, capability lookup | 8 s      | Cached about 60 s.                           |
-| Inference (`/api/chat`)       | 90 s     | `temperature: 0`, a fixed `seed`.            |
+| Inference (`/api/chat`)       | 90 s     | `temperature: 0`, a fixed `seed`, `format`.  |
 | Every response                |          | Capped at 128 KiB. No redirects, no retries. |
 
 - `think: false` is sent only when `/api/show` allows it: `thinking.values` includes `false`, or the model has the `thinking` capability with no `thinking` metadata. Otherwise the model default stays.
@@ -264,7 +371,17 @@ Limits on a chat request: prompt 2,000 characters, history 8 messages, tag conte
 
 ## Preview and confirm in the browser
 
-`features/music-bot/bot-chat.tsx`, `use-bot-commit.ts` (the confirm and apply flow) and `proposals.ts`. Every playback action goes through `PlayerProvider`.
+All in `features/music-bot/`. Every playback action goes through `PlayerProvider`.
+
+| File                  | Job                                                                   |
+| --------------------- | --------------------------------------------------------------------- |
+| `bot-chat.tsx`        | The provider: the chat's state, the request guards, Clear and Cancel  |
+| `use-bot-send.ts`     | One request to `music-bot/chat` and what each kind of answer does     |
+| `preview-step.ts`     | Which call stores a search answer: an add edit, a refine or a new one |
+| `use-bot-card.ts`     | The card's own actions: refresh, remove, pin, another set, add, undo  |
+| `use-bot-commit.ts`   | The confirm and apply flow: edits, play, queue and save               |
+| `use-shown-memory.ts` | Reading, adding to and forgetting the server's memory of shown songs  |
+| `proposals.ts`        | The proposal routes and the intents sent to them                      |
 
 ```text
 answer -> proposal, revision 1 -> card shows that stored revision

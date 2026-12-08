@@ -7,45 +7,70 @@ model, a network or the sealed file.
 import argparse
 import asyncio
 import contextlib
+import io
 import json
 import os
 import shutil
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest import mock
 
 import httpx
 from fastapi.testclient import TestClient
 
+from backend.core.audio_recipes import recipe_for, registered
 from backend.core.listener import CHOOSE, HEADER
 from backend.core.models import Settings
-from backend.library.engine_contract import Filters
-from backend.main import create_app
-from scripts import interpreter_eval
-from scripts.interpreter_eval import (
-    NUM_CTX,
-    CaseScore,
-    ModelError,
-    SealError,
-    _as_dict,
-    _outcome,
-    check_controls,
-    fixed_id,
-    invalid_reply,
-    load_split,
-    markdown,
-    note_engine_ids,
-    open_store,
-    reply_text,
-    runner_settings,
-    score_case,
-    summarize,
+from backend.core.store import Store
+from backend.library.audio_profile import AudioProfiles, tempo_band
+from backend.library.bot_select import Selector
+from backend.library.engine import Engine
+from backend.library.engine_contract import (
+    CONTRACT_VERSION,
+    Context,
+    EngineError,
+    Filters,
+    Intent,
 )
+from backend.library.player import Player
+from backend.main import create_app
+from scripts import interpreter_eval, interpreter_eval_runner
+from scripts.interpreter_eval_faults import FaultTransport
+from scripts.interpreter_eval_library import (
+    SCALAR_RECIPE,
+    SOUND_RECIPE,
+    build_library,
+    fixed_id,
+    fixed_measurement,
+    open_store,
+    reset_case,
+)
+from scripts.interpreter_eval_report import markdown
+from scripts.interpreter_eval_runner import (
+    NUM_CTX,
+    ControlsError,
+    ModelError,
+    check_controls,
+    runner_settings,
+)
+from scripts.interpreter_eval_score import (
+    CaseScore,
+    _outcome,
+    invalid_reply,
+    note_engine_ids,
+    reply_text,
+    score_case,
+)
+from scripts.interpreter_eval_suite import SealError, _as_dict, load_split
+from scripts.interpreter_eval_summary import summarize
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "interpreter_eval"
 IDS = {"s01": "tr-0000000000000001", "s02": "tr-0000000000000002"}
+SONGS = 25  # In evals/interpreter/library.json.
 
 
 def filters(**values: object) -> dict[str, object]:
@@ -481,8 +506,9 @@ class ContextTests(unittest.TestCase):
         cases: tuple[str, ...] = ("d001",),
         runs: int = 1,
         bodies: list[object] | None = None,
+        answer: str = "{}",
     ) -> dict[str, object]:
-        """Run evaluate() against a fake model that always answers `{}`.
+        """Run evaluate() against a fake model that always answers `answer`, `{}` by default.
 
         `sent` collects each chat's `num_ctx` and `bodies` each whole chat request.
         """
@@ -498,7 +524,7 @@ class ContextTests(unittest.TestCase):
                 sent.append(body.get("options", {}).get("num_ctx"))
                 if bodies is not None:
                     bodies.append(body)
-                reply = {"role": "assistant", "content": "{}"}
+                reply = {"role": "assistant", "content": answer}
                 return httpx.Response(200, json={"message": reply, "done": True})
             return httpx.Response(404)
 
@@ -510,25 +536,27 @@ class ContextTests(unittest.TestCase):
             runs=runs,
         )
         split_data = (
-            mock.patch.object(interpreter_eval, "load_split", return_value=data)
+            mock.patch.object(interpreter_eval_runner, "load_split", return_value=data)
             if data is not None
             else contextlib.nullcontext()
         )
         with (
             split_data,
             mock.patch(
-                "scripts.interpreter_eval.httpx.AsyncHTTPTransport",
+                "scripts.interpreter_eval_runner.httpx.AsyncHTTPTransport",
                 lambda: httpx.MockTransport(ollama),
             ),
             mock.patch.object(
-                interpreter_eval, "model_info", mock.AsyncMock(return_value={"digest": "d"})
+                interpreter_eval_runner, "model_info", mock.AsyncMock(return_value={"digest": "d"})
             ),
-            mock.patch.object(interpreter_eval, "unload", mock.AsyncMock()),
-            mock.patch.object(interpreter_eval, "ps_info", mock.AsyncMock(return_value=None)),
-            mock.patch.object(interpreter_eval, "_query_vram", return_value=None),
-            mock.patch.object(interpreter_eval, "VramSampler"),
+            mock.patch.object(interpreter_eval_runner, "unload", mock.AsyncMock()),
+            mock.patch.object(
+                interpreter_eval_runner, "ps_info", mock.AsyncMock(return_value=None)
+            ),
+            mock.patch.object(interpreter_eval_runner, "_query_vram", return_value=None),
+            mock.patch.object(interpreter_eval_runner, "VramSampler"),
         ):
-            return asyncio.run(interpreter_eval.evaluate(args))
+            return asyncio.run(interpreter_eval_runner.evaluate(args))
 
     def test_evaluate_sends_the_pinned_cap_to_a_bigger_model(self) -> None:
         # The fake model is trained for 65536, so without the runner's cap the app would send
@@ -575,6 +603,32 @@ class ContextTests(unittest.TestCase):
         self.assertTrue(half)
         self.assertEqual(sent[:half], sent[half:])
 
+    def test_a_recipe_case_sends_the_same_requests_and_no_measurements(self) -> None:
+        # d034 turns the tempo and energy recipe on. Its songs are measured, but the model is
+        # never shown a measurement, and the file times the rows carry differ on every build.
+        first: list[object] = []
+        second: list[object] = []
+        self.run_fake_model("dev", cases=("d034",), bodies=first)
+        self.run_fake_model("dev", cases=("d034",), bodies=second)
+        self.assertTrue(first)
+        self.assertEqual(first, second)
+        tempo, energy, _vector = fixed_measurement("s05")
+        sent_text = json.dumps(first)
+        self.assertNotIn(str(tempo), sent_text)
+        self.assertNotIn(str(energy), sent_text)
+
+    def test_a_right_answer_to_a_recipe_case_is_scored_as_right(self) -> None:
+        # Before the songs were measured the engine refused this answer ("The reference song
+        # has not been measured"), so d034 failed on action and on its filter for every model.
+        answer = json.dumps({"action": "search", "filters": {"energy_compared": "calmer"}})
+        report = self.run_fake_model("dev", cases=("d034",), answer=answer)
+        row = cast(list[dict[str, object]], report["rows"])[0]
+        run = cast(list[dict[str, object]], row["runs"])[0]
+        self.assertEqual(run["action"], "search")
+        self.assertEqual(_as_dict(row["score"])["failures"], [])
+        self.assertTrue(run["ids"])
+        self.assertLess(len(cast(list[str], run["ids"])), SONGS - 1)
+
     def test_a_held_out_run_never_saves_the_raw_reply(self) -> None:
         # The dev data stands in for the sealed split, which this test must never open.
         report = self.run_fake_model("heldout", data=load_split("dev"))
@@ -594,6 +648,167 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(invalid_reply("heldout", [{"content": long}]), {})
         self.assertEqual(invalid_reply("dev", [{"content": '{"action": "pause"}'}]), {})
         self.assertEqual(invalid_reply("dev", []), {})
+
+
+class FaultTransportTests(unittest.TestCase):
+    def test_only_the_first_chat_call_of_a_case_is_the_interpreters_own(self) -> None:
+        # The repair call carries the schema too, so `format` no longer tells the two apart.
+        def ollama(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"message": {"content": "{}"}, "done": True})
+
+        async def two_chats(transport: FaultTransport) -> None:
+            async with httpx.AsyncClient(transport=transport) as client:
+                for _ in range(2):
+                    await client.post(
+                        "http://ollama.test/api/chat", json={"format": {}, "messages": []}
+                    )
+
+        transport = FaultTransport(httpx.MockTransport(ollama))
+        for _case in range(2):
+            transport.reset("")
+            asyncio.run(two_chats(transport))
+            self.assertEqual(len(transport.calls), 2)
+            self.assertEqual([call["primary"] for call in transport.calls], [True, False])
+            self.assertEqual(transport.primary()[0]["content"], "{}")
+            self.assertNotIn("content", transport.calls[1])
+
+
+class MeasuredSongsTests(unittest.TestCase):
+    """A case that turns a recipe on starts from a library that has been measured."""
+
+    def with_library(
+        self,
+        case: dict[str, object],
+        check: Callable[[Store, Player, dict[str, str]], None],
+    ) -> None:
+        async def run() -> None:
+            with tempfile.TemporaryDirectory() as folder:
+                store, player, ids = await build_library(Path(folder))
+                try:
+                    with registered(SOUND_RECIPE, lambda phrase: [1.0, 0.0, 0.0]):
+                        reset_case(store, case, ids)
+                        check(store, player, ids)
+                finally:
+                    store.close()
+
+        asyncio.run(run())
+
+    def search(
+        self, store: Store, player: Player, ids: dict[str, str], **filters_value: object
+    ) -> list[str]:
+        """What the engine picks for these filters, compared with the playing song s05."""
+        intent = Intent(
+            contract_version=CONTRACT_VERSION,
+            action="search",
+            scope="library",
+            filters=Filters.model_validate({**filters_value, "limit": SONGS}),
+            context=Context(current_id=ids["s05"], reference_id=ids["s05"]),
+        )
+        result = Engine(Selector(store, player, new_seed=lambda: 0)).run(intent)
+        return cast(list[str], result["ids"])
+
+    def test_the_values_are_fixed_and_spread_out(self) -> None:
+        keys = [f"s{number:02d}" for number in range(1, SONGS + 1)]
+        measured = {key: fixed_measurement(key) for key in keys}
+        self.assertEqual(measured, {key: fixed_measurement(key) for key in keys})
+        tempos = [tempo for tempo, _energy, _vector in measured.values()]
+        energies = [energy for _tempo, energy, _vector in measured.values()]
+        self.assertGreater(len(set(tempos)), SONGS // 2)
+        self.assertGreater(len(set(energies)), SONGS // 2)
+        playing_tempo, playing_energy, _vector = measured["s05"]
+        for values, playing in ((tempos, playing_tempo), (energies, playing_energy)):
+            self.assertTrue(any(value < playing for value in values))
+            self.assertTrue(any(value > playing for value in values))
+        for band in ("slow", "medium", "fast"):
+            self.assertIn(band, {tempo_band(tempo) for tempo in tempos})
+        in_range = [tempo for tempo in tempos if 100 <= tempo <= 130]
+        self.assertTrue(0 < len(in_range) < SONGS)
+
+    def test_a_recipe_case_plays_a_song_with_a_fresh_row(self) -> None:
+        dev = cast(list[dict[str, object]], load_split("dev")["cases"])
+        case = next(case for case in dev if case["id"] == "d034")
+        self.assertEqual(case["recipes"], ["tempo_energy"])
+        scalar = recipe_for(SCALAR_RECIPE)
+        assert scalar is not None
+
+        def check(store: Store, player: Player, ids: dict[str, str]) -> None:
+            self.assertEqual(store.current().audio_scalar_recipe, SCALAR_RECIPE)
+            playing = ids[str(case["playing"])]
+            with store.lock:
+                file = store.db.execute(
+                    "SELECT size, mtime_ns FROM library_files WHERE song_id=?", (playing,)
+                ).fetchone()
+            song = SimpleNamespace(song_id=playing, size=file["size"], mtime_ns=file["mtime_ns"])
+            row = AudioProfiles(store).profiles(scalar).fresh(song)
+            assert row is not None
+            tempo, energy, _vector = fixed_measurement("s05")
+            self.assertEqual((row.tempo_bpm, row.energy), (tempo, energy))
+            # A row measured from another version of the file would not count.
+            stale = SimpleNamespace(song_id=playing, size=file["size"] + 1, mtime_ns=0)
+            self.assertIsNone(AudioProfiles(store).profiles(scalar).fresh(stale))
+
+        self.with_library(case, check)
+
+    def test_a_comparison_with_the_playing_song_is_answered(self) -> None:
+        def check(store: Store, player: Player, ids: dict[str, str]) -> None:
+            calmer = self.search(store, player, ids, energy_compared="calmer")
+            louder = self.search(store, player, ids, energy_compared="more_intense")
+            faster = self.search(store, player, ids, tempo_compared="faster")
+            slow = self.search(store, player, ids, tempo="slow")
+            ranged = self.search(store, player, ids, tempo_min=100, tempo_max=130)
+            for picked in (calmer, louder, faster, slow, ranged):
+                self.assertTrue(0 < len(picked) < SONGS - 1)
+            self.assertFalse(set(calmer) & set(louder))
+            # Without the rows this is the refusal that made the case fail for every model.
+            with store.lock:
+                store.db.execute("DELETE FROM audio_profile")
+                store.db.commit()
+            with self.assertRaises(EngineError) as refused:
+                self.search(store, player, ids, energy_compared="calmer")
+            self.assertEqual(refused.exception.code, "reference_unmeasured")
+
+        self.with_library({"playing": "s05", "recipes": ["tempo_energy"]}, check)
+
+    def test_a_sound_case_is_measured_too(self) -> None:
+        def check(store: Store, player: Player, ids: dict[str, str]) -> None:
+            self.assertEqual(store.current().audio_embedding_recipe, SOUND_RECIPE.id)
+            alike = self.search(store, player, ids, similar_to_current=True)
+            self.assertTrue(alike)
+            self.assertNotIn(ids["s05"], alike)
+            with store.lock:
+                store.db.execute("DELETE FROM audio_profile")
+                store.db.commit()
+            with self.assertRaises(EngineError) as refused:
+                self.search(store, player, ids, similar_to_current=True)
+            self.assertEqual(refused.exception.code, "reference_unmeasured")
+
+        self.with_library({"playing": "s05", "recipes": ["sound"]}, check)
+
+
+class StopMessageTests(unittest.TestCase):
+    def stop_with(self, error: ModelError) -> list[str]:
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(interpreter_eval, "evaluate", mock.AsyncMock(side_effect=error)),
+            contextlib.redirect_stderr(stderr),
+        ):
+            self.assertEqual(interpreter_eval.main(["--model", "fake:1b"]), 2)
+        return stderr.getvalue().splitlines()
+
+    def test_a_controls_stop_names_the_open_item(self) -> None:
+        with self.assertRaises(ControlsError) as caught:
+            check_controls({"options": {}}, thinking=False)
+        self.assertEqual(
+            self.stop_with(caught.exception),
+            [
+                f"Stopped: {caught.exception}",
+                "Open item: the run did not use the required interpreter controls.",
+            ],
+        )
+
+    def test_a_missing_model_stop_says_nothing_about_controls(self) -> None:
+        message = "fake:1b is not installed on http://ollama.test."
+        self.assertEqual(self.stop_with(ModelError(message)), [f"Stopped: {message}"])
 
 
 class ChatHeaderTests(unittest.TestCase):
