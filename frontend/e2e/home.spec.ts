@@ -171,6 +171,12 @@ test('home is at the root and search has its own address', async ({ page }) => {
   await page.goto('/library/tracks')
   await expect(page).toHaveURL(/\/library\/tracks$/)
   await expect(lit).toHaveText(/^(Library|Tracks)/)
+  // The Library page remembers the view it is on once it has drawn, and its code arrives after
+  // the shell's. On a slow runner the nav above is lit before that, and leaving then would leave
+  // nothing to come back to.
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem('musimo.library-last-view')))
+    .toContain('tracks')
   // Leaving the Library and coming back through it opens the view it was last on.
   await page.goto('/')
   await page.goto('/library')
