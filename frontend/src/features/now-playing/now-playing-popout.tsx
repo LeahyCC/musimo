@@ -23,9 +23,26 @@ import { usePhone } from '../../lib/use-phone'
 import { activeTheme, applyTheme, subscribeTheme } from '../../theme/store'
 import { Button } from '../../ui'
 import { artUrl, remember, stored, usePlayer } from '../player/player'
+import { isShapeId, newSeed, shapeChoice, shapeFor } from '../visualizer/blend-shapes'
+import type { ShapeChoice, ShapeId } from '../visualizer/blend-shapes'
 import { autoPresetsOn, prefersReducedMotion } from '../visualizer/music-moments'
 import type { Scene } from '../visualizer/music-moments'
-import { presetForScene, presetOrDefault, stepPreset } from '../visualizer/visualizer-presets'
+import {
+  clampMix,
+  isPair,
+  mixFrom,
+  parsePairs,
+  samePair,
+  withoutPair,
+  withPair,
+} from '../visualizer/visualizer-pairs'
+import type { SavedPair } from '../visualizer/visualizer-pairs'
+import {
+  presetForScene,
+  presetOrDefault,
+  randomPreset,
+  stepPreset,
+} from '../visualizer/visualizer-presets'
 import { ArtworkMenu } from './artwork-menu'
 import type { MenuPoint } from './artwork-menu'
 import { NowPlayingOverlay, useOverlayIdle, useStageKeys } from './now-playing-overlay'
@@ -84,6 +101,36 @@ type PopoutValue = {
   /** Moves to a preset that fits the moment the music just had. */
   matchPreset: (scene: Scene) => void
   /**
+   * Two presets on screen at once: `preset` in front of `behind`, the one that was showing before
+   * it. Each change brings a new preset in over the one in front and lets the older one go.
+   */
+  twoPresets: boolean
+  setTwoPresets: (on: boolean) => void
+  toggleTwoPresets: () => void
+  /** The preset behind `preset` while two are showing, and '' while one is. */
+  behind: string
+  /** The front preset's share of the picture while two are showing, 0 to 1. */
+  mix: number
+  setMix: (mix: number) => void
+  /** The shape melts follow and two presets meet along: one shape, or a new one each time. */
+  shapeChoice: ShapeChoice
+  setShapeChoice: (choice: ShapeChoice) => void
+  /** The shape in use now, and the seed that draws its details. */
+  shape: ShapeId
+  seed: number
+  /** Draws the split again: another seed, and another shape when the choice is random. */
+  reshape: () => void
+  savedPairs: readonly SavedPair[]
+  /** Whether the two presets showing are one of the saved pairs. */
+  pairSaved: boolean
+  /** Keeps the two presets showing, with their mix and split. Does nothing with one preset. */
+  savePair: () => void
+  removePair: (pair: Pick<SavedPair, 'front' | 'behind'>) => void
+  showPair: (pair: SavedPair) => void
+  /** Whether a new song's title flies across the visualizer. */
+  songTitles: boolean
+  setSongTitles: (on: boolean) => void
+  /**
    * The docked stage's size as chosen. A phone has one size, so read `phone` too: the choice is
    * kept there but does nothing.
    */
@@ -117,6 +164,24 @@ const PopoutContext = createContext<PopoutValue>({
   autoPresets: true,
   setAutoPresets: noop,
   matchPreset: noop,
+  twoPresets: false,
+  setTwoPresets: noop,
+  toggleTwoPresets: noop,
+  behind: '',
+  mix: mixFrom(''),
+  setMix: noop,
+  shapeChoice: 'random',
+  setShapeChoice: noop,
+  shape: 'wipe',
+  seed: 0,
+  reshape: noop,
+  savedPairs: [],
+  pairSaved: false,
+  savePair: noop,
+  removePair: noop,
+  showPair: noop,
+  songTitles: false,
+  setSongTitles: noop,
   size: 'small',
   setSize: noop,
   toggleSize: noop,
@@ -131,8 +196,35 @@ const SIZE_KEY = 'musimo.now-playing-size'
 const PAUSE_REST_MS = 10_000
 const PRESET_KEY = 'musimo.visualizer-preset'
 const AUTO_KEY = 'musimo.visualizer-auto'
+const TWO_KEY = 'musimo.visualizer-two'
+const BEHIND_KEY = 'musimo.visualizer-behind'
+const MIX_KEY = 'musimo.visualizer-mix'
+const SHAPE_KEY = 'musimo.visualizer-shape'
+const SPLIT_KEY = 'musimo.visualizer-split'
+const PAIRS_KEY = 'musimo.visualizer-pairs'
+const TITLES_KEY = 'musimo.visualizer-titles'
 const NOTICE_KEY = 'musimo.now-playing-visualizer-notice'
 const UNSUPPORTED = 'This browser has no WebGL 2, so the stage shows the artwork.'
+
+/**
+ * What the visualizer shows: the preset in front, the one that was in front before it, and the
+ * shape the melt between them follows. They change together, so they are kept together.
+ */
+type Picture = { preset: string; behind: string; shape: ShapeId; seed: number }
+
+// The split is stored as "shape:seed", so a reload draws two held presets the way they were.
+function storedPicture(): Picture {
+  const preset = presetOrDefault(stored(PRESET_KEY, ''))
+  const behind = stored(BEHIND_KEY, '')
+  const [shape = '', seed = ''] = stored(SPLIT_KEY, '').split(':')
+  const drawn = /^\d+$/.test(seed) ? Number(seed) : newSeed()
+  return {
+    preset,
+    behind: isPair(preset, behind) ? behind : '',
+    shape: isShapeId(shape) ? shape : shapeFor(shapeChoice(stored(SHAPE_KEY, '')), drawn),
+    seed: drawn,
+  }
+}
 
 // A cheap first answer that loads nothing and makes no context. The stage makes the real check
 // when it mounts and calls `markUnsupported` if a context cannot be had.
@@ -171,12 +263,34 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
     stored(VIEW_KEY, 'artwork') === 'visualizer' ? 'visualizer' : 'artwork',
   )
   const [canVisualize, setCanVisualize] = useState(hasWebGl2)
-  // A name the pack no longer has, or one left over from the old visualizer, starts on the default.
-  const [preset, setPresetState] = useState(() => presetOrDefault(stored(PRESET_KEY, '')))
-  const setPreset = useCallback((name: string) => setPresetState(presetOrDefault(name)), [])
+  // A name the packs no longer have, or one left over from the old visualizer, starts on the
+  // default.
+  const [picture, setPicture] = useState(storedPicture)
+  const { preset, shape, seed } = picture
+  const [shapeChosen, setShapeChosen] = useState(() => shapeChoice(stored(SHAPE_KEY, '')))
+  // Every change of preset goes through here: the one that was in front goes behind, and the melt
+  // between them gets a shape of its own. The seed is rolled outside the update, which React may
+  // run twice.
+  const changePreset = useCallback(
+    (next: (current: string) => string) => {
+      const rolled = newSeed()
+      setPicture((current) => {
+        const name = presetOrDefault(next(current.preset))
+        if (name === current.preset) return current
+        return {
+          preset: name,
+          behind: current.preset,
+          shape: shapeFor(shapeChosen, rolled),
+          seed: rolled,
+        }
+      })
+    },
+    [shapeChosen],
+  )
+  const setPreset = useCallback((name: string) => changePreset(() => name), [changePreset])
   const cyclePreset = useCallback(
-    (delta: number) => setPresetState((current) => stepPreset(current, delta)),
-    [],
+    (delta: number) => changePreset((current) => stepPreset(current, delta)),
+    [changePreset],
   )
   const [size, setSize] = useState<StageSize>(() =>
     stored(SIZE_KEY, 'small') === 'large' ? 'large' : 'small',
@@ -188,7 +302,11 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
   const phone = usePhone()
   useEffect(() => remember(VIEW_KEY, view), [view])
   useEffect(() => remember(SIZE_KEY, size), [size])
-  useEffect(() => remember(PRESET_KEY, preset), [preset])
+  useEffect(() => {
+    remember(PRESET_KEY, picture.preset)
+    remember(BEHIND_KEY, picture.behind)
+    remember(SPLIT_KEY, `${picture.shape}:${picture.seed}`)
+  }, [picture])
   // On unless it was switched off, or off to start with under reduced motion. Only a choice made
   // by hand is stored, so the system setting keeps deciding until there is one.
   const [autoPresets, setAutoPresetsState] = useState(() =>
@@ -198,8 +316,87 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
     setAutoPresetsState(on)
     remember(AUTO_KEY, on ? 'on' : 'off')
   }, [])
-  const matchPreset = useCallback((scene: Scene) => {
-    setPresetState((current) => presetForScene(current, scene))
+  const matchPreset = useCallback(
+    (scene: Scene) => changePreset((current) => presetForScene(current, scene)),
+    [changePreset],
+  )
+
+  const [twoPresets, setTwoPresetsState] = useState(() => stored(TWO_KEY, '') === 'on')
+  // butterchurn can only bring a preset in over the one in front. So turning two on puts the
+  // preset that was showing before back in front of the current one (or a random one, where there
+  // is none) and leaves the current one behind it. Turning it off keeps the one in front.
+  const setTwoPresets = useCallback(
+    (on: boolean) => {
+      setTwoPresetsState(on)
+      remember(TWO_KEY, on ? 'on' : 'off')
+      if (!on) return
+      const rolled = newSeed()
+      const other = Math.random()
+      setPicture((current) => ({
+        preset: isPair(current.behind, current.preset)
+          ? current.behind
+          : randomPreset(current.preset, other),
+        behind: current.preset,
+        shape: shapeFor(shapeChosen, rolled),
+        seed: rolled,
+      }))
+    },
+    [shapeChosen],
+  )
+  const toggleTwoPresets = useCallback(
+    () => setTwoPresets(!twoPresets),
+    [setTwoPresets, twoPresets],
+  )
+  const behind = twoPresets && isPair(picture.preset, picture.behind) ? picture.behind : ''
+
+  const [mix, setMixState] = useState(() => mixFrom(stored(MIX_KEY, '')))
+  const setMix = useCallback((value: number) => {
+    const next = clampMix(value)
+    setMixState(next)
+    remember(MIX_KEY, String(next))
+  }, [])
+
+  const setShapeChoice = useCallback((choice: ShapeChoice) => {
+    setShapeChosen(choice)
+    remember(SHAPE_KEY, choice)
+    // Two held presets take the new shape at once; one preset takes it at its next melt.
+    setPicture((current) => ({ ...current, shape: shapeFor(choice, current.seed) }))
+  }, [])
+  const reshape = useCallback(() => {
+    const rolled = newSeed()
+    setPicture((current) => ({ ...current, shape: shapeFor(shapeChosen, rolled), seed: rolled }))
+  }, [shapeChosen])
+
+  const [savedPairs, setSavedPairs] = useState(() => parsePairs(stored(PAIRS_KEY, '')))
+  useEffect(() => remember(PAIRS_KEY, JSON.stringify(savedPairs)), [savedPairs])
+  const pairSaved = Boolean(
+    behind && savedPairs.some((pair) => samePair(pair, { front: preset, behind })),
+  )
+  const savePair = useCallback(() => {
+    if (!behind) return
+    setSavedPairs((pairs) => withPair(pairs, { front: preset, behind, mix, shape, seed }))
+  }, [preset, behind, mix, shape, seed])
+  const removePair = useCallback(
+    (pair: Pick<SavedPair, 'front' | 'behind'>) =>
+      setSavedPairs((pairs) => withoutPair(pairs, pair)),
+    [],
+  )
+  // A saved pair comes back as it was kept: its two presets, its mix and its split.
+  const showPair = useCallback(
+    (pair: SavedPair) => {
+      if (!isPair(pair.front, pair.behind)) return
+      setTwoPresetsState(true)
+      remember(TWO_KEY, 'on')
+      setMix(pair.mix)
+      setPicture({ preset: pair.front, behind: pair.behind, shape: pair.shape, seed: pair.seed })
+    },
+    [setMix],
+  )
+
+  const [songTitles, setSongTitlesState] = useState(() => stored(TITLES_KEY, '') === 'on')
+  const setSongTitles = useCallback((on: boolean) => {
+    setSongTitlesState(on)
+    remember(TITLES_KEY, on ? 'on' : 'off')
   }, [])
   const toggleView = useCallback(
     () => setView((current) => (current === 'artwork' ? 'visualizer' : 'artwork')),
@@ -281,6 +478,24 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       autoPresets,
       setAutoPresets,
       matchPreset,
+      twoPresets,
+      setTwoPresets,
+      toggleTwoPresets,
+      behind,
+      mix,
+      setMix,
+      shapeChoice: shapeChosen,
+      setShapeChoice,
+      shape,
+      seed,
+      reshape,
+      savedPairs,
+      pairSaved,
+      savePair,
+      removePair,
+      showPair,
+      songTitles,
+      setSongTitles,
       size,
       setSize,
       toggleSize,
@@ -305,6 +520,24 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       autoPresets,
       setAutoPresets,
       matchPreset,
+      twoPresets,
+      setTwoPresets,
+      toggleTwoPresets,
+      behind,
+      mix,
+      setMix,
+      shapeChosen,
+      setShapeChoice,
+      shape,
+      seed,
+      reshape,
+      savedPairs,
+      pairSaved,
+      savePair,
+      removePair,
+      showPair,
+      songTitles,
+      setSongTitles,
       size,
       toggleSize,
       phone,
@@ -480,6 +713,8 @@ function Stage({
     onClose,
     onToggleView: view ? popout.toggleView : undefined,
     onCyclePreset: view === 'visualizer' ? popout.cyclePreset : undefined,
+    onToggleTwo: view === 'visualizer' ? popout.toggleTwoPresets : undefined,
+    onReshape: view === 'visualizer' && popout.behind ? popout.reshape : undefined,
   })
   const artwork = <StageArtwork art={art} />
   const layout = useLayout()
@@ -493,6 +728,8 @@ function Stage({
   // no page to go to.
   const [menu, setMenu] = useState<MenuPoint | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  const { preset: front, behind, removePair } = popout
+  const forgetPair = useCallback(() => removePair({ front, behind }), [removePair, front, behind])
 
   return (
     <div
@@ -532,6 +769,11 @@ function Stage({
         <Suspense fallback={artwork}>
           <MilkdropStage
             preset={popout.preset}
+            behind={popout.behind || undefined}
+            mix={popout.mix}
+            shape={popout.shape}
+            seed={popout.seed}
+            title={popout.songTitles ? track?.title : undefined}
             onUnsupported={popout.markUnsupported}
             onMoment={popout.autoPresets ? popout.matchPreset : undefined}
             progress={
@@ -559,6 +801,14 @@ function Stage({
         onCyclePreset={popout.cyclePreset}
         autoPresets={popout.autoPresets}
         onAutoPresets={popout.setAutoPresets}
+        twoPresets={popout.twoPresets}
+        onTwoPresets={popout.setTwoPresets}
+        behind={popout.behind}
+        onReshape={popout.reshape}
+        savedPairs={popout.savedPairs}
+        pairSaved={popout.pairSaved}
+        onSavePair={popout.pairSaved ? forgetPair : popout.savePair}
+        onShowPair={popout.showPair}
         artLabel={artLabel}
       />
       {menu && track && (
@@ -732,6 +982,10 @@ export function DockStage({ cover, className }: { cover: ReactNode; className?: 
         <Suspense fallback={cover}>
           <MilkdropStage
             preset={popout.preset}
+            behind={popout.behind || undefined}
+            mix={popout.mix}
+            shape={popout.shape}
+            seed={popout.seed}
             onUnsupported={popout.markUnsupported}
             onMoment={popout.autoPresets ? popout.matchPreset : undefined}
             progress={

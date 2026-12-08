@@ -145,6 +145,7 @@ The stage shows the cover or the visualizer. Artwork is the default. A sharp cop
 
 - **Switch** with the Visualizer button (Classic), the Art | MilkDrop switch (Listening room) or `V`. The choice is `musimo.now-playing-view`.
 - **Presets.** While the visualizer shows, the preset bar or pill holds the preset select, previous and next, and Auto / Hold (the same setting as Change with the music). `[` and `]` walk the presets. See [the visualizer](visualizer.md).
+- **Two at once.** The layers button beside Auto / Hold, or `T`, shows two presets together. While two show, the bar adds New split (the dice, or `R`) and a bookmark that saves or forgets the pair, and Classic's bar names the preset behind (`· over Charisma`). On the small stage that caption gives way to the buttons. See [two presets at once](visualizer.md#two-presets-at-once).
 - **Idle.** The bars fade after two and a half seconds without movement while music plays, and hovering the stage brings them back. They stay while paused.
 - **Without WebGL 2** the stage shows the artwork and says so once per browser.
 - The visualizer stops drawing while the tab is hidden, the stage is off screen, or playback has been paused for 10 seconds. See [When it draws](visualizer.md#when-it-draws).
@@ -205,6 +206,8 @@ They do nothing while a text field, select or slider has focus, a modifier is he
 | N, P  | next, previous track                                              |
 | V     | artwork or visualizer, where WebGL 2 is available                 |
 | [ ]   | previous, next visualizer preset                                  |
+| T     | two visualizer presets at once, or one                            |
+| R     | a new split between two presets                                   |
 
 ## Edges
 

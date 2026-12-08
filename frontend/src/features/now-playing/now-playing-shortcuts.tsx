@@ -158,6 +158,8 @@ const STAGE_SHORTCUTS: Shortcut[] = [
   { keys: ['V'], action: 'Artwork or visualizer' },
   { keys: ['['], action: 'Previous visualizer preset' },
   { keys: [']'], action: 'Next visualizer preset' },
+  { keys: ['T'], action: 'Two visualizer presets at once, or one' },
+  { keys: ['R'], action: 'A new split between two presets' },
   { keys: ['N', 'P'], action: 'Next or previous track' },
   { keys: ['Esc'], action: 'Leave full screen' },
 ]

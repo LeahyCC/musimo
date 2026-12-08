@@ -1,6 +1,6 @@
 # Now Playing visualizer
 
-The visualizer draws MilkDrop presets on the [Now Playing](now-playing-popout.md) stage, moving with the library song that plays. It is [butterchurn](https://github.com/jberg/butterchurn), the WebGL 2 port of Winamp's MilkDrop, with the base pack of `butterchurn-presets`.
+The visualizer draws MilkDrop presets on the [Now Playing](now-playing-popout.md) stage, moving with the library song that plays. It is [butterchurn](https://github.com/jberg/butterchurn), the WebGL 2 port of Winamp's MilkDrop, with every pack of `butterchurn-presets`.
 
 ```text
 library element -> GainNode -> bus -> speakers
@@ -14,17 +14,85 @@ Turn it on with the Visualizer button on the stage, the Art | MilkDrop switch, `
 
 ```text
 frontend/package.json                        butterchurn 3.0.0-beta.5, butterchurn-presets 3.0.0-beta.4 (exact pins)
-features/visualizer/visualizer-presets.ts    the base pack's preset names, and stepping through them
+features/visualizer/visualizer-presets.ts    every preset's name, pack and short label, and stepping through them
+features/visualizer/visualizer-scenes*.ts    which presets suit a quiet, middling or loud moment
+features/visualizer/blend-shapes.ts          the shapes a melt follows
+features/visualizer/visualizer-pairs.ts      the mix of two presets, and saved pairs
 features/player/audio-graph.ts               the one AudioContext, and the bus the library elements feed
 features/visualizer/milkdrop-stage.tsx       butterchurn and the presets themselves, loaded lazily
-features/now-playing/now-playing-popout.tsx  mounts the stage, keeps the chosen preset
+features/now-playing/now-playing-popout.tsx  mounts the stage, keeps what it shows
 features/player/media-handlers.ts            routeToAnalyser: each library element into the bus
 ```
 
 Paths are under `frontend/src/`. `features/visualizer/butterchurn.d.ts` types the parts Musimo calls, since neither package ships types. Both packages are 3.0 betas, pinned exactly.
 
 - butterchurn 3 compiles each preset to WebAssembly, so the Content-Security-Policy carries `script-src 'self' 'wasm-unsafe-eval'` (`backend/main.py`, checked in `tests/test_foundation.py`). Without it every preset fails and butterchurn draws its blank default. The Vite dev server sends no policy, so only a built app shows this.
-- Only `milkdrop-stage.tsx` may import butterchurn or the presets (about 1.1 MB, 230 KB gzipped). An import anywhere else pulls them into the main bundle and nothing fails, so watch the build output.
+- Only `milkdrop-stage.tsx` may import butterchurn or the presets. An import anywhere else pulls them into the main bundle and nothing fails, so watch the build output.
+
+## The presets
+
+468 presets from butterchurn's four packs. The base pack comes with the stage. Each of the others is a file of its own, fetched the first time a preset in it is wanted, and all three are fetched three seconds after the stage starts drawing so a later change does not wait.
+
+```text
+pack     presets   file                     gzipped
+base       106     with the stage (1.1 MB)   228 KB
+extra      185     1.3 MB                    234 KB
+image      150     1.0 MB + 0.2 MB pictures  316 KB
+md1         27     0.3 MB                     52 KB
+```
+
+- The MilkDrop 1 pack repeats presets from the other three. A preset is loaded from the first pack that has it, in the order above.
+- The image pack's presets draw with pictures, which arrive with the pack (`loadExtraImages`).
+- Four presets do not draw and are left out of every list (`BROKEN_PRESETS`). Two stop while their equations compile and two only draw black. One of them, `Flexi + Martin - astral projection`, is in the base pack.
+- The pickers show a short label, A to Z, and `[` and `]` walk that order. The first preset with a title keeps it bare (`Cauldron`, not `Geiss - Cauldron - painterly 2 (saturation remix)`). The packs hold many mixes of one preset, so a later one adds what sets it apart: `Hurricane Nightmare (Relief Mix)`. The full name is what is stored, and the tooltip shows it to credit the authors. On a touch screen the preset name is a button that opens a sheet.
+
+## Two presets at once
+
+butterchurn melts from one preset to the next by drawing both for a while. Musimo can stop that melt part way, which leaves two presets sharing the picture.
+
+```text
+a melt       behind ------------------> front     2.7 s, then one preset
+held         behind --------->| mix               stays until something changes
+```
+
+Turn it on with the layers button on the preset bar, `T`, or [Your settings](settings.md#visualizer).
+
+- **Front and behind.** The preset the picker shows is in front. The one that was showing before it is behind.
+- **A change** brings the new preset in over the one in front, which goes behind. The older one leaves.
+- **Turning it on** puts the preset that was showing before back in front of the current one, or a random one where there is none. butterchurn can only bring a preset in over what is in front.
+- **Mix** is the front preset's share of the picture, 10% to 90%.
+- **By hand or by the music.** butterchurn holds two presets at most, so a third drops the oldest in one frame. A change made by hand first lets the pair settle on the front preset (0.35 s), so nothing jumps. A change the music asked for skips that, so the cut lands on the beat.
+- **Cost.** Two presets take about as long to draw as both do alone.
+- **Not every pair looks good.** Both presets draw into one shared picture, so some pairs go muddy or dark. That is what saved pairs are for.
+
+Holding a melt and shaping it both reach into butterchurn's renderer (`blendStartTime`, `blendDuration`, `blendPattern`), which is not a public interface. `milkdrop-stage.tsx` checks every field it needs (`meltOf`) and draws one preset at a time if any is missing. Check it when the butterchurn pin moves; `e2e/visualizer.spec.ts` fails if the hold stops working.
+
+## Melt shapes
+
+Every melt follows a shape: the parts of the picture that take the new preset first. Two held presets meet along the same shape.
+
+```text
+wipe  circle  diamond  clouds  curtain  blinds  columns  checkerboard
+spiral  clock  rings  corner  cross  star  waves
+```
+
+- butterchurn has three patterns of its own and picks one at random. `blend-shapes.ts` writes these fifteen over the same two arrays.
+- **Melt shape** in Your settings is one shape every time, or a new one for each melt (the default).
+- Each melt has a seed, which picks the shape when the choice is random and draws its details (the angle of a wipe, the number of rings). The same seed always draws the same picture.
+- **New split** (the dice button, or `R`) draws the line between two held presets again.
+- The shape is drawn on butterchurn's warp mesh, 48 by 36 cells, so its edges are soft and fine patterns are coarse.
+
+## Saved pairs
+
+A pair that looks good can be kept: the bookmark button on the preset bar, or Save this pair in Your settings.
+
+- A saved pair keeps its two presets, which is in front, its mix, its shape and its seed, so it comes back as it was.
+- Saved pairs head the preset picker. Picking one turns two presets on.
+- Up to 40, in this browser only. Saving the same two again updates how they are drawn.
+
+## Song title
+
+With **Song title on a new track** on, the title flies across the picture when a song starts (`launchSongTitleAnim`), as MilkDrop does. Off by default. The stage in the Listening room dock does not show it.
 
 ## What stays on Musimo's side
 
@@ -34,13 +102,18 @@ Paths are under `frontend/src/`. `features/visualizer/butterchurn.d.ts` types th
 | `musimo.now-playing-size`              | small or large docked stage, toggled with S          |
 | `musimo.visualizer-auto`               | on or off: whether the preset changes with the music |
 | `musimo.visualizer-preset`             | the chosen preset's name, walked with `[` and `]`    |
+| `musimo.visualizer-behind`             | the preset that was showing before it                |
+| `musimo.visualizer-two`                | on or off: two presets at once, toggled with T       |
+| `musimo.visualizer-mix`                | the front preset's share while two show, 0.1 to 0.9  |
+| `musimo.visualizer-shape`              | the melt shape chosen, or `random`                   |
+| `musimo.visualizer-split`              | the shape and seed in use, as `shape:seed`           |
+| `musimo.visualizer-pairs`              | the saved pairs, as JSON                             |
+| `musimo.visualizer-titles`             | on or off: the song title on a new track             |
 | `musimo.now-playing-visualizer-notice` | the one-time notice shown where WebGL 2 is missing   |
 
-A stored preset name the pack does not have starts on the default, `Flexi, martin + geiss - dedicated to the sherwin maxawow`.
+A stored preset name the packs do not have starts on the default, `Flexi, martin + geiss - dedicated to the sherwin maxawow`. A saved pair whose presets are gone is dropped.
 
 [Your settings, Visualizer](settings.md#visualizer) shares this state through `useNowPlayingPopout()`, so it and an open stage never disagree.
-
-The pickers show only a preset's title (`Cauldron`, not `Geiss - Cauldron - painterly 2 (saturation remix)`), A to Z, and `[` and `]` walk that order. The full name is what is stored, and the tooltip shows it to credit the authors. On a touch screen the preset name is a button that opens a sheet.
 
 ## Changing with the music
 
@@ -58,7 +131,8 @@ silence               stay
 
 - A big hit is the fast average rising 0.12 above the slow one.
 - The cut lands on a kick, or after a short wait when none comes.
-- Presets are split into three piles by how hard their equations follow the beat (`visualizer-scenes.ts`). A big hit picks from the loud pile, a quieter stretch from the quiet pile, anything else from the middle. Never the preset already showing.
+- Presets are split into three piles by how hard their equations follow the beat. A big hit picks from the loud pile, a quieter stretch from the quiet pile, anything else from the middle. Never the preset already showing. The base pack was sorted by hand (`visualizer-scenes.ts`). The other packs were sorted by counting how often each preset's equations read the bass attack, then the bass, then the mids (`visualizer-scenes-more.ts`); the same count agrees with the hand sorting for 84 of the base pack's 107.
+- With two presets at once, each change swaps one of the two.
 - Picking a preset yourself starts the wait again and melts over 2.7 seconds.
 - Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
 
