@@ -51,7 +51,7 @@ test('live Ollama interprets, refines and applies real library songs through the
     await request.put('/api/player/queue', { data: { ids: [], current: '', position: 0 } })
     await page.goto('/music-bot')
     const box = page.getByRole('textbox', { name: /^Ask .+ for music$/ })
-    await box.fill('Queue an hour of my favourite 90s music, excluding songs played today.')
+    await box.fill('An hour of my favourite 90s music, excluding songs played today.')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const proposal = page.getByRole('list', { name: 'Proposed songs' })
     await expect(proposal.getByRole('listitem')).toHaveCount(2, { timeout: 100_000 })
