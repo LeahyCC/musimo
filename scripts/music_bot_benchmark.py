@@ -17,9 +17,13 @@ from mutagen.wave import WAVE
 from backend.core.store import Store
 from backend.library.bot_plan import BotRequest, SearchPlan
 from backend.library.bot_select import Selector
+from backend.library.engine_contract import CONTRACT_VERSION, Context, Intent
 from backend.library.index import Library
 from backend.library.music_bot import MusicBot
 from backend.library.player import Player
+
+# "An hour" as the chat writes it: a whole-list length, with target_seconds left at 0.
+HOUR = {"mode": "about", "seconds": 3600}
 
 
 class MeasuredBot(MusicBot):
@@ -55,6 +59,20 @@ class MeasuredBot(MusicBot):
                 self.diagnostics["thinking_characters"] = len(str(message.get("thinking", "")))
                 self.diagnostics["raw_content"] = message.get("content")
         return result
+
+
+def open_card(bot: MusicBot, intent: object) -> str:
+    """Store a list as the page does for a search answer. An edit needs one to act on."""
+    proposal = bot.proposals.create(intent, lambda: False)["proposal"]
+    assert isinstance(proposal, dict)
+    return str(proposal["id"])
+
+
+def close_cards(bot: MusicBot) -> None:
+    """Drop every stored list. A follow-up that names no proposal is shown the latest stored
+    one in place of its `previous`, so a card left behind would leak into later cases."""
+    with bot.store.lock:
+        bot.store.db.execute("DELETE FROM bot_proposals")
 
 
 async def broaden(
@@ -108,7 +126,7 @@ async def broaden(
             None,
             ["Harbor"],
             ["Harbor", "Orchard"],
-            {"target_seconds": 3600, "favourites": True, "exclude_played_days": 1},
+            {"total_length": HOUR, "favourites": True, "exclude_played_days": 1},
         ),
         (
             "paraphrase-favourites",
@@ -149,7 +167,7 @@ async def broaden(
             base,
             ["Harbor"],
             ["Harbor", "Orchard"],
-            {"scope": "library", "add_count": 1, "exclude_played_days": 1},
+            {"scope": "library", "exclude_played_days": 1},
         ),
         (
             "add-paraphrase",
@@ -157,7 +175,7 @@ async def broaden(
             base,
             ["Harbor"],
             ["Harbor", "Orchard"],
-            {"add_count": 1},
+            {},
         ),
         (
             "change-artist",
@@ -237,6 +255,22 @@ async def broaden(
         ),
     ]
     for name, prompt, previous, proposal, expected, fields in cases:
+        # Adding songs is an edit of a stored list, so these two cases open one first, holding
+        # exactly the proposal's songs. It is made before the clock starts.
+        adds = name.startswith("add-")
+        card = None
+        if adds:
+            assert previous is not None
+            card = open_card(
+                bot,
+                Intent(
+                    contract_version=CONTRACT_VERSION,
+                    action="search",
+                    scope="library",
+                    filters=previous.search().filters,
+                    context=Context(keep_ids=[ids[title] for title in proposal], add_count=0),
+                ).model_dump(),
+            )
         started = time.perf_counter()
         row: dict[str, object] = {
             "model": model,
@@ -251,6 +285,7 @@ async def broaden(
                     previous=previous,
                     proposal_ids=[ids[name] for name in proposal],
                     queue_ids=[ids["Orchard"], ids["Today"]],
+                    proposal_id=card,
                 )
             )
             query = SearchPlan.model_validate(result["plan"])
@@ -262,6 +297,20 @@ async def broaden(
             )
             if name.startswith("conflicting-") and query.action == "clarify" and not found:
                 correct = True
+            if adds:
+                # The plan does not say a song was added. The stored revision does.
+                stored = result["stored"]
+                assert isinstance(stored, dict)
+                revision = stored["proposal"]
+                context = revision["intent"]["context"]
+                edit = {"revision": revision["revision"], "add_count": context["add_count"]}
+                kept = [ids[title] for title in proposal]
+                correct = (
+                    correct
+                    and edit == {"revision": 2, "add_count": 1}
+                    and revision["ids"][: len(kept)] == kept
+                )
+                row["edit"] = edit
             row.update(
                 correct=correct,
                 plan=query.model_dump(),
@@ -275,6 +324,7 @@ async def broaden(
         row["diagnostics"] = bot.diagnostics
         rows.append(row)
         print(json.dumps(row), flush=True)
+        close_cards(bot)
 
 
 async def measure(url: str, models: list[str]) -> dict[str, object]:
@@ -345,6 +395,7 @@ async def measure(url: str, models: list[str]) -> dict[str, object]:
                     for phase in ["warm" if model in loaded else "cold", "warm-repeat"]:
                         previous: SearchPlan | None = None
                         proposal: list[str] = []
+                        card: str | None = None
                         for name, prompt in [
                             (
                                 "acceptance",
@@ -354,6 +405,7 @@ async def measure(url: str, models: list[str]) -> dict[str, object]:
                             ("follow-up", "remove that artist"),
                             ("audio-required", "make the rest calmer"),
                         ]:
+                            answered: object = None
                             started = time.perf_counter()
                             row: dict[str, object] = {"model": model, "phase": phase, "case": name}
                             try:
@@ -364,6 +416,7 @@ async def measure(url: str, models: list[str]) -> dict[str, object]:
                                         proposal_ids=proposal,
                                         current_id=ids["Harbor"],
                                         reference_id=ids["Harbor"],
+                                        proposal_id=card,
                                     )
                                 )
                                 query = SearchPlan.model_validate(result["plan"])
@@ -379,7 +432,7 @@ async def measure(url: str, models: list[str]) -> dict[str, object]:
                                     query.action == "unsupported"
                                     if name == "audio-required"
                                     else set(found) == set(expected)
-                                    and query.target_seconds == 3600
+                                    and query.model_dump()["total_length"] == HOUR
                                     and query.favourites
                                     and query.exclude_played_days == 1
                                     and query.year_from == 1990
@@ -391,12 +444,19 @@ async def measure(url: str, models: list[str]) -> dict[str, object]:
                                     summary=result["summary"],
                                 )
                                 previous, proposal = query, found
+                                if query.action == "search" and found and "stored" not in result:
+                                    answered = result["intent"]
                             except Exception as exc:
                                 row.update(correct=False, error=str(exc))
                             row["seconds"] = round(time.perf_counter() - started, 3)
                             row["diagnostics"] = bot.diagnostics
                             rows.append(row)
                             print(json.dumps(row), flush=True)
+                            # The page stores a search answer as the open card, and the next
+                            # request names it. An edit is stored already. Not timed.
+                            if answered is not None:
+                                card = open_card(bot, answered)
+                        close_cards(bot)
                     await broaden(bot, ids, model, rows)
         finally:
             store.close()
