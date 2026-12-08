@@ -234,12 +234,13 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 
 ## The chat route
 
-`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output` (one repair try), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema`, which leaves out filters whose recipe is off. The `SearchPlan` chat path runs instead when the `music_bot_legacy_chat` setting is on (default off).
+`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output` (one repair try), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema`, which leaves out filters whose recipe is off.
 
 - `scope` (`library`, `proposal` or `queue`), when set, replaces the model's reading of the words.
 - The server's shown-song memory replaces any `shown_ids` in the body.
 - `generation_seed` (optional) repeats a library selection. The reply carries the seed it drew, or null.
 - Follow-ups name the open proposal in `proposal_id`. Edits go through the edits route, and the reply's `stored` is the revision the server wrote.
+- `previous` (optional) is the last reply's `plan`. It is read only when the body has no `proposal_id`: the latest stored proposal wins, and with none stored its filters are what the follow-up keeps. The page sends it that way after a search that found no songs, since an empty result stores no proposal.
 - "pause", "stop", "resume", "carry on", "skip" and "skip this" are answered before any Ollama call.
 - No model chosen, model gone, bot busy and Ollama unreachable stay HTTP errors, because the page locks the composer on them. A timeout or a bad model answer is a chat reply.
 - The model cannot submit SQL, paths or song ids. Library tags are data, never instructions. Model output is untrusted even when it matches the schema.

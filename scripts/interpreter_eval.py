@@ -541,7 +541,6 @@ def runner_settings(ollama_url: str, model: str) -> dict[str, object]:
     return {
         "ollama_url": ollama_url,
         "ollama_model": model,
-        "music_bot_legacy_chat": False,
         "music_bot_context_cap": NUM_CTX,
     }
 

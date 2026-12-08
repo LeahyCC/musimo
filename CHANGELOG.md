@@ -12,6 +12,12 @@
 - Four presets that never drew are left out: two stop while they load and two only draw black. One of them, `Flexi + Martin - astral projection`, was in the base pack, so choosing it used to do nothing.
 - The command palette has Two visualizer presets at once, New visualizer split and Save this visualizer pair.
 
+### Music bot
+
+- The old search-plan chat path is gone, with its prompt and the `music_bot_legacy_chat` setting. It was kept for one release in 0.5.0 and was off by default. A saved value from an older install is ignored, and `MUSIMO_MUSIC_BOT_LEGACY_CHAT` no longer does anything. The prompt and schema the model sees are unchanged (#179)
+- A chat request's `generation_seed` repeats a library search again, as the API docs say. The interpreter path dropped it and drew a fresh seed.
+- A browser's `previous` plan is still read when no proposal is stored, so a follow-up to a search that found nothing keeps its filters.
+
 ## 0.5.1 (2026-11-28)
 
 - The schema sent to the model leaves out every filter whose analysis is off: tempo and energy with no tempo recipe, energy with `audio_energy` off, and `filters.sound` with no text-aligned embedding. Models filled those keys anyway, so a plain search came back refused. The prompt still tells the model to answer unsupported for those requests, and with the key gone that prompt line is the only thing steering it; a reply that sends an off filter anyway is still refused.
