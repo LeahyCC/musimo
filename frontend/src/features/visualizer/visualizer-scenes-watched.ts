@@ -477,13 +477,12 @@ export const WATCHED_HARD_PRESETS = [
 /**
  * Presets that drew black, or never appeared, on the machine that watched them. Nothing was seen,
  * so there is nothing to file: they are in no pile and the music never picks one. They are still
- * in the picker, since a preset that is black on one graphics card can draw on another.
+ * in the picker, since a preset that is black here can draw on another graphics card, or with
+ * other music. One that is black for most people is taken out of the app instead
+ * (`BROKEN_PRESETS`), and then it is not watched or listed here.
  */
 export const WATCHED_UNSEEN_PRESETS = [
-  'Geiss - Spiral Artifact',
   'Zylot - In death there is life (Geiss Layered Mix)',
-  'beta106i - Burning Form (Seething Mass) - mash0000 - fire paint easter egg internals',
-  'martin - shifter - armorial bearings of robotopia',
   'shifter - dark tides bdrv mix',
   'shifter - dark tides bdrv mix 2',
 ] as const

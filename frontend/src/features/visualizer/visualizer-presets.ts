@@ -18,15 +18,24 @@ import {
 export type PresetPack = 'base' | 'extra' | 'image' | 'md1'
 
 /**
- * Presets in the packs that do not draw here, found by loading every one in Chromium. The first
- * two stop while their equations compile ("float unrepresentable in integer range"), and the last
- * two only ever draw black. They are left out of every list, so nothing can land on one.
+ * Presets in the packs that are left out of every list, so nothing can land on one.
+ *
+ * The first four do not draw anywhere, found by loading every one in Chromium: two stop while
+ * their equations compile ("float unrepresentable in integer range") and two only ever draw
+ * black. The last three draw black on Direct3D, which is what Chrome and Edge draw with on
+ * Windows, and draw on OpenGL, Vulkan and the software renderer. They were found by watching
+ * every preset on a graphics card (`scripts/watch-presets.ts`). They are out for everyone and
+ * not only on Windows: the app does not ask what draws its pictures, and a preset that is black
+ * for most people on Windows is not worth a list of its own.
  */
 export const BROKEN_PRESETS: readonly string[] = [
   'Flexi + Martin - astral projection',
   'Rovastar & Loadus + Zylot - FractalDrop (Spark Machine v2.0)',
   '_Mig_009',
   'Idiot - Star Of Annon',
+  'Geiss - Spiral Artifact',
+  'beta106i - Burning Form (Seething Mass) - mash0000 - fire paint easter egg internals',
+  'martin - shifter - armorial bearings of robotopia',
 ]
 
 // The packs overlap (the MilkDrop 1 pack repeats presets from the other three), so a preset
@@ -168,7 +177,7 @@ export const presetOrDefault = (name: string) => (PACK_OF.has(name) ? name : DEF
 /**
  * Which presets "Change with the music" picks from, and so which sorting it trusts.
  *
- *   sorted   the base pack's 106, in the piles they were first given: a count of how often each
+ *   sorted   the base pack's 105, in the piles they were first given: a count of how often each
  *            preset's equations read the bass (`visualizer-scenes.ts`). Where a browser starts.
  *   all      every preset that drew when it was watched, in the pile it earned
  *            (`visualizer-scenes-watched.ts`). The base pack is in there too, sorted again with

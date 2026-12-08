@@ -632,7 +632,7 @@ test('the music picks from the original set until all of them are asked for', as
   await expect(pool).toBeEnabled()
   await expect(pool).toHaveValue('sorted')
   // The two sizes are counted from the piles, so a pack that changes shows here.
-  await expect(pool.locator('option')).toHaveText(['The original set (106)', 'All of them (462)'])
+  await expect(pool.locator('option')).toHaveText(['The original set (105)', 'All of them (462)'])
   await pool.selectOption('all')
   expect(await page.evaluate(() => localStorage.getItem('musimo.visualizer-auto-pool'))).toBe('all')
   await page.reload()

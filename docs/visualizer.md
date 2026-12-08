@@ -41,19 +41,22 @@ Paths are under `frontend/src/`. `features/visualizer/butterchurn.d.ts` types th
 
 ## The presets
 
-468 presets from butterchurn's four packs. The base pack comes with the stage. Each of the others is a file of its own, fetched the first time a preset in it is wanted, and all three are fetched three seconds after the stage starts drawing so a later change does not wait.
+465 presets from butterchurn's four packs. The base pack comes with the stage. Each of the others is a file of its own, fetched the first time a preset in it is wanted, and all three are fetched three seconds after the stage starts drawing so a later change does not wait.
 
 ```text
 pack     presets   file                     gzipped
-base       106     with the stage (1.1 MB)   233 KB
-extra      185     1.3 MB                    234 KB
-image      150     1.0 MB + 0.2 MB pictures  316 KB
+base       105     with the stage (1.1 MB)   233 KB
+extra      184     1.3 MB                    234 KB
+image      149     1.0 MB + 0.2 MB pictures  316 KB
 md1         27     0.3 MB                     52 KB
 ```
 
 - The MilkDrop 1 pack repeats presets from the other three. A preset is loaded from the first pack that has it, in the order above.
 - The image pack's presets draw with pictures, which arrive with the pack (`loadExtraImages`).
-- Four presets do not draw and are left out of every list (`BROKEN_PRESETS`). Two stop while their equations compile and two only draw black. One of them, `Flexi + Martin - astral projection`, is in the base pack. They were found on Chromium's software renderer. Six more drew black when every preset was [watched on a graphics card](#sorting-by-watching), three of them only on Direct3D. Those six are still in the picker.
+- Seven presets are left out of every list (`BROKEN_PRESETS`). The table above does not count them.
+  - Four do not draw anywhere. Two stop while their equations compile and two only draw black. One of them, `Flexi + Martin - astral projection`, is in the base pack. They were found on Chromium's software renderer.
+  - Three draw black on Direct3D, which is what Chrome and Edge draw with on Windows, and draw on the other renderers tried: `Geiss - Spiral Artifact` (base pack), `beta106i - Burning Form (Seething Mass) - mash0000 - fire paint easter egg internals` and `martin - shifter - armorial bearings of robotopia`. They were found when every preset was [watched on a graphics card](#sorting-by-watching). They are out for everyone, not only on Windows: the app does not ask what draws its pictures.
+  - Three more drew black on that watch and are still in the picker.
 - The pickers show a short label, A to Z, and `[` and `]` walk that order. The first preset with a title keeps it bare (`Cauldron`, not `Geiss - Cauldron - painterly 2 (saturation remix)`). The packs hold many mixes of one preset, so a later one adds what sets it apart: `Hurricane Nightmare (Relief Mix)`. The full name is what is stored, and the tooltip shows it to credit the authors. On a touch screen the preset name is a button that opens a sheet.
 
 ## Two presets at once
@@ -142,7 +145,7 @@ Follow the song        the song's parts and its beat  ──► a change where a
 
 Classic hears every frame. Follow the song hears only while something uses it (the timing, a moving mix, split or speed, or a trace), so with those off a frame costs what it did before; switched on mid-song it takes a few seconds to find the beat. Whichever is chosen:
 
-- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music starts with the base pack's 106 (see [which presets the music picks from](#which-presets-the-music-picks-from)).
+- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music starts with the base pack's 105 (see [which presets the music picks from](#which-presets-the-music-picks-from)).
 - With two presets at once, each change swaps one of the two.
 - Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
 - With reduced motion set on the device, Classic is used at its calm pace (a change at most every 8 s, melting over 2.7 s), whatever is chosen, and nothing moves between changes.
@@ -151,13 +154,13 @@ Classic hears every frame. Follow the song hears only while something uses it (t
 
 ```text
 pool                   presets   how they were put in a pile
-original (default)       106     a count of the bass words in each preset's equations (visualizer-scenes.ts)
+original (default)       105     a count of the bass words in each preset's equations (visualizer-scenes.ts)
 all                      462     by watching each one draw (visualizer-scenes-watched.ts)
 ```
 
 - **Presets the music picks from** in Your settings switches between them. It is stored as `sorted` or `all`.
 - The original set is the base pack, in the piles it was given in October 2026: a ranking by how often each preset's equations read the bass attack, then the rest of the low end, cut in thirds. Nobody sorted a pile by eye.
-- All of them is every preset that drew when it was watched, the base pack included, filed by [watching it draw](#sorting-by-watching). Six drew black and are left out.
+- All of them is every preset that drew when it was watched, the base pack included, filed by [watching it draw](#sorting-by-watching). Three drew black and are left out.
 - The music starts with the original set until the watched piles have been looked at. To start with all, `autoPool` in `visualizer-presets.ts` returns `all` unless `sorted` is stored. After that the older lists and the setting can go.
 - This is only about what the music picks. The preset picker, `[` and `]`, and saved pairs always have every preset.
 
@@ -185,7 +188,7 @@ moves under 0.5                                   soft    it barely moves, whate
 kick 0.15 or more, and moves x kick 0.4 or more   hard    it moves, and a lot of that lands on the kick
 anything else                                     pulse   it moves, and the kick adds little
 
-soft 112     pulse 192     hard 158     in no pile 6 (they drew black)
+soft 112     pulse 192     hard 158     in no pile 3 (they drew black)
 ```
 
 What the numbers are worth. They were measured in December 2026 on an RTX 5090 through Direct3D 11, at 60 frames a second:
@@ -193,7 +196,8 @@ What the numbers are worth. They were measured in December 2026 on an RTX 5090 t
 - **The kick score follows the kick.** Of 21 presets, 12 scored 0.3 or more. Against the same loop with the kick taken out, all 12 fell, ten of them to 0.1 or less.
 - **Two watches of one preset mostly agree.** Movement differs by 4% as a rule and by 22% or more one time in ten. The kick score differs by 0.02 as a rule and by 0.09 or more one time in ten. 27 of 462 presets (6%) would land in a different pile on one watch than on the other, mostly presets that start from a random picture. Moving the lines does not change that.
 - **The older piles were close to chance.** Watching puts 41 of the base pack's 104 where the October count had them (39%), and 156 of the other 358 where the December count had them (44%). Three piles agree a third of the time by luck. The "84 of 107" this page used to quote was one word count agreeing with the other.
-- **Six presets drew black** and are in no pile, so the music never picks one from the pool of all. They are still in the picker. Three are black only on Direct3D, which is what Chrome and Edge draw with on Windows, and draw on OpenGL, Vulkan and the software renderer the browser tests use: `Geiss - Spiral Artifact`, `beta106i - Burning Form (Seething Mass) - mash0000 - fire paint easter egg internals` and `martin - shifter - armorial bearings of robotopia`. Two drew black against this loop on every renderer tried: `shifter - dark tides bdrv mix` and `shifter - dark tides bdrv mix 2`. `Zylot - In death there is life (Geiss Layered Mix)` draws one thin line on the others and nothing on Direct3D. `Spiral Artifact` and `dark tides bdrv mix 2` are in the base pack, so the original set can still land on them.
+- **Six presets drew black, and three of them were taken out of the app.** Those three are black only on Direct3D, which is what Chrome and Edge draw with on Windows, and draw on OpenGL, Vulkan and the software renderer the browser tests use: `Geiss - Spiral Artifact`, `beta106i - Burning Form (Seething Mass) - mash0000 - fire paint easter egg internals` and `martin - shifter - armorial bearings of robotopia`. They are in `BROKEN_PRESETS` now, so they are no longer watched and no longer in the score file.
+- **The other three are in no pile**, so the music never picks one from the pool of all. They are still in the picker. Two drew black against this loop on every renderer tried: `shifter - dark tides bdrv mix` and `shifter - dark tides bdrv mix 2`. `Zylot - In death there is life (Geiss Layered Mix)` draws one thin line on the others and nothing on Direct3D. `dark tides bdrv mix 2` is in the base pack, so the original set can still land on it.
 - **Three presets flash most of the picture many times a second**: `yin - 315 - Ocean of Light (yo im peakin yo Eo.S.-Phat)`, `raron - a grayish blob - mash0000 - pungent gastric automata cloud fumigation` and `Geiss - Skin Dots Multi-layer 3`. Their movement scores are 10 to 17, where the middle preset scores 1.1. Nothing is done about them yet.
 
 What it does not show:
@@ -214,9 +218,10 @@ docker image rm musimo:ci-piles
 
 - It needs an isolated stack: it copies the clip into that stack's music folder and plays it. It refuses port 8765.
 - It starts Chromium with the graphics card switched on (`--enable-gpu --ignore-gpu-blocklist`, and `--use-angle=d3d11` on Windows) and writes the renderer into the score file. Headless Chromium draws on a software renderer otherwise. Sound is muted.
-- All 468 take about 50 minutes with six pages at once. Leave the machine alone while it runs. A preset watched at under 58 frames a second is watched again, up to three times, and the slowest run is written beside its scores. A few heavy presets never reach 58 beside five others: watch those again alone with `--only <a JSON list of names> --workers 1`, which leaves every other score as it was. A unit test fails while any score in the file is from a slow watch.
+- A watch of every preset takes about 50 minutes with six pages at once. Leave the machine alone while it runs. A preset watched at under 58 frames a second is watched again, up to three times, and the slowest run is written beside its scores. A few heavy presets never reach 58 beside five others: watch those again alone with `--only <a JSON list of names> --workers 1`, which leaves every other score as it was. A unit test fails while any score in the file is from a slow watch.
 - `--no-kick` plays the same loop with the kick taken out, `--every 23` watches one preset in 23, `--runs 1` watches each once, and `--frames <folder>` keeps every frame's numbers. With `--every` or `--no-kick` it asks for `--out <file>`, so a partial watch cannot replace the stored scores.
 - A preset that draws black or never appears is listed in the score file and in `WATCHED_UNSEEN_PRESETS`, and is in no pile. It is watched again on the next run.
+- To take such a preset out of the app, add it to `BROKEN_PRESETS`, delete it from the score file's `black` list (and from `visualizer-scenes.ts` if it is in the base pack), and run `presets:piles`. The unit tests fail until all of those agree.
 
 ### Classic
 
@@ -277,7 +282,7 @@ newest samples  ──► five bands ──► onsets ──► tempo and the ne
 
 - **A stored beat and downbeat grid.** Beat This! already runs in the audio worker (`worker/audio_worker/beat.py`) and finds every beat, but only the tempo is kept (`tempo_bpm`). Keeping the beat times and which of them start a bar would let changes land on true bar lines from the first second, with no warm-up and no guessing. It needs a column or table for the grid (a few hundred numbers a song), the worker result and lease contract to carry it, a route that gives one song's grid to the player, and a fallback to the live beat for songs that have not been analysed.
 - **One song's tempo for the player.** No route gives the playing song's `tempo_bpm` (only the analysis page's lists do), so the live beat cannot be seeded from it. It would settle the half or double choice sooner.
-- **Starting with all 468.** The watched piles are built (see [sorting by watching](#sorting-by-watching)) but the music still starts with the original set. Once the watched piles have been looked at, the start can move to all and the older lists can go.
+- **Starting with all of them.** The watched piles are built (see [sorting by watching](#sorting-by-watching)) but the music still starts with the original set. Once the watched piles have been looked at, the start can move to all and the older lists can go.
 - **Watching against more than a drum loop.** One clip says how a preset takes a kick. It does not say how it looks under a pad or a voice, where nothing hits.
 - **Which beat starts a bar, by ear.** Kicks tend to fall on beats one and three. Counting where the low end lands could correct a count that is one beat off, though not one that is two off.
 

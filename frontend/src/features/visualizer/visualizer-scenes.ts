@@ -1,7 +1,8 @@
 // How strongly each preset's equations listen for a beat: bass attack, then the rest of
 // the low end. The quiet third, the middle third, and the loud third. organic12 has no
 // source file in the pack, so it sits in the middle. "Flexi + Martin - astral projection" was in
-// the middle pile until it turned out not to load (see `BROKEN_PRESETS`).
+// the middle pile until it turned out not to load, and "Geiss - Spiral Artifact" until it turned
+// out to draw black on Windows (see `BROKEN_PRESETS`).
 //
 // These are the base pack only, and they are what "Change with the music" picks from to begin
 // with. Every preset, these included, is sorted again in `visualizer-scenes-watched.ts`, by
@@ -56,7 +57,6 @@ export const PULSE_PRESETS = [
   "TonyMilkdrop - Magellan's Nebula [Flexi - you enter first + multiverse]",
   'Rovastar - Oozing Resistance',
   '_Geiss - Desert Rose 2',
-  'Geiss - Spiral Artifact',
   'Martin - acid wiring',
   'martin - another kind of groove',
   'martin - castle in the air',

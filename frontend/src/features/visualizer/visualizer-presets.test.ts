@@ -41,7 +41,7 @@ describe('visualizer presets', () => {
 describe('preset packs', () => {
   it('lists every pack once, without the presets that do not draw', () => {
     expect(new Set(PRESET_NAMES).size).toBe(PRESET_NAMES.length)
-    expect(PRESET_NAMES).toHaveLength(468)
+    expect(PRESET_NAMES).toHaveLength(465)
     for (const name of BROKEN_PRESETS) {
       expect(PRESET_NAMES).not.toContain(name)
       expect(presetPack(name)).toBeUndefined()
