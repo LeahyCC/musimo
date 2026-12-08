@@ -212,7 +212,7 @@ class SearchPlan(BaseModel):
         "user could send next, in their words. Otherwise [].",
     )
     # Song characteristics. Empty unless the matching recipe is on; the service clears them
-    # otherwise, and the system prompt says when they may be filled.
+    # otherwise.
     tempo: Literal["", "slow", "medium", "fast"] = ""
     tempo_min: int | None = Field(default=None, ge=1, le=999)
     tempo_max: int | None = Field(default=None, ge=1, le=999)
@@ -220,8 +220,8 @@ class SearchPlan(BaseModel):
     energy_compared: Literal["", "calmer", "more_intense"] = ""
     tempo_compared: Literal["", "slower", "faster"] = ""
     sound: str = Field(default="", max_length=120)
-    # Carried by the engine's reply and a client's previous plan. Left out of the schema sent to
-    # the legacy chat model, whose prompt never asks for it.
+    # Carried by the engine's reply and a client's previous plan; older clients never send it.
+    # Left out of the JSON schema, a leftover from the old chat path's model schema.
     total_length: SkipJsonSchema[TotalLength | None] = None
 
     @model_validator(mode="after")

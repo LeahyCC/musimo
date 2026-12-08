@@ -272,18 +272,18 @@ The licences of the analysis pieces are in [third-party notices](../THIRD_PARTY_
 
 ## Where the code is
 
-| Path                                                                     | Job                                                                |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `backend/core/audio_recipes.py`                                          | Recipe registry and the settings check                             |
-| `backend/core/schema.py`                                                 | The tables                                                         |
-| `backend/core/store.py`                                                  | Drops a removed song's rows                                        |
-| `backend/library/audio_profile.py`                                       | Rows, lease and queue, energy bands, cosine                        |
-| `backend/api/audio_worker_api.py`                                        | The internal lease routes                                          |
-| `backend/library/bot_plan.py`, `bot_prompts.py`, `bot_select.py`         | `SearchPlan`, `AudioGates`, `system_prompt`, `MusicBot.resolve`    |
-| `backend/library/selection.py`                                           | The seeded draw and the refinement order                           |
-| `backend/library/audio_analysis.py`, `backend/api/audio_analysis_api.py` | The Song analysis page's service and routes                        |
-| `frontend/src/features/analysis/`                                        | The page                                                           |
-| `worker/`                                                                | Both images; `audio_worker/beat.py`, `recipe.py` and `pipeline.py` |
-| `scripts/enqueue_audio_trial.py`                                         | The other way to queue work (`--all` asks first)                   |
+| Path                                                                     | Job                                                                     |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `backend/core/audio_recipes.py`                                          | Recipe registry and the settings check                                  |
+| `backend/core/schema.py`                                                 | The tables                                                              |
+| `backend/core/store.py`                                                  | Drops a removed song's rows                                             |
+| `backend/library/audio_profile.py`                                       | Rows, lease and queue, energy bands, cosine                             |
+| `backend/api/audio_worker_api.py`                                        | The internal lease routes                                               |
+| `backend/library/bot_plan.py`, `bot_prompts.py`, `bot_select.py`         | `SearchPlan`, `AudioGates`, `interpretation_prompt`, `MusicBot.resolve` |
+| `backend/library/selection.py`                                           | The seeded draw and the refinement order                                |
+| `backend/library/audio_analysis.py`, `backend/api/audio_analysis_api.py` | The Song analysis page's service and routes                             |
+| `frontend/src/features/analysis/`                                        | The page                                                                |
+| `worker/`                                                                | Both images; `audio_worker/beat.py`, `recipe.py` and `pipeline.py`      |
+| `scripts/enqueue_audio_trial.py`                                         | The other way to queue work (`--all` asks first)                        |
 
 Run logs from October 2026 are in [history](history/song-analysis-runs.md).

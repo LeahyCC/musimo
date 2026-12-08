@@ -14,9 +14,6 @@ if TYPE_CHECKING:
 from http import HTTPStatus
 
 import httpx
-from pydantic import (
-    ValidationError,
-)
 
 from backend.core.audio_recipes import Recipe, recipe_for
 from backend.core.store import Store
@@ -77,7 +74,6 @@ from backend.library.bot_plan import (
     widen_single_bpm as widen_single_bpm,
 )
 from backend.library.bot_prompts import interpretation_prompt as interpretation_prompt
-from backend.library.bot_prompts import system_prompt as system_prompt
 from backend.library.bot_select import SelectMixin
 from backend.library.player import LibraryView, Player
 from backend.library.selection import (
@@ -134,7 +130,11 @@ class MusicBot(SelectMixin, OllamaMixin):
         return scalar, embedding
 
     def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, object]]:
-        """Up to 12 songs of context for the model, with no paths or raw ids."""
+        """Up to 12 songs of context for the model: id, title, artist, genre and year.
+
+        The raw library id goes to the model too. The model names songs by title and artist, so
+        it never hands an id back. File paths are never sent.
+        """
         return [
             {
                 key: str(view.by_song[sid].get(key, ""))[:120]
@@ -343,6 +343,15 @@ class MusicBot(SelectMixin, OllamaMixin):
             intent = intent.model_copy(
                 update={"context": intent.context.model_copy(update=context_overrides)}
             )
+        # A seed in the request repeats a library selection. The engine refuses a seed on any
+        # other scope, so it is only passed on for a library search.
+        if (
+            request.generation_seed is not None
+            and intent.seed is None
+            and intent.action == "search"
+            and intent.scope == "library"
+        ):
+            intent = intent.model_copy(update={"seed": request.generation_seed})
         return intent
 
     async def _run_edit(
@@ -421,87 +430,6 @@ class MusicBot(SelectMixin, OllamaMixin):
         except EngineError as exc:
             intent = intent.model_copy(update={"action": "unsupported", "explanation": exc.message})
             return Engine(self).run(intent)
-
-    async def _legacy_chat(self, request: BotRequest) -> dict[str, object]:
-        """The old SearchPlan chat path, kept behind a setting for one release."""
-        settings = self.store.current()
-        options = await self.chat_options(settings.ollama_model)
-        num_ctx = await self.chat_context(settings.ollama_model)
-        prompt = system_prompt(*self.active_recipes())
-        view = await asyncio.to_thread(self.player.view)
-
-        def context(ids: list[str]) -> list[dict[str, object]]:
-            return [
-                {
-                    key: str(view.by_song[sid].get(key, ""))[:120]
-                    for key in ("id", "title", "artist", "genre", "year")
-                }
-                for sid in ids[:12]
-                if sid in view.by_song
-            ]
-
-        data = {
-            "current": context([request.current_id] if request.current_id else []),
-            "reference": context([request.reference_id] if request.reference_id else []),
-            "proposal": context(request.proposal_ids),
-            "upcoming": context(request.queue_ids),
-            "previous_filters": request.previous.model_dump(
-                exclude={
-                    "action",
-                    "explanation",
-                    "change_filters",
-                    "add_count",
-                    "allow_artists",
-                    "suggestions",
-                    "total_length",
-                }
-            )
-            if request.previous
-            else None,
-        }
-        reply = await self._json(
-            "POST",
-            "/api/chat",
-            {
-                **options,
-                "model": settings.ollama_model,
-                "stream": False,
-                "format": SearchPlan.model_json_schema(),
-                "options": {
-                    "temperature": 0,
-                    "num_predict": _NUM_PREDICT,
-                    "num_ctx": num_ctx,
-                    "seed": _CHAT_SEED,
-                },
-                "messages": _fitted_messages(
-                    prompt,
-                    [message.model_dump() for message in request.history],
-                    data,
-                    ("proposal", "upcoming"),
-                    request.prompt,
-                    num_ctx,
-                ),
-            },
-        )
-        message = reply.get("message") if isinstance(reply, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
-        if (
-            not isinstance(content, str)
-            or not isinstance(reply, dict)
-            or reply.get("done") is not True
-        ):
-            raise BotError("The model returned an incomplete plan. Retry or choose another model.")
-        try:
-            plan = SearchPlan.model_validate_json(content)
-        except ValidationError as exc:
-            raise BotError(
-                "The model returned an invalid plan. Nothing changed. Try another model."
-            ) from exc
-        # The server's memory of presented results decides what goes last, never the body.
-        remembered = request.model_copy(
-            update={"shown_ids": (await asyncio.to_thread(self.store.shown_memory))[1]}
-        )
-        return await asyncio.to_thread(self.resolve, plan, remembered)
 
     def _open_proposal(self, request: BotRequest) -> tuple[str, int] | None:
         """The proposal a follow-up applies to.
@@ -591,7 +519,7 @@ class MusicBot(SelectMixin, OllamaMixin):
             settings = self.store.current()
             if not settings.ollama_model:
                 raise BotError("Choose an installed Ollama model first.", 422)
-            command = None if settings.music_bot_legacy_chat else transport_command(request.prompt)
+            command = transport_command(request.prompt)
             if command is not None:
                 # A bare pause, resume or skip needs no model, so it answers before any
                 # Ollama call and still works when Ollama is down. The browser applies it.
@@ -604,14 +532,11 @@ class MusicBot(SelectMixin, OllamaMixin):
                         raise BotError(
                             "The selected model is no longer installed. Choose another.", 422
                         )
-                    if settings.music_bot_legacy_chat:
-                        result = await self._legacy_chat(request)
-                    else:
-                        result = await self._interpreted_chat(request)
+                    result = await self._interpreted_chat(request)
                 except BotError as exc:
-                    # The old path still raises. The new path answers, except where the page
-                    # locks on the HTTP error (no model, model gone, offline, busy).
-                    if settings.music_bot_legacy_chat or _stays_http(exc):
+                    # A failure is a chat reply, except where the page locks on the HTTP error
+                    # (no model, model gone, offline, busy).
+                    if _stays_http(exc):
                         raise
                     from backend.library.interpreter import Reply
 
@@ -637,7 +562,7 @@ class MusicBot(SelectMixin, OllamaMixin):
             return await self._reply(Reply("unsupported", exc.message))
 
     async def _interpreted_chat(self, request: BotRequest) -> dict[str, object]:
-        """New path: model -> Interpretation -> to_intent -> Engine.run."""
+        """Model -> Interpretation -> to_intent -> Engine.run."""
         from backend.library.engine import Engine
         from backend.library.engine_contract import EngineError
         from backend.library.interpreter import Reply

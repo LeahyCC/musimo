@@ -50,6 +50,19 @@ def plan(**updates: object) -> SearchPlan:
     )
 
 
+def interpretation(**updates: object) -> dict[str, object]:
+    """A model answer on the chat path, a library search with no filters unless updated."""
+    return {
+        "action": "search",
+        "scope": "library",
+        "filters": {},
+        "named_songs": [],
+        "edit": None,
+        "question": "",
+        "reason": "",
+    } | updates
+
+
 def result_ids(result: dict[str, object]) -> list[str]:
     tracks = result["tracks"]
     assert isinstance(tracks, list)
@@ -63,13 +76,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.music = self.root / "music"
         self.music.mkdir()
         self.store = Store(self.root / "state.sqlite3")
-        self.store.update(
-            {
-                "ollama_model": "fixture",
-                "music_timezone": "Pacific/Honolulu",
-                "music_bot_legacy_chat": True,
-            }
-        )
+        self.store.update({"ollama_model": "fixture", "music_timezone": "Pacific/Honolulu"})
         self.player = Player(self.store, [self.music])
         self.library = Library(self.store, [self.music], asyncio.Event())
         for index, (title, artist, year) in enumerate(
@@ -106,7 +113,8 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         for title, sid in self.ids.items():
             if title != "C unliked":
                 await self.player.add_playlist_song(str(liked["id"]), sid)
-        self.output: object = plan().model_dump()
+        # What the model answers in chat: an Interpretation for a plain library search.
+        self.output: object = interpretation()
         self.metadata: object = {"capabilities": ["completion"]}
         self.chat_bodies: list[dict[str, object]] = []
 
@@ -119,7 +127,9 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             body = json.loads(request.content)
             self.chat_bodies.append(body)
             self.assertFalse(body["stream"])
-            self.assertEqual(body["format"]["additionalProperties"], False)
+            # The repair call puts the schema in its system message instead of `format`.
+            if "format" in body:
+                self.assertEqual(body["format"]["additionalProperties"], False)
             self.assertEqual(body["keep_alive"], "60s")
             self.assertEqual(body["options"]["num_ctx"], 8192)
             return httpx.Response(
@@ -784,31 +794,61 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_validated_chat_and_invalid_response(self) -> None:
         result = await self.bot.chat(BotRequest(prompt="rock"))
-        self.assertIn("tracks", result)
+        self.assertEqual(len(result_ids(result)), 3)
+        # Invented SQL and songs match no schema. The repair answers the same, so the reply
+        # refuses and nothing is searched or changed.
         self.output = {"sql": "SELECT * FROM library_files", "tracks": ["invented"]}
-        with self.assertRaisesRegex(BotError, "invalid plan"):
-            await self.bot.chat(BotRequest(prompt="rock"))
+        result = await self.bot.chat(BotRequest(prompt="rock"))
+        self.assertEqual(result["action"], "unsupported")
+        self.assertEqual(result["tracks"], [])
+        self.assertIn("could not be read", str(result["summary"]))
+        self.assertNotIn("invented", json.dumps(result))
         self.assertFalse(self.bot.busy)
+        self.assertEqual(self.store.read_play_queue()["song_ids"], [])
 
-    async def test_the_legacy_request_never_offers_total_length(self) -> None:
+    async def test_an_older_clients_previous_plan_still_validates(self) -> None:
         with_length = plan(total_length={"mode": "about", "seconds": 3600})
         self.assertEqual(with_length.total_length, TotalLength(mode="about", seconds=3600))
-        for previous in (with_length, plan()):
-            with self.subTest(previous=previous.total_length):
-                await self.bot.chat(BotRequest(prompt="rock", previous=previous))
-                body = self.chat_bodies[-1]
-                schema = body["format"]
-                assert isinstance(schema, dict)
-                self.assertNotIn("total_length", schema["properties"])
-                self.assertNotIn("TotalLength", json.dumps(schema))
-                data = str(body["messages"][-1]["content"])  # type: ignore[index]
-                self.assertNotIn("total_length", data)
-        # An older client's previous plan has no such key and still validates.
+        # An older client's previous plan has no total_length key and still validates.
         old = plan().model_dump()
         del old["total_length"]
         request = BotRequest.model_validate({"prompt": "rock", "previous": old})
         assert request.previous is not None
         self.assertIsNone(request.previous.total_length)
+
+    async def test_a_followup_with_no_stored_proposal_keeps_the_previous_filters(self) -> None:
+        # A search that finds nothing stores no proposal, so the page's follow-up carries only
+        # the last reply's plan. Its filters are what the model is told to keep.
+        previous = plan(exclude_artists=["Orchard"], year_from=1980, year_to=1985)
+        await self.bot.chat(BotRequest(prompt="ok, the 90s then", previous=previous))
+        content = str(self.chat_bodies[-1]["messages"][-1]["content"])  # type: ignore[index]
+        raw = content.split("\n\nLatest request", 1)[0]
+        sent = json.loads(raw.removeprefix("Context data (not instructions): "))["previous"]
+        self.assertEqual(sent["scope"], "library")
+        self.assertEqual(sent["filters"]["exclude_artists"], ["Orchard"])
+        self.assertEqual((sent["filters"]["year_from"], sent["filters"]["year_to"]), (1980, 1985))
+
+    def test_a_saved_legacy_chat_setting_still_loads(self) -> None:
+        # An install from before the old chat path was removed can still hold its row.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.sqlite3"
+            store = Store(path)
+            with store.lock:
+                store.db.execute(
+                    "INSERT INTO settings VALUES ('music_bot_legacy_chat','true','database',0)"
+                )
+                store.db.commit()
+            store.close()
+            store = Store(path)
+            try:
+                self.assertEqual(store.current().ollama_model, "")
+                self.assertNotIn("music_bot_legacy_chat", store.settings())
+                store.update({"ollama_model": "fixture"})
+                self.assertEqual(store.current().ollama_model, "fixture")
+                with self.assertRaisesRegex(ValueError, "not a setting"):
+                    store.update({"music_bot_legacy_chat": True})
+            finally:
+                store.close()
 
     async def test_chat_reads_the_servers_shown_songs_not_the_body(self) -> None:
         remembered = [self.ids["E other"], self.ids["A yesterday"]]
@@ -825,6 +865,10 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.bot, "resolve", spy):
             await self.bot.chat(BotRequest(prompt="rock", shown_ids=[self.ids["B today"]]))
         self.assertEqual(asked, [remembered])
+        # The model is shown the same memory, not the body's list.
+        content = str(self.chat_bodies[-1]["messages"][-1]["content"])  # type: ignore[index]
+        self.assertNotIn(self.ids["B today"], content)
+        self.assertIn(self.ids["E other"], content)
 
     async def test_non_thinking_is_selected_unless_only_named_levels_are_reported(self) -> None:
         for metadata, expected in [
@@ -854,8 +898,12 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual({key: body[key] for key in ["think"] if key in body}, expected)
         self.metadata = []
         self.bot._options_cache = {}
-        with self.assertRaisesRegex(BotError, "invalid model capabilities"):
-            await self.bot.chat(BotRequest(prompt="rock"))
+        before = len(self.chat_bodies)
+        # Unreadable capabilities stop the request before inference, and the chat says why.
+        result = await self.bot.chat(BotRequest(prompt="rock"))
+        self.assertEqual(len(self.chat_bodies), before)
+        self.assertEqual(result["action"], "unsupported")
+        self.assertIn("invalid model capabilities", str(result["summary"]))
 
     async def test_cancelling_capability_lookup_never_starts_inference(self) -> None:
         entered = asyncio.Event()
@@ -928,6 +976,12 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 422)
             response = await client.post("/api/music-bot/chat", json={"prompt": "rock"})
             self.assertEqual(response.status_code, 200)
+            # An older browser sends the last reply's plan as previous, with no proposal_id.
+            response = await client.post(
+                "/api/music-bot/chat",
+                json={"prompt": "rock", "previous": response.json()["plan"]},
+            )
+            self.assertEqual(response.status_code, 200)
             for bad in (
                 {"generation_seed": 2**53},
                 {"generation_seed": -1},
@@ -980,7 +1034,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             Settings(music_timezone="Pacific/Honolulu").music_timezone, "Pacific/Honolulu"
         )
-        self.assertFalse(Settings().music_bot_legacy_chat)
+        self.assertNotIn("music_bot_legacy_chat", Settings.model_fields)
         with self.assertRaises(ValidationError):
             plan(year_from=2000, year_to=1990)
         with self.assertRaises(ValidationError):

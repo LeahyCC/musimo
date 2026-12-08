@@ -25,8 +25,8 @@ from backend.library.music_bot import (
     MusicBot,
     SearchPlan,
     ValidateSelection,
+    interpretation_prompt,
     same_octave,
-    system_prompt,
     widen_single_bpm,
 )
 from backend.library.player import Player
@@ -283,10 +283,10 @@ class OctaveBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(faster), {"Arrow", "Blaze", "Grove"})
         scalar, embedding = self.bot.active_recipes()
         assert scalar is not None
-        prompt = system_prompt(scalar, embedding)
-        self.assertIn("energy and energy_compared stay", prompt)
+        prompt = interpretation_prompt(scalar, embedding)
+        self.assertIn("Tempo is measured", prompt)
         self.assertIn("Energy, mood, instruments and vocals need audio analysis", prompt)
-        self.assertIn('"Calmer music needs audio analysis, which is not enabled."', prompt)
+        self.assertNotIn("energy_compared", prompt)
         available = {c.id: c.available for c in registry(scalar, embedding)}
         self.assertTrue(available["tempo"])
         self.assertFalse(available["energy"])
