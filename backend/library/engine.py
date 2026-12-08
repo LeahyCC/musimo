@@ -1,6 +1,6 @@
 """The structured entry point: a canonical intent in, real song ids and their snapshot out.
 
-This wraps `MusicBot.resolve`; it adds no selection rule of its own. It calls no model and
+This wraps `Selector.resolve`; it adds no selection rule of its own. It calls no model and
 writes nothing: not the queue, a playlist, play history or a receipt. A request it cannot
 honour is refused with a typed error, never loosened until it succeeds.
 """
@@ -15,12 +15,16 @@ from pydantic import BaseModel, ValidationError
 
 from backend.core.audio_recipes import Recipe
 from backend.library.audio_profile import BPM_WINDOW, ProfileSet
+from backend.library.bot_error import BotError
+from backend.library.bot_plan import BotRequest, Kept, Search, SearchPlan, negation_only
+from backend.library.bot_select import Selector
 from backend.library.engine_contract import (
     CONTRACT_VERSION,
     DISCOVERY_VERSION,
     EDIT_VERSION,
     ENGINE_VERSION,
     MEMORY_VERSION,
+    SCALAR_FIELDS,
     SELECTION_LIMIT,
     SUPPORTED_VERSIONS,
     TOTAL_LENGTH_VERSION,
@@ -28,15 +32,7 @@ from backend.library.engine_contract import (
     ErrorField,
     Intent,
     registry,
-)
-from backend.library.music_bot import (
-    BotError,
-    BotRequest,
-    Kept,
-    Leaning,
-    MusicBot,
-    SearchPlan,
-    negation_only,
+    reversed_range,
 )
 from backend.library.player import LibraryView
 
@@ -44,7 +40,6 @@ from backend.library.player import LibraryView
 _PROMPT = "structured intent"
 # A snapshot that moves under a request is read again this many times before giving up.
 ATTEMPTS = 3
-_SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
 
 
 def parse_intent(raw: object, prefix: str = "") -> Intent:
@@ -188,15 +183,15 @@ def _profiles(recipe: Recipe | None, rows: ProfileSet | None) -> dict[str, objec
 
 
 class Engine:
-    def __init__(self, bot: MusicBot):
-        self.bot = bot
+    def __init__(self, selector: Selector):
+        self.selector = selector
 
     def capabilities(self) -> dict[str, object]:
         return {
             "contract_version": CONTRACT_VERSION,
             "supported_versions": list(SUPPORTED_VERSIONS),
             "engine_version": ENGINE_VERSION,
-            "capabilities": [item.public() for item in registry(*self.bot.active_recipes())],
+            "capabilities": [item.public() for item in registry(*self.selector.active_recipes())],
         }
 
     def run(self, intent: Intent, open_ids: Sequence[str] = ()) -> dict[str, object]:
@@ -204,11 +199,11 @@ class Engine:
         that changed underneath it is repeated, so the snapshot is the one the ids came from.
         `open_ids` are the songs of the stored revision a proposal refinement or edit was made
         from: the open proposal a discovery lean leans against. Nothing else reads them."""
-        plan = self._plan(intent)
+        self._check_ranges(intent)
         opened = self._open(intent, open_ids)
-        scalar, embedding = self.bot.active_recipes()
+        scalar, embedding = self.selector.active_recipes()
         self._check_capabilities(intent, scalar, embedding)
-        view = self.bot.player.view()
+        view = self.selector.player.view()
         self._check_songs(intent, view)
         self._check_reference(intent, view, scalar, embedding)
         request = BotRequest(
@@ -220,23 +215,18 @@ class Engine:
             generation_seed=intent.seed,
         )
         for _ in range(ATTEMPTS):
-            now = datetime.now(ZoneInfo(self.bot.store.current().music_timezone))
+            now = datetime.now(ZoneInfo(self.selector.store.current().music_timezone))
             before = self._snapshot(intent, now, opened)
             # Read after `before`: the same memory revision on both sides of the call means this
             # is the memory the snapshot names, since the revision only ever rises.
             _, shown = self._shown(intent)
             try:
-                reply = self.bot.resolve(
-                    plan,
+                reply = self.selector.resolve(
+                    Search.of(intent),
                     request.model_copy(update={"shown_ids": shown}),
                     now,
-                    intent.filters.total_length,
-                    Kept(
-                        tuple(intent.context.keep_ids),
-                        frozenset(intent.filters.exclude_ids),
-                        intent.context.add_count,
-                    ),
-                    Leaning(intent.filters.discovery, opened),
+                    Kept(tuple(intent.context.keep_ids), intent.context.add_count),
+                    opened,
                 )
             except BotError as exc:
                 raise EngineError("engine_rejected", exc.detail, exc.status) from exc
@@ -248,14 +238,16 @@ class Engine:
 
     def today(self) -> str:
         """The local day in the music timezone, as the snapshot records it."""
-        return datetime.now(ZoneInfo(self.bot.store.current().music_timezone)).date().isoformat()
+        return (
+            datetime.now(ZoneInfo(self.selector.store.current().music_timezone)).date().isoformat()
+        )
 
     def unchanged(
         self, intent: Intent, snapshot: dict[str, object], open_ids: Sequence[str] = ()
     ) -> bool:
         """Whether the inputs a result was read from are still as they were, so something
         read after `run` belongs to the same state. `open_ids` are those `run` was given."""
-        now = datetime.now(ZoneInfo(self.bot.store.current().music_timezone))
+        now = datetime.now(ZoneInfo(self.selector.store.current().music_timezone))
         stored = {key: value for key, value in snapshot.items() if key not in ("seed", "id")}
         return self._snapshot(intent, now, self._open(intent, open_ids)) == stored
 
@@ -316,7 +308,7 @@ class Engine:
                 )
         off: list[str] = []
         if scalar is None:
-            off += [name for name in _SCALAR_FIELDS if getattr(filters, name)]
+            off += [name for name in SCALAR_FIELDS if getattr(filters, name)]
         elif not scalar.energy:
             off += [name for name in ("energy", "energy_compared") if getattr(filters, name)]
         if filters.sound and (embedding is None or not embedding.text_aligned):
@@ -491,7 +483,7 @@ class Engine:
         unplayable = [
             ErrorField(field=f"context.keep_ids.{sid}", message="The file is unavailable")
             for sid in context.keep_ids
-            if self.bot.player.local_file(sid) is None
+            if self.selector.player.local_file(sid) is None
         ]
         if unplayable:
             raise EngineError(
@@ -523,7 +515,7 @@ class Engine:
         missing = [
             ErrorField(field=f"filters.{name}", message=f"No fresh {recipe.id} measurement")
             for name, recipe in needs
-            if self.bot.profiles.profiles(recipe).fresh(reference) is None
+            if self.selector.profiles.profiles(recipe).fresh(reference) is None
         ]
         if missing:
             raise EngineError(
@@ -533,36 +525,18 @@ class Engine:
                 missing,
             )
 
-    def _plan(self, intent: Intent) -> SearchPlan:
-        try:
-            return SearchPlan.model_validate(
-                {
-                    "action": intent.action,
-                    "scope": intent.scope,
-                    "change_filters": [],
-                    "allow_artists": [],
-                    "add_count": 0,
-                    "explanation": intent.explanation,
-                    **intent.filters.model_dump(
-                        exclude={"total_length", "exclude_ids", "discovery"}
-                    ),
-                    # The model itself: SearchPlan is strict, so a dumped dict would not pass.
-                    "total_length": intent.filters.total_length,
-                }
-            )
-        except ValidationError as exc:
+    def _check_ranges(self, intent: Intent) -> None:
+        """A range given back to front matches nothing, so it is refused before anything else
+        is read. The message keeps the "Value error" lead it had when a pydantic model made
+        it, since the field text is what a client sees."""
+        conflict = reversed_range(intent.filters)
+        if conflict is not None:
             raise EngineError(
                 "invalid_intent",
                 "The filters conflict.",
                 422,
-                [
-                    ErrorField(
-                        field=".".join(["filters", *(str(p) for p in item["loc"])]),
-                        message=item["msg"],
-                    )
-                    for item in exc.errors(include_input=False, include_url=False)[:10]
-                ],
-            ) from exc
+                [ErrorField(field="filters", message=f"Value error, {conflict}")],
+            )
 
     def _snapshot(
         self, intent: Intent, now: datetime, opened: tuple[str, ...] = ()
@@ -571,11 +545,11 @@ class Engine:
         the same seed over another catalogue, history, likes, reference, day or shown list is
         another selection, nor, for a discovery lean, over another open proposal. The files on
         disk are read as they are when songs are filled, and are not part of this."""
-        bot = self.bot
-        view = bot.player.view()
-        scalar, embedding = bot.active_recipes()
+        selector = self.selector
+        view = selector.player.view()
+        scalar, embedding = selector.active_recipes()
         what, played = _catalogue(view)
-        liked = sorted(bot._liked())
+        liked = sorted(selector.liked())
         memory, shown = self._shown(intent)
         body: dict[str, object] = {
             "engine_version": ENGINE_VERSION,
@@ -585,16 +559,17 @@ class Engine:
             "likes": {"count": len(liked), "digest": _digest(liked)},
             "audio": {
                 "scalar": _profiles(
-                    scalar, bot.profiles.profiles(scalar) if scalar is not None else None
+                    scalar, selector.profiles.profiles(scalar) if scalar is not None else None
                 ),
                 "embedding": _profiles(
-                    embedding, bot.profiles.profiles(embedding) if embedding is not None else None
+                    embedding,
+                    selector.profiles.profiles(embedding) if embedding is not None else None,
                 ),
             },
             "reference_id": intent.context.reference_id,
             "current_id": intent.context.current_id,
             "local_day": now.date().isoformat(),
-            "timezone": bot.store.current().music_timezone,
+            "timezone": selector.store.current().music_timezone,
             # A disabled folder hides its files from the fill without changing the catalogue.
             "roots": {"digest": _digest(_row(*root) for root in self._roots())},
             "shown": {
@@ -622,10 +597,10 @@ class Engine:
         if intent.contract_version < MEMORY_VERSION:
             # Before version 4 an omitted list meant none, so an older request is unchanged.
             return None, []
-        return self.bot.store.shown_memory()
+        return self.selector.store.shown_memory()
 
     def _roots(self) -> list[tuple[str, int]]:
-        store = self.bot.store
+        store = self.selector.store
         with store.lock:
             found = store.db.execute(
                 "SELECT path, enabled FROM library_roots ORDER BY path"
@@ -635,12 +610,15 @@ class Engine:
     def _result(
         self, intent: Intent, reply: dict[str, object], snapshot: dict[str, object]
     ) -> dict[str, object]:
-        plan = SearchPlan.model_validate(reply["plan"])
-        if plan.action != intent.action:
-            # resolve turned the search into a refusal. Said as an error, not as a result.
-            raise EngineError("unsupported_capability", plan.explanation or "Refused.", 422)
+        plan = reply["plan"]
         tracks = reply["tracks"]
-        assert isinstance(tracks, list)
+        assert isinstance(plan, dict) and isinstance(tracks, list)
+        # Read as the routes will read it when the browser sends it back, so a reply never
+        # carries a plan the next request would be refused for.
+        SearchPlan.model_validate(plan)
+        if plan["action"] != intent.action:
+            # resolve turned the search into a refusal. Said as an error, not as a result.
+            raise EngineError("unsupported_capability", plan["explanation"] or "Refused.", 422)
         # The seed is drawn inside resolve when the intent has none, so it joins the snapshot
         # after the two reads. It is what makes the draw repeatable.
         full = snapshot | {"seed": reply["generation_seed"]}
@@ -648,8 +626,8 @@ class Engine:
             "contract_version": CONTRACT_VERSION,
             "engine_version": ENGINE_VERSION,
             "status": "ok",
-            "action": plan.action,
-            "scope": plan.scope,
+            "action": plan["action"],
+            "scope": plan["scope"],
             "ids": [str(track["id"]) for track in tracks],
             "tracks": tracks,
             "total_seconds": reply["total_seconds"],
@@ -661,7 +639,7 @@ class Engine:
             "snapshot": full | {"id": _digest([json.dumps(full, sort_keys=True)])},
             # With the seed it drew, so posting it back repeats this selection as it stands.
             "intent": intent.model_copy(update={"seed": reply["generation_seed"]}).model_dump(),
-            "plan": reply["plan"],
+            "plan": plan,
             # Nothing was played, queued, saved or recorded.
             "state_changed": False,
         }

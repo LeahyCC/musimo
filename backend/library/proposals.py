@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from backend.core.listener import ForeignListener
 from backend.core.store import ProposalGone
+from backend.library.bot_select import Selector
 from backend.library.engine import ATTEMPTS, Engine, _digest, _row, parse_body, parse_intent
 from backend.library.engine_contract import (
     COMMIT_VERSIONS,
@@ -21,6 +22,7 @@ from backend.library.engine_contract import (
     EDIT_VERSIONS,
     ENGINE_VERSION,
     EXCLUDE_LIMIT,
+    SCALAR_FIELDS,
     AddSongs,
     Another,
     Commit,
@@ -34,7 +36,6 @@ from backend.library.engine_contract import (
     Refine,
     RemoveSongs,
 )
-from backend.library.music_bot import MusicBot
 from backend.library.player import LibraryView
 from backend.library.proposal_summary import pick_sample, summarize
 
@@ -42,7 +43,6 @@ PROPOSAL_ID = re.compile(r"^pr-[0-9a-f]{16}$")
 # A stale refusal names at most this many changes, and says how many there were.
 STALE_FIELDS = 50
 SUFFIX_DEPTH = 2  # Setting keys read "section.name.suffix", so the suffix is the third part.
-_SCALAR_FIELDS = ("tempo", "tempo_min", "tempo_max", "energy", "energy_compared", "tempo_compared")
 # Check values that are not digests.
 _MISSING = "missing"
 _UNPLAYABLE = "unplayable"
@@ -69,9 +69,9 @@ def _not_found(proposal_id: str) -> EngineError:
 
 
 class Proposals:
-    def __init__(self, bot: MusicBot):
-        self.bot = bot
-        self.engine = Engine(bot)
+    def __init__(self, selector: Selector):
+        self.selector = selector
+        self.engine = Engine(selector)
 
     def create(self, raw: object, cancelled: Callable[[], bool]) -> dict[str, object]:
         intent = parse_intent(raw)
@@ -121,7 +121,7 @@ class Proposals:
             "edit": body.edit.model_dump(),
         }
         try:
-            first = self.bot.store.proposal_receipt(body.operation_id)
+            first = self.selector.store.proposal_receipt(body.operation_id)
         except ForeignListener as exc:
             raise _not_found(proposal_id) from exc
         if first is not None:
@@ -132,7 +132,7 @@ class Proposals:
         if body.revision != latest:
             # The first attempt of this retry may have landed between the two reads above.
             try:
-                first = self.bot.store.proposal_receipt(body.operation_id)
+                first = self.selector.store.proposal_receipt(body.operation_id)
             except ForeignListener as exc:
                 raise _not_found(proposal_id) from exc
             if first is not None:
@@ -148,7 +148,7 @@ class Proposals:
         return saved | {"replayed": False}
 
     def read(self, proposal_id: str, revision: int | None) -> dict[str, object]:
-        return self._public(self._revision(proposal_id, revision), self.bot.player.view())
+        return self._public(self._revision(proposal_id, revision), self.selector.player.view())
 
     def present(self, raw: object, cancelled: Callable[[], bool]) -> dict[str, object]:
         """Remember that a library result was shown, once per proposal revision. Only a
@@ -166,24 +166,24 @@ class Proposals:
             return self.memory(recorded=False)
         if cancelled():
             raise Cancelled
-        _, outcome = self.bot.store.record_shown(
+        _, outcome = self.selector.store.record_shown(
             f"{body.proposal_id}:{body.revision}", ids, body.memory_revision
         )
         return self.memory(outcome == "recorded", "forgotten" if outcome == "forgotten" else "")
 
     def forget(self) -> dict[str, object]:
         """Clear the shown-song memory for every device, and nothing else."""
-        self.bot.store.forget_shown()
+        self.selector.store.forget_shown()
         return self.memory(recorded=False)
 
     def memory(self, recorded: bool = False, reason: str = "") -> dict[str, object]:
         """What the memory holds. `recorded` is whether this call added a result to it. `reason`
         is "forgotten" when the result was not recorded because the memory was forgotten after
         it was made, which is an answer and not an error, and empty otherwise."""
-        revision, results, ids = self.bot.store.shown_state()
+        revision, results, ids = self.selector.store.shown_state()
         return {
             "status": "ok",
-            "profile": self.bot.store.shown_profile(),
+            "profile": self.selector.store.shown_profile(),
             "revision": revision,
             "results": results,
             "songs": len(ids),
@@ -208,7 +208,7 @@ class Proposals:
             "target": target,
             "playlist_name": name,
         }
-        store = self.bot.store
+        store = self.selector.store
         try:
             first = store.proposal_receipt(body.operation_id)
         except ForeignListener as exc:
@@ -224,11 +224,11 @@ class Proposals:
         assert isinstance(ids, list)
         if not ids:
             raise EngineError("empty_proposal", "The proposal has no songs to commit.", 422)
-        revision = self.bot.store.library_revision()
+        revision = self.selector.store.library_revision()
         intent = Intent.model_validate(stored["intent"])
         checks = stored["checks"]
         assert isinstance(checks, dict)
-        changed = self._stale(checks, self._checks(intent, ids, self.bot.player.view()))
+        changed = self._stale(checks, self._checks(intent, ids, self.selector.player.view()))
         if changed:
             raise EngineError(
                 "proposal_stale",
@@ -303,7 +303,7 @@ class Proposals:
             snapshot = result["snapshot"]
             assert isinstance(ids, list) and isinstance(snapshot, dict)
             ran = Intent.model_validate(result["intent"])
-            checks = self._checks(ran, ids, self.bot.player.view())
+            checks = self._checks(ran, ids, self.selector.player.view())
             # The checks are read after run, so they count only if nothing moved in between.
             if self.engine.unchanged(intent, snapshot, opened):
                 break
@@ -328,7 +328,7 @@ class Proposals:
         if cancelled():
             raise Cancelled
         try:
-            saved = self.bot.store.save_proposal(proposal_id, base, row, edit)
+            saved = self.selector.store.save_proposal(proposal_id, base, row, edit)
         except ForeignListener as exc:
             raise _not_found(proposal_id or "") from exc
         if isinstance(saved, dict):
@@ -336,19 +336,19 @@ class Proposals:
             assert edit is not None
             return self._edit_replayed(saved, edit)
         if saved is None:
-            stored = self.bot.store.proposal_revision(proposal_id or "", None)
+            stored = self.selector.store.proposal_revision(proposal_id or "", None)
             if stored is None:
                 raise _not_found(proposal_id or "")
             latest = stored["latest"]
             assert isinstance(latest, int)
             raise self._superseded(latest)
-        found = self.bot.store.proposal_revision(*saved)
+        found = self.selector.store.proposal_revision(*saved)
         assert found is not None
-        return self._public(found, self.bot.player.view())
+        return self._public(found, self.selector.player.view())
 
     def _revision(self, proposal_id: str, revision: int | None) -> dict[str, object]:
         found = (
-            self.bot.store.proposal_revision(proposal_id, revision)
+            self.selector.store.proposal_revision(proposal_id, revision)
             if PROPOSAL_ID.match(proposal_id)
             else None
         )
@@ -375,7 +375,7 @@ class Proposals:
             return intent, []
         field = "proposal_ids" if intent.scope == "proposal" else "queue_ids"
         ids: list[str] = getattr(intent.context, field)
-        stored = self.bot.player.view().stored
+        stored = self.selector.player.view().stored
         gone = [sid for sid in ids if sid not in stored]
         if not gone:
             return intent, []
@@ -396,18 +396,20 @@ class Proposals:
         the local day and the audio recipe. A reference a comparison used is checked the same
         way. A commit compares these and nothing else, so a song added elsewhere in the
         library does not make a proposal stale."""
-        bot = self.bot
+        selector = self.selector
         filters = intent.filters
-        scalar, embedding = bot.active_recipes()
-        uses_scalar = any(getattr(filters, name) for name in _SCALAR_FIELDS)
+        scalar, embedding = selector.active_recipes()
+        uses_scalar = any(getattr(filters, name) for name in SCALAR_FIELDS)
         uses_embedding = bool(filters.sound) or (
             filters.similar_to_current and embedding is not None
         )
         history = filters.history != "any" or filters.exclude_played_days > 0
-        liked = bot._liked() if filters.favourites else set()
+        liked = selector.liked() if filters.favourites else set()
         rows = {
-            "scalar": bot.profiles.profiles(scalar) if uses_scalar and scalar else None,
-            "embedding": bot.profiles.profiles(embedding) if uses_embedding and embedding else None,
+            "scalar": selector.profiles.profiles(scalar) if uses_scalar and scalar else None,
+            "embedding": (
+                selector.profiles.profiles(embedding) if uses_embedding and embedding else None
+            ),
         }
         checks: dict[str, str] = {}
         if filters.exclude_played_days:
@@ -426,7 +428,7 @@ class Proposals:
             if song is None:
                 checks[key] = _MISSING
                 continue
-            if key.startswith("songs.") and bot.player.local_file(sid) is None:
+            if key.startswith("songs.") and selector.player.local_file(sid) is None:
                 checks[key] = _UNPLAYABLE
                 continue
             checks[key] = _digest(
@@ -543,7 +545,7 @@ class Proposals:
         ids = found["ids"]
         totals = found["totals"]
         assert isinstance(ids, list) and isinstance(totals, dict)
-        scalar, _ = self.bot.active_recipes()
+        scalar, _ = self.selector.active_recipes()
         # Read from the songs and rows as they are now, so a song since changed or measured is
         # described as it is. The sample reads tags and lengths only, with the proposal id as
         # its salt, and is the same for one revision for as long as those songs are.
@@ -573,7 +575,7 @@ class Proposals:
                     Intent.model_validate(found["intent"]),
                     ids,
                     view.stored,
-                    self.bot.profiles.profiles(scalar) if scalar is not None else None,
+                    self.selector.profiles.profiles(scalar) if scalar is not None else None,
                 ),
                 # About six songs standing for the list, or all of it when it is short.
                 "sample": {"ids": sample.ids, "complete": sample.complete},

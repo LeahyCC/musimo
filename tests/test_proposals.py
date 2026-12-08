@@ -17,6 +17,7 @@ from test_player import tag, write_wav
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.audio_recipes import SCALAR_RECIPE
 from backend.core.store import SCHEMA_VERSION, Store
+from backend.library.bot_select import Selector
 from backend.library.index import Library
 from backend.library.music_bot import MusicBot
 from backend.library.player import Player
@@ -193,7 +194,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
             )
             self.store.db.commit()
         self.store.bump_library_revision()
-        self.bot.profiles.generation += 1
+        self.selector.profiles.generation += 1
         created = await self.create(seed=3)
         overview = part(part(created, "proposal"), "overview")
         total = len(self.song_ids(created))
@@ -605,7 +606,8 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         self.client = httpx.AsyncClient(
             transport=httpx.MockTransport(lambda _: httpx.Response(500))
         )
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
         read = payload(await self.http.get(f"/api/music-bot/proposals/{proposal_id}"))
         self.assertEqual(self.song_ids(read), self.song_ids(created))
         retried = payload(await self.commit(proposal_id, target={"kind": "queue"}))
@@ -714,6 +716,120 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     store.close()
 
+    async def test_a_revision_an_older_build_stored_still_reads_edits_and_commits(self) -> None:
+        # A stored revision holds its intent as JSON, written by whatever build made it. Two
+        # shapes, written out here key by key so they do not follow the models: the one the
+        # build before the filters had a single definition wrote, and an early one from before
+        # total length, edits and discovery, with none of their keys.
+        tags = {
+            "artists": [],
+            "exclude_artists": ["Ridge"],
+            "genres": ["rock"],
+            "year_from": 1985,
+            "year_to": 1999,
+            "favourites": False,
+            "history": "any",
+            "exclude_played_days": 0,
+            "min_seconds": 0,
+            "max_seconds": None,
+            "target_seconds": 0,
+            "limit": 4,
+            "similar_to_current": False,
+        }
+        places: JsonObject = {
+            "current_id": None,
+            "reference_id": None,
+            "proposal_ids": [],
+            "queue_ids": [],
+        }
+        shapes: dict[str, JsonObject] = {
+            "before this change": {
+                "contract_version": 2,
+                "action": "search",
+                "scope": "library",
+                "filters": tags
+                | {
+                    "total_length": None,
+                    "tempo": "",
+                    "tempo_min": None,
+                    "tempo_max": None,
+                    "energy": "",
+                    "energy_compared": "",
+                    "tempo_compared": "",
+                    "sound": "",
+                    "exclude_ids": [],
+                    "discovery": "balanced",
+                },
+                "seed": 4,
+                "context": places
+                | {"shown_ids": None, "keep_ids": [], "pinned_ids": [], "add_count": None},
+                "explanation": "",
+            },
+            "an early build": {
+                "contract_version": 2,
+                "action": "search",
+                "scope": "library",
+                "filters": tags,
+                "seed": 4,
+                "context": places | {"shown_ids": []},
+                "explanation": "",
+            },
+        }
+        asked = {
+            "exclude_artists": ["Ridge"],
+            "genres": ["rock"],
+            "year_from": 1985,
+            "year_to": 1999,
+            "limit": 4,
+        }
+        for number, (name, stored) in enumerate(shapes.items()):
+            with self.subTest(shape=name):
+                made = await self.create(seed=4, filters=asked)
+                pid = part(made, "proposal")["id"]
+                ids = self.song_ids(made)
+                self.assertEqual(len(ids), 4)
+                with self.store.lock:
+                    self.store.db.execute(
+                        "UPDATE bot_proposal_revisions SET intent=? WHERE proposal_id=?",
+                        (json.dumps(stored), pid),
+                    )
+                    self.store.db.commit()
+                # It reads back as it was stored, and says what was asked for.
+                read = payload(await self.http.get(f"/api/music-bot/proposals/{pid}"))
+                self.assertEqual(self.intent_of(read), stored)
+                self.assertEqual(self.song_ids(read), ids)
+                overview = part(part(read, "proposal"), "overview")
+                self.assertEqual(part(overview, "requested")["filters"], asked)
+                # The chat's follow-up is told the same filters.
+                context = self.bot._previous_context(self.player.view(), str(pid), None)
+                assert context is not None
+                told = context["filters"]
+                assert isinstance(told, dict)
+                self.assertEqual({key: told[key] for key in asked}, asked)
+                # It commits: every check stored with it still agrees.
+                saved = await self.commit(
+                    pid,
+                    operation_id=f"op-older-{number}-commit",
+                    target={"kind": "playlist", "name": f"Older {number}"},
+                )
+                self.assertEqual(saved.status_code, 200, saved.text)
+                receipt = part(payload(saved), "receipt")
+                self.assertEqual((receipt["status"], receipt["ids"]), ("saved", ids))
+                # And an edit carries its filters into the next revision.
+                more = await self.edited(
+                    pid, 1, {"kind": "add", "count": 1}, f"op-older-{number}-add"
+                )
+                self.assertEqual(part(more, "proposal")["revision"], 2)
+                self.assertEqual(self.song_ids(more)[:4], ids)
+                carried = part(self.intent_of(more), "filters")
+                self.assertEqual({key: carried[key] for key in asked}, asked)
+                self.assertEqual(part(self.intent_of(more), "context")["keep_ids"], ids)
+                gone = await self.edited(
+                    pid, 2, {"kind": "remove", "ids": [ids[0]]}, f"op-older-{number}-remove"
+                )
+                self.assertEqual(self.song_ids(gone), self.song_ids(more)[1:])
+                self.assertEqual(part(self.intent_of(gone), "filters")["exclude_ids"], [ids[0]])
+
     def test_schema_9_upgrades_and_keeps_its_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "old.sqlite3"
@@ -820,7 +936,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
 
     def draw(self, seed: int) -> None:
         """The seed the next fresh draw uses (the fixtures draw 0 every time otherwise)."""
-        self.bot.new_seed = lambda: seed
+        self.selector.new_seed = lambda: seed
 
     def artists(self, ids: list[str]) -> list[str]:
         stored = self.player.view().stored
@@ -832,7 +948,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         created = await self.create(seed=1, filters={"limit": 6})
         proposal_id = part(created, "proposal")["id"]
         ids = self.song_ids(created)
-        self.bot.new_seed = lambda: 11
+        self.selector.new_seed = lambda: 11
         # Named in the other order: the revision's order is the one protected.
         pins = [ids[0], ids[2], ids[3], ids[5]]
         second = await self.edited(proposal_id, 1, {"kind": "another", "pinned_ids": pins[::-1]})
@@ -857,15 +973,15 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         created = await self.create(seed=1, filters={"limit": 6})
         proposal_id = part(created, "proposal")["id"]
         ids = self.song_ids(created)
-        self.bot.new_seed = lambda: 11
+        self.selector.new_seed = lambda: 11
         pinned = await self.edited(
             proposal_id, 1, {"kind": "another", "pinned_ids": [ids[2], ids[0]]}, "op-edit-0001"
         )
-        self.bot.new_seed = lambda: 12
+        self.selector.new_seed = lambda: 12
         again = await self.edited(proposal_id, 2, {"kind": "another"}, "op-edit-0002")
         self.assertEqual(self.song_ids(again)[:2], [ids[0], ids[2]])
         self.assertEqual(part(self.intent_of(again), "context")["pinned_ids"], [ids[0], ids[2]])
-        self.bot.new_seed = lambda: 13
+        self.selector.new_seed = lambda: 13
         cleared = await self.edited(
             proposal_id, 3, {"kind": "another", "pinned_ids": []}, "op-edit-0003"
         )
@@ -1126,7 +1242,7 @@ class ProposalTests(unittest.IsolatedAsyncioTestCase):
         )
         proposal_id = part(created, "proposal")["id"]
         ids = self.song_ids(created)
-        self.bot.new_seed = lambda: 5
+        self.selector.new_seed = lambda: 5
         second = await self.edited(
             proposal_id, 1, {"kind": "another", "pinned_ids": [ids[2], ids[0]]}
         )

@@ -89,7 +89,6 @@ Three secrets are pasted under Sources. Each goes to its own file, and Settings 
 | `audio_embedding_recipe` | Empty                      | Sound similarity. No recipe exists yet, so only empty is accepted.                                                                                                 |
 | `audio_analysis_paused`  | Off                        | The Song analysis page's Pause. The worker gets no new songs. One in hand finishes.                                                                                |
 | `audio_energy`           | Off                        | Lets the bot answer energy words. Off because energy is loudness, which does not tell intensity apart in loud music. No page switch.                               |
-| `music_bot_legacy_chat`  | Off                        | Uses the old search-plan chat path for one release. No page switch.                                                                                                |
 | `music_bot_context_cap`  | 32768, from 2048 to 262144 | The most context, in tokens, the bot asks Ollama for. It sends the model's own context up to this. Set only with `MUSIMO_MUSIC_BOT_CONTEXT_CAP`.                   |
 
 Settings without a page switch are set with `PATCH /api/settings` or their `MUSIMO_` variable. The model gets bounded chat and tag context, never the whole library, audio or lyrics. More in [the music bot](music-bot.md) and [song characteristics](audio-profile-spec.md).

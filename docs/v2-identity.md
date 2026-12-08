@@ -26,7 +26,7 @@ proposed:  recording (rc-...)
 | Topic             | How it works now                                                                                                                                                                           |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Song id           | `tr-` plus 16 random hex from `new_song_id()` (`backend/core/store.py`). Stored on `library_files`, keyed by `path`. A new path gets a new id. Account songs are `dz-` (`account_tracks`). |
-| Who holds the id  | Playlists, queue, `listener_plays`, waveforms, `audio_profile`, `audio_job`, `holdings`. Bot proposals, receipts and `bot_memory`. `SongId` is `^tr-[0-9a-f]{16}$` (`bot_plan.py`).        |
+| Who holds the id  | Playlists, queue, `listener_plays`, waveforms, `audio_profile`, `audio_job`, `holdings`. Bot proposals, receipts and `bot_memory`. `SongId` is `^tr-[0-9a-f]{16}$` (`engine_contract.py`). |
 | Library to Deezer | `index.py` matches by recorded download, then ISRC, then MusicBrainz id, then normalised tags and duration.                                                                                |
 | Download matching | `backend/jobs/matching.py` scores title, artist and duration. A version word (`VERSION_WORDS`) the wanted title lacks costs 0.3. A score, not a stored identity.                           |
 | Bot duplicates    | `bot_select.py` keeps one of a repeated (title, artist) pair. A search rule, not a link.                                                                                                   |

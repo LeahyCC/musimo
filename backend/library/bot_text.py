@@ -1,8 +1,11 @@
 """The sentences and reply dict the bot builds around a picked selection."""
 
+from collections.abc import Sequence
+
 from backend.core.text import normalize
 from backend.library.audio_profile import ProfileSet
-from backend.library.bot_plan import BotRequest, Discovery, Kept, Leaning, SearchPlan
+from backend.library.bot_plan import BotRequest, Kept, Search
+from backend.library.engine_contract import Discovery
 from backend.library.genres import matches_genres
 from backend.library.player import LibraryView, StoredSong
 
@@ -26,7 +29,8 @@ _SAME_ARTIST, _SAME_GENRE, _ELSEWHERE = 0, 1, 2
 
 
 def _lean(
-    leaning: Leaning,
+    mode: Discovery,
+    open_ids: Sequence[str],
     matched: list[StoredSong],
     view: LibraryView,
     request: BotRequest,
@@ -34,16 +38,17 @@ def _lean(
 ) -> dict[str, int] | None:
     """Each match's place in the discovery lean, lower first among songs that fit as well, or
     None for no lean. It reads only songs that already passed every filter, so it can reorder
-    them and never add one.
+    them and never add one. `open_ids` are the songs of the proposal a refinement or an edit
+    was made from, besides the kept songs, which count already.
 
     Explore counts what makes a song familiar: played in Musimo, and by an artist in the shown
     songs or the open proposal (0 is neither). Close puts songs by the artists of the reference,
     playing and open proposal songs first, then songs sharing one of their genres by the genre
     filter's rule. Close with no such artist or genre is no lean at all, so it is balanced."""
-    if leaning.mode == "balanced":
+    if mode == "balanced":
         return None
-    proposal = [*kept.ids, *leaning.open_ids]
-    if leaning.mode == "explore":
+    proposal = [*kept.ids, *open_ids]
+    if mode == "explore":
         known = {
             key
             for sid in [*request.shown_ids, *proposal]
@@ -95,7 +100,7 @@ def _lean_sentence(mode: Discovery, places: list[int]) -> str:
 
 
 def _reply(
-    plan: SearchPlan,
+    search: Search,
     tracks: list[dict[str, object]],
     total: float,
     shortfall: float,
@@ -110,7 +115,7 @@ def _reply(
     when a library selection was drawn; sent back as BotRequest.generation_seed with the same
     plan, shown songs and library state, it repeats that selection."""
     return {
-        "plan": plan.model_dump(),
+        "plan": search.plan(),
         "tracks": tracks,
         "total_seconds": total,
         "shortfall_seconds": shortfall,

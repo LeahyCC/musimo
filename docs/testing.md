@@ -1,13 +1,13 @@
 # Testing and CI
 
-The checks run on your machine. GitHub runs them only when someone starts a workflow by hand.
+The checks run on your machine first. GitHub runs them again on every pull request and on main.
 
 ```
 git commit ──> scripts/check.sh fast      lock, Ruff, ESLint, Prettier (about 15 s)
 git push   ──> scripts/check.sh full      fast + types, tests, build, audits (about a minute)
 by hand    ──> scripts/check.sh browser   Docker stack + Playwright, for UI changes
 by hand    ──> scripts/check.sh worker    audio worker tests, after a change under worker/
-GitHub     ──> CI, CodeQL                 Actions > pick the workflow > Run workflow
+GitHub     ──> CI, CodeQL                 every pull request, main after a merge, Mondays
 ```
 
 ## Local checks
@@ -108,14 +108,14 @@ npm run test:e2e:report --prefix frontend
 
 ## Music bot checks
 
-The music bot tests use generated files, real SQLite and a mocked Ollama. The main files: `tests/test_music_bot.py`, `test_music_bot_ollama.py`, `test_music_bot_audio.py`, `test_music_bot_octave.py`, `test_selection.py`, `test_engine.py` (the engine contract and total-length maths), `test_discovery.py`, `test_proposals.py`, `test_proposal_summary.py` and `test_shown_memory.py`. Browser specs: `e2e/music-bot*.spec.ts` and `queue-editing.spec.ts`.
+The music bot tests use generated files, real SQLite and a mocked Ollama. The main files: `tests/test_music_bot.py`, `test_music_bot_ollama.py`, `test_music_bot_audio.py`, `test_music_bot_octave.py`, `test_selection.py`, `test_engine.py` (the engine contract and total-length maths), `test_music_bot_layers.py` (which file may import which), `test_discovery.py`, `test_proposals.py`, `test_proposal_summary.py` and `test_shown_memory.py`. Browser specs: `e2e/music-bot*.spec.ts` and `queue-editing.spec.ts`.
 
 Evaluation suites, each with its own README:
 
 - [Actions](../evals/actions/README.md): what the server does with proposals, commits, edits and the queue. No model. `uv run python -m scripts.action_eval`; `tests/test_action_eval.py` runs it with the unit tests.
 - [Interpreter](../evals/interpreter/README.md): the 2A prompt suite, with the held-out part sealed. `tests/test_interpreter_suite.py` checks the labels; `scripts/interpreter_eval.py` runs a model against them.
 - [Audio labels](../evals/audio/README.md): the 4A blind label set.
-- The older 22-check benchmark: `uv run python -m scripts.music_bot_benchmark --model <model>`. Repeat `--model` to compare. It builds its own library of four generated songs, so it measures the guarded workflow, not recommendation quality. See [the last results](history/music-bot-finish-review.md).
+- The older 28-check benchmark: `uv run python -m scripts.music_bot_benchmark --model <model>`. Repeat `--model` to compare. It builds its own library of eight generated songs, so it measures the guarded workflow, not recommendation quality. See [the last results](history/music-bot-finish-review.md).
 
 ### Repeat a bot selection
 
@@ -126,7 +126,7 @@ For a chat answer:
 1. From the tab's session storage key `musimo.music-bot.proposal`, take `plan`, `generation_seed`, `reference_id` and `current_id`.
 2. On a copy of the database from when the answer was made, read `SELECT revision, generations FROM bot_memory`. The revision must equal `snapshot.shown.memory_revision` in the proposal's stored snapshot, or the memory cannot be rebuilt.
 3. Flatten the `ids` of `generations`, newest first, each once, keeping the first 500 (as `Store.shown_memory` does).
-4. Build a `Player` with the same music roots and a `MusicBot` on it, then call `bot.resolve(SearchPlan.model_validate(plan), BotRequest(prompt="repro", generation_seed=seed, shown_ids=shown, proposal_ids=proposal, reference_id=reference_id, current_id=current_id))`. Ollama is not involved. `proposal_ids` matters only when the plan has `add_count`.
+4. Build a `Player` with the same music roots and a `Selector` on it (`backend/library/bot_select.py`), then call `selector.resolve(SearchPlan.model_validate(plan).search(), BotRequest(prompt="repro", generation_seed=seed, shown_ids=shown, proposal_ids=proposal, reference_id=reference_id, current_id=current_id))`. Ollama is not involved. `search()` turns the browser's plan into what `resolve` runs, with the plan's `total_length`. `proposal_ids` matters only for a `proposal` scope. A plan holds no removed songs, kept songs or discovery lean, so for an answer that had any of them, post the reply's `intent` to `POST /api/music-bot/intent` with its seed instead.
 
 The library must match: songs, Liked playlist, profile rows, local day, and the files at the same paths under an enabled root (a missing file is skipped). A database copy taken after the card was shown already holds that answer, so the repeat may differ.
 
@@ -176,7 +176,10 @@ Do not point these checks at the live library or restart its services.
 
 ## GitHub checks
 
-- CI and CodeQL run only by manual dispatch (`workflow_dispatch`), so pushes and PRs start nothing. The release workflow runs on `v*` tags. Dependency review runs only on PR events, so it is idle. `CI required` sums up a manual CI run.
+- CI and CodeQL run on every pull request, on main after a merge, and every Monday. Either can also be started by hand (Actions > pick the workflow > Run workflow). The release workflow runs on `v*` tags.
+- The repository is public, so GitHub's standard runners are free and have no minute limit. CI still keeps the wait short: a new push cancels the run before it, each Playwright project (chromium, firefox, webkit, mobile) has its own runner and Docker stack, a change that only touches docs skips the browser tests, and the worker tests run only when `worker/` changed.
+- `CI required` passes when every job passed or was skipped for one of those two reasons. It is the one check to require.
+- A pull request from a fork waits for a maintainer to approve the run. It gets a read-only token and no secrets.
 - Workflows have read-only default permissions, and Actions are pinned to commit SHAs. Fix audit findings in reviewed PRs, not with blanket ignores.
 - On a Dependabot Python PR, run `scripts/relock.sh` before merging and commit any changed `requirements*.lock` files. Dependabot updates `uv.lock`, not the exports.
-- Main needs a pull request with resolved conversations, and blocks deletion and force pushes. It requires no status checks, since nothing runs them automatically. No one can bypass it.
+- Main needs a pull request with resolved conversations, and blocks deletion and force pushes. No one can bypass it. Required status checks (`CI required` and the three CodeQL jobs) are set in the repository ruleset, under Settings > Rules.

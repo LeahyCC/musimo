@@ -38,7 +38,9 @@ SHOWN_PROFILE = "default"
 # first-start seed from MUSIMO_DEEZER_ARL does not run again after the cookie is removed.
 SECRET_KEYS = frozenset({"deezer_arl", "spotify_client_id", "spotify_client_secret"})
 # soundcloud_fallback was the old SoundCloud switch. It only feeds the source_order migration.
-RETIRED_KEYS = frozenset({"soundcloud_fallback"})
+# music_bot_legacy_chat switched chat to the old search-plan path, which is gone. An older
+# install can still hold its row, so it is skipped rather than refused by Settings.
+RETIRED_KEYS = frozenset({"soundcloud_fallback", "music_bot_legacy_chat"})
 # Playback used to ask a separate server. The version 6 upgrade deletes these rows.
 # They are not settings: Settings refuses keys it does not know, so leaving a row would
 # stop the database from opening.

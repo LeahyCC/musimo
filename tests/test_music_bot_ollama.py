@@ -18,9 +18,12 @@ from test_player import tag, write_wav
 
 from backend.api.music_bot_api import install_music_bot_routes
 from backend.core.store import Store
+from backend.library.bot_error import BotError
 from backend.library.bot_ollama import _fitted_messages
+from backend.library.bot_plan import BotMessage, BotRequest
+from backend.library.bot_select import Selector
 from backend.library.index import Library
-from backend.library.music_bot import BotError, BotMessage, BotRequest, MusicBot
+from backend.library.music_bot import MusicBot
 from backend.library.player import Player
 
 TOO_LONG = "the prompt is longer than the context length"
@@ -132,7 +135,8 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         self.store.bump_library_revision()
         self.ollama = FakeOllama()
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(self.ollama))
-        self.bot = MusicBot(self.store, self.player, self.client, new_seed=lambda: 0)
+        self.selector = Selector(self.store, self.player, new_seed=lambda: 0)
+        self.bot = MusicBot(self.selector, self.client)
 
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
@@ -200,12 +204,15 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(shown), 500)
 
     async def test_a_real_sized_chat_fits_8192_at_the_measured_rates(self) -> None:
-        # About what a live chat carries: 280 songs shown lately, a history and the queue. At the
+        # About what a live chat carries: 250 songs shown lately, a history and the queue. At the
         # old 1.5 and 3 such a chat fit by the estimate with nothing trimmed and Ollama refused
         # it. The history grows a turn at a time until the old rates hit that refusal, so the
-        # proof holds whatever the system prompt's length, instead of hanging on a fixed size.
+        # proof does not hang on one fixed size. It still leans on the system prompt's length:
+        # with the 8,400 character prompt, 280 shown songs were already over the old estimate
+        # with no history at all, so the old rates trimmed them and were never refused.
+        shown_songs = 250
         self.ollama.show = {"model_info": {"llama.context_length": 8192}}
-        self.store.record_shown("drive", [f"tr-{index:016x}" for index in range(280)])
+        self.store.record_shown("drive", [f"tr-{index:016x}" for index in range(shown_songs)])
         turn = "Something upbeat for a long drive, mostly rock from the nineties, nothing slow. "
 
         def request_with(turns: int) -> BotRequest:
@@ -234,13 +241,13 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         # The first refusal came with every shown id still sent: the old estimate called it a fit.
         self.assertEqual(old["action"], "unsupported")
         self.assertIn(TOO_LONG, str(old["summary"]))
-        self.assertEqual(len(shown_list(self.ollama.chats[-1])), 280)
+        self.assertEqual(len(shown_list(self.ollama.chats[-1])), shown_songs)
 
         result = await self.bot.chat(request)
         self.assertEqual(result["action"], "search")
         body = self.ollama.chats[-1]
         self.assertEqual(sent_options(body)["num_ctx"], 8192)
-        self.assertLess(len(shown_list(body)), 280)
+        self.assertLess(len(shown_list(body)), shown_songs)
         messages = body["messages"]
         assert isinstance(messages, list)
         tokens = sum(fake_tokens(str(message["content"])) for message in messages)
@@ -327,7 +334,7 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(500, content=b"")
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(bare)) as client:
-            bot = MusicBot(self.store, self.player, client)
+            bot = MusicBot(Selector(self.store, self.player), client)
             with self.assertLogs("uvicorn.error", "WARNING"):
                 with self.assertRaises(BotError) as caught:
                     await bot.models()
@@ -365,7 +372,7 @@ class DockerAddressTests(unittest.IsolatedAsyncioTestCase):
             raise httpx.ConnectError("offline")
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(offline)) as client:
-            bot = MusicBot(self.store, Player(self.store, []), client)
+            bot = MusicBot(Selector(self.store, Player(self.store, [])), client)
             app = FastAPI()
             install_music_bot_routes(app, lambda: bot)
             async with httpx.AsyncClient(
