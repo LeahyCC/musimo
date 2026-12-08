@@ -289,3 +289,173 @@ test('the preset bar steps the presets, and Auto or Hold is the stored choice', 
     page.locator('.stage').getByRole('button', { name: 'Change with the music' }),
   ).toHaveAttribute('aria-pressed', 'false')
 })
+
+// A stage with Hold on (a beat would change the preset under test) and its picker's own order.
+async function heldStage(page: Page) {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('musimo.visualizer-auto') === null)
+      localStorage.setItem('musimo.visualizer-auto', 'off')
+  })
+  await showVisualizerFirst(page)
+  const stage = await openNowPlaying(page)
+  test.skip(!(await hasWebGl2(page)), 'No WebGL 2 in this browser.')
+  await stage.hover()
+  const picker = stage.getByRole('combobox', { name: 'Preset' })
+  const names = await picker
+    .locator('option')
+    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))
+  const canvas = stage.locator('canvas.stage-visualizer')
+  await expect(canvas).toHaveAttribute('data-preset', DEFAULT_PRESET, LOADED)
+  return { stage, picker, canvas, next: names[names.indexOf(DEFAULT_PRESET) + 1] ?? '' }
+}
+
+test('T holds two presets on screen, a change swaps the older one out, and T goes back to one', async ({
+  page,
+  isMobile,
+}) => {
+  skipWithoutAudio()
+  test.skip(isMobile, 'The stage controls are checked on desktop.')
+  const { stage, picker, canvas, next } = await heldStage(page)
+  const two = stage.getByRole('button', { name: 'Two presets at once' })
+  await expect(two).toHaveAttribute('aria-pressed', 'false')
+  // One preset: nothing behind it, and no split to redraw or pair to keep.
+  await expect(canvas).not.toHaveAttribute('data-behind')
+  await expect(stage.getByRole('button', { name: 'New split' })).toHaveCount(0)
+
+  // Step once, so there is a preset to come back in front of this one.
+  await stage.focus()
+  await page.keyboard.press(']')
+  await expect(canvas).toHaveAttribute('data-preset', next, LOADED)
+
+  await page.keyboard.press('t')
+  await expect(two).toHaveAttribute('aria-pressed', 'true')
+  await expect(picker).toHaveValue(DEFAULT_PRESET)
+  await expect(canvas).toHaveAttribute('data-preset', DEFAULT_PRESET, LOADED)
+  await expect(canvas).toHaveAttribute('data-behind', next, LOADED)
+  // Structure only: the melt stops at the mix and stays there. What it looks like is not checked.
+  await expect(canvas).toHaveAttribute('data-melt', '0.50', LOADED)
+  await page.waitForTimeout(2500)
+  await expect(canvas).toHaveAttribute('data-melt', '0.50')
+  expect(await page.evaluate(() => localStorage.getItem('musimo.visualizer-two'))).toBe('on')
+  // The bar names the preset behind. On the small stage the three pair buttons take its room, so
+  // this is that it is said, not that it fits.
+  await expect(stage.getByText('· over ')).toBeAttached()
+
+  // R draws the line between them again, and the two presets stay.
+  const split = () => page.evaluate(() => localStorage.getItem('musimo.visualizer-split'))
+  const before = await split()
+  await stage.focus()
+  await page.keyboard.press('r')
+  await expect.poll(split).not.toBe(before)
+  await expect(canvas).toHaveAttribute('data-behind', next)
+
+  // A new preset comes in over the one in front, which goes behind; the older one leaves.
+  await page.keyboard.press(']')
+  await expect(canvas).toHaveAttribute('data-preset', next, LOADED)
+  await expect(canvas).toHaveAttribute('data-behind', DEFAULT_PRESET, LOADED)
+  await expect(canvas).toHaveAttribute('data-melt', '0.50', LOADED)
+
+  // One again: the preset in front stays, and the melt runs out.
+  await page.keyboard.press('t')
+  await expect(two).toHaveAttribute('aria-pressed', 'false')
+  await expect(canvas).not.toHaveAttribute('data-behind', /./, LOADED)
+  await expect(canvas).toHaveAttribute('data-preset', next)
+  await expect(canvas).not.toHaveAttribute('data-melt', /./, LOADED)
+})
+
+test('a saved pair comes back from the picker, and two held presets survive a reload', async ({
+  page,
+  isMobile,
+}) => {
+  skipWithoutAudio()
+  test.skip(isMobile, 'The stage controls are checked on desktop.')
+  const { stage, picker, canvas, next } = await heldStage(page)
+  await stage.focus()
+  await page.keyboard.press(']')
+  await expect(canvas).toHaveAttribute('data-preset', next, LOADED)
+  await page.keyboard.press('t')
+  await expect(canvas).toHaveAttribute('data-behind', next, LOADED)
+
+  await stage.hover()
+  await stage.getByRole('button', { name: 'Save this pair' }).click()
+  await expect(stage.getByRole('button', { name: 'Forget this pair' })).toBeVisible()
+  const saved = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem('musimo.visualizer-pairs') ?? '[]') as {
+          front: string
+          behind: string
+        }[],
+    )
+  expect(await saved()).toMatchObject([{ front: DEFAULT_PRESET, behind: next }])
+
+  // Back to one preset, then the pair from the head of the picker brings both back.
+  await page.keyboard.press('t')
+  await expect(canvas).not.toHaveAttribute('data-behind', /./, LOADED)
+  await stage.hover()
+  await expect(picker.locator('optgroup').first()).toHaveAttribute('label', 'Saved pairs')
+  await picker.selectOption('pair:0')
+  await expect(canvas).toHaveAttribute('data-preset', DEFAULT_PRESET, LOADED)
+  await expect(canvas).toHaveAttribute('data-behind', next, LOADED)
+  await expect(stage.getByRole('button', { name: 'Two presets at once' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  // The same two, held, after a reload.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'First Light' })).toBeVisible()
+  const again = page.locator('.stage canvas.stage-visualizer')
+  await expect(again).toHaveAttribute('data-preset', DEFAULT_PRESET, LOADED)
+  await expect(again).toHaveAttribute('data-behind', next, LOADED)
+  await expect(again).toHaveAttribute('data-melt', '0.50', LOADED)
+
+  // Forgetting it takes it off the picker.
+  await page.locator('.stage').hover()
+  await page.locator('.stage').getByRole('button', { name: 'Forget this pair' }).click()
+  expect(await saved()).toEqual([])
+  await expect(
+    page.locator('.stage').getByRole('combobox', { name: 'Preset' }).locator('optgroup'),
+  ).toHaveCount(0)
+})
+
+test('a preset from each of the other packs loads', async ({ page, isMobile }) => {
+  skipWithoutAudio()
+  test.skip(isMobile, 'The stage controls are checked on desktop.')
+  const { picker, canvas } = await heldStage(page)
+  // One preset each from the extra pack, the image pack (which fetches its pictures too) and the
+  // MilkDrop 1 pack. Each is a file of its own that only arrives when a preset in it is asked for.
+  for (const name of [
+    '_Eo.S. - glowsticks v2 02 - Geiss HPF',
+    '_Geiss - Brain Zoom 3 (Color Emboss Mix)',
+    'Aderrasi - Halls Of Centrifuge',
+  ]) {
+    await picker.selectOption(name)
+    await expect(canvas).toHaveAttribute('data-preset', name, { timeout: 40_000 })
+  }
+})
+
+test('Your settings carries the two-preset controls, and they reach the stored choices', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'The settings layout is checked on desktop.')
+  await page.goto('/settings/user')
+  const two = page.getByLabel('Two presets at once')
+  const mix = page.getByLabel('Mix')
+  await expect(two).toHaveValue('off')
+  // The mix only means something with two showing.
+  await expect(mix).toBeDisabled()
+  await two.selectOption('on')
+  await expect(mix).toBeEnabled()
+  await mix.fill('0.7')
+  await page.getByLabel('Melt shape').selectOption('spiral')
+  await page.getByLabel('Song title on a new track').selectOption('on')
+  expect(
+    await page.evaluate(() =>
+      ['two', 'mix', 'shape', 'titles'].map((key) =>
+        localStorage.getItem(`musimo.visualizer-${key}`),
+      ),
+    ),
+  ).toEqual(['on', '0.7', 'spiral', 'on'])
+})

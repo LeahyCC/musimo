@@ -1,6 +1,8 @@
 // How strongly each preset's equations listen for a beat: bass attack, then the rest of
 // the low end. The quiet third, the middle third, and the loud third. organic12 has no
-// source file in the pack, so it sits in the middle.
+// source file in the pack, so it sits in the middle. These are the base pack; the other
+// packs are in `visualizer-scenes-more.ts`. "Flexi + Martin - astral projection" was in the
+// middle pile until it turned out not to load (see `BROKEN_PRESETS`).
 
 export type Scene = 'soft' | 'pulse' | 'hard'
 
@@ -73,7 +75,6 @@ export const PULSE_PRESETS = [
   '_Rovastar + Geiss - Hurricane Nightmare (Posterize Mix)',
   'Cope - The Neverending Explosion of Red Liquid Fire',
   'Geiss + Flexi + Martin - disconnected',
-  'Flexi + Martin - astral projection',
   'Rovastar + Loadus + Geiss - FractalDrop (Triple Mix)',
   'suksma - vector exp 1 - couldn′t not',
   'Halfbreak - Light of Breakers',

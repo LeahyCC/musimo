@@ -48,6 +48,8 @@ import {
   setReplayGainPreamp,
   useReplayGainSettings,
 } from '../player/replay-gain-settings'
+import { SHAPE_IDS, SHAPE_LABELS, shapeChoice } from '../visualizer/blend-shapes'
+import { MIX_MAX, MIX_MIN, MIX_STEP, pairLabel } from '../visualizer/visualizer-pairs'
 import { PRESET_NAMES, presetLabel } from '../visualizer/visualizer-presets'
 import { HomeSectionsSection, LayoutSection } from './appearance-settings'
 import { ThemeEditor } from './theme-editor'
@@ -128,6 +130,22 @@ function VisualizerSettings() {
     setPreset,
     autoPresets,
     setAutoPresets,
+    twoPresets,
+    setTwoPresets,
+    behind,
+    mix,
+    setMix,
+    shapeChoice: shapeChosen,
+    setShapeChoice,
+    shape,
+    reshape,
+    savedPairs,
+    pairSaved,
+    savePair,
+    removePair,
+    showPair,
+    songTitles,
+    setSongTitles,
     size: stageSize,
     setSize: setStageSize,
     canVisualize,
@@ -217,8 +235,8 @@ function VisualizerSettings() {
             ))}
           </FieldSelect>
           <p id="visualizer-preset-note" className="text-tiny">
-            The MilkDrop presets in the butterchurn base pack. On Now Playing, [ and ] walk through
-            them.
+            Every MilkDrop preset in butterchurn’s packs that draws here, {PRESET_NAMES.length} in
+            all. On Now Playing, [ and ] walk through them.
           </p>
         </div>
         <div className="grid gap-[6px]">
@@ -241,6 +259,135 @@ function VisualizerSettings() {
             every few beats, quicker near the end, and a quiet part gets a calmer picture. The whole
             picture can change about once a second, which flashes; with reduced motion set on this
             device it starts off, and when on it changes at most every 8 seconds, slowly.
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-two" className="text-small">
+            Two presets at once
+          </label>
+          <FieldSelect
+            id="visualizer-two"
+            value={twoPresets ? 'on' : 'off'}
+            fullWidth={false}
+            className="w-[200px]"
+            aria-describedby="visualizer-two-note"
+            onChange={(event) => setTwoPresets(event.target.value === 'on')}
+          >
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </FieldSelect>
+          <p id="visualizer-two-note" className="text-tiny">
+            Shows the chosen preset and the one before it together, split along a shape. Each change
+            brings a new preset in and lets the older one go. Two presets cost about as much to draw
+            as both do alone. On Now Playing, T switches it.
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-mix" className="text-small">
+            Mix
+          </label>
+          <input
+            id="visualizer-mix"
+            type="range"
+            className="w-[260px] max-w-full accent-accent"
+            min={MIX_MIN}
+            max={MIX_MAX}
+            step={MIX_STEP}
+            value={mix}
+            disabled={!twoPresets}
+            aria-describedby="visualizer-mix-note"
+            aria-valuetext={`${Math.round(mix * 100)}% the chosen preset`}
+            onChange={(event) => setMix(Number(event.target.value))}
+          />
+          <p id="visualizer-mix-note" className="text-tiny">
+            How much of the picture the chosen preset takes while two are showing: now{' '}
+            {Math.round(mix * 100)}%.
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-shape" className="text-small">
+            Melt shape
+          </label>
+          <div className="flex flex-wrap items-center gap-[8px]">
+            <FieldSelect
+              id="visualizer-shape"
+              value={shapeChosen}
+              fullWidth={false}
+              className="w-[200px]"
+              aria-describedby="visualizer-shape-note"
+              onChange={(event) => setShapeChoice(shapeChoice(event.target.value))}
+            >
+              <option value="random">A new one each time</option>
+              {SHAPE_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {SHAPE_LABELS[id]}
+                </option>
+              ))}
+            </FieldSelect>
+            <Button disabled={!behind} onClick={reshape}>
+              New split
+            </Button>
+          </div>
+          <p id="visualizer-shape-note" className="text-tiny">
+            The shape one preset follows as it melts into the next, and the line two presets meet
+            along{behind ? `: now ${SHAPE_LABELS[shape]}` : ''}. New split draws that line again; on
+            Now Playing, R does the same.
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
+          <span id="visualizer-pairs" className="text-small">
+            Saved pairs
+          </span>
+          <div>
+            <Button disabled={!behind || pairSaved} onClick={savePair}>
+              {pairSaved ? 'This pair is saved' : 'Save this pair'}
+            </Button>
+          </div>
+          {savedPairs.length > 0 && (
+            <ul aria-labelledby="visualizer-pairs" className="m-0 grid list-none gap-[4px] p-0">
+              {savedPairs.map((pair) => (
+                <li
+                  key={`${pair.front}\n${pair.behind}`}
+                  className="flex items-center gap-[8px] rounded-md border border-line py-[4px] pr-[4px] pl-[10px]"
+                >
+                  <span
+                    className="min-w-0 flex-1 truncate text-small"
+                    title={`${pair.front} + ${pair.behind}`}
+                  >
+                    {pairLabel(pair)}
+                  </span>
+                  <Button aria-label={`Show ${pairLabel(pair)}`} onClick={() => showPair(pair)}>
+                    Show
+                  </Button>
+                  <Button aria-label={`Remove ${pairLabel(pair)}`} onClick={() => removePair(pair)}>
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-tiny">
+            A saved pair keeps its two presets, its mix and its split. Saved pairs head the preset
+            list on Now Playing, and are kept in this browser.
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-titles" className="text-small">
+            Song title on a new track
+          </label>
+          <FieldSelect
+            id="visualizer-titles"
+            value={songTitles ? 'on' : 'off'}
+            fullWidth={false}
+            className="w-[200px]"
+            aria-describedby="visualizer-titles-note"
+            onChange={(event) => setSongTitles(event.target.value === 'on')}
+          >
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </FieldSelect>
+          <p id="visualizer-titles-note" className="text-tiny">
+            Flies the title across the visualizer when a song starts, the way MilkDrop does.
           </p>
         </div>
       </fieldset>

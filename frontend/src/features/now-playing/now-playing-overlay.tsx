@@ -3,11 +3,15 @@ import type { ReactNode, RefObject } from 'react'
 
 import {
   AudioLines,
+  Bookmark,
+  BookmarkCheck,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Dices,
   Disc3,
+  Layers2,
   Maximize2,
   Minimize2,
   PictureInPicture2,
@@ -31,6 +35,8 @@ import { IconButton, Select } from '../../ui'
 import type { IconButtonProps } from '../../ui'
 import { PlayIcon, playLabel } from '../player/play-icon'
 import { artUrl, durationText, usePlayer } from '../player/player'
+import { pairLabel } from '../visualizer/visualizer-pairs'
+import type { SavedPair } from '../visualizer/visualizer-pairs'
 import { PRESET_NAMES, presetLabel } from '../visualizer/visualizer-presets'
 import { FALLBACK_LENGTH_SECONDS } from './waveform-seek'
 
@@ -66,6 +72,18 @@ type OverlayProps = {
   /** Whether the preset changes with the music (`musimo.visualizer-auto`), and its switch. */
   autoPresets: boolean
   onAutoPresets: (on: boolean) => void
+  /** Whether two presets share the picture (`musimo.visualizer-two`), and its switch. */
+  twoPresets: boolean
+  onTwoPresets: (on: boolean) => void
+  /** The preset behind the chosen one while two are showing, and '' while one is. */
+  behind: string
+  /** Draws the line between the two presets again. */
+  onReshape: () => void
+  savedPairs: readonly SavedPair[]
+  /** Whether the two presets showing are a saved pair, and the press that saves or forgets them. */
+  pairSaved: boolean
+  onSavePair: () => void
+  onShowPair: (pair: SavedPair) => void
   /** What the room's pill says over the artwork: the album and its year. */
   artLabel: string
 }
@@ -102,10 +120,21 @@ const classicButtonClassName = (active = false) =>
     'grid size-[34px] place-items-center rounded-[8px] border-0 p-0 coarse:size-11',
     active ? 'bg-accent text-accent-ink' : 'bg-scrim/45 text-on-media hover:bg-scrim/65',
   )
-const classicStepClassName =
-  'grid size-[28px] shrink-0 place-items-center rounded-[7px] border-0 bg-transparent p-0 text-on-media hover:bg-on-media/15 coarse:size-11'
-const roomButtonClassName =
-  'grid size-[28px] shrink-0 place-items-center rounded-pill border-0 bg-transparent p-0 text-on-media hover:bg-on-media/15 coarse:size-11'
+/* A small button in the preset bar. `active` is one that is switched on, like Auto beside it. */
+const barButtonToneClassName = (active: boolean) =>
+  active ? 'bg-accent/90 text-accent-ink' : 'bg-transparent text-on-media hover:bg-on-media/15'
+const classicStep = (active = false) =>
+  cx(
+    'grid size-[28px] shrink-0 place-items-center rounded-[7px] border-0 p-0 coarse:size-11',
+    barButtonToneClassName(active),
+  )
+const roomButton = (active = false) =>
+  cx(
+    'grid size-[28px] shrink-0 place-items-center rounded-pill border-0 p-0 coarse:size-11',
+    barButtonToneClassName(active),
+  )
+const classicStepClassName = classicStep()
+const roomButtonClassName = roomButton()
 const monoClassName = 'font-mono text-tiny'
 /* The preset's name is the select itself, so a click opens the list natively. It carries no box of
    its own; the bar around it is the box. */
@@ -224,6 +253,10 @@ type KeyActions = {
   onToggleView?: () => void
   /** Walks the preset list: -1 for `[` and 1 for `]`. */
   onCyclePreset?: (delta: number) => void
+  /** T: two presets at once, or back to one. */
+  onToggleTwo?: () => void
+  /** R: a new split between two presets. Undefined while one preset is showing. */
+  onReshape?: () => void
 }
 
 // Shortcuts bind to the stage's own window, so the popout has its own set.
@@ -302,6 +335,17 @@ export function useStageKeys(container: RefObject<HTMLDivElement | null>, action
         case ']':
           if (!current.onCyclePreset) return
           current.onCyclePreset(1)
+          break
+        case 't':
+        case 'T':
+          // A held key would flick two presets on and off.
+          if (!current.onToggleTwo || event.repeat) return
+          current.onToggleTwo()
+          break
+        case 'r':
+        case 'R':
+          if (!current.onReshape) return
+          current.onReshape()
           break
         case 'Escape':
           if (current.placement !== 'popout' || !current.onClose) return
@@ -453,30 +497,133 @@ function BarButton({ label, onClick, className, keys, pressed, children }: BarBu
   )
 }
 
-/** The chosen preset by its short name; hovering shows the full name, which credits its authors. */
+/* A saved pair's value in the picker: this and its place in the list. No preset's name starts with
+   it, so the two can share one select. */
+const PAIR_VALUE = 'pair:'
+
+/**
+ * The chosen preset by its short name; hovering shows the full name, which credits its authors.
+ * Saved pairs head the list, and picking one brings back both of its presets.
+ */
 function PresetSelect({
   preset,
   onPreset,
+  savedPairs,
+  onShowPair,
   className,
 }: {
   preset: string
   onPreset: (name: string) => void
+  savedPairs: readonly SavedPair[]
+  onShowPair: (pair: SavedPair) => void
   className?: string
 }) {
+  const presets = PRESET_NAMES.map((name) => (
+    <option key={name} value={name}>
+      {presetLabel(name)}
+    </option>
+  ))
   return (
     <Select
       className={cx(presetSelectClassName, className)}
       aria-label="Preset"
       title={preset}
       value={preset}
-      onChange={(event) => onPreset(event.target.value)}
+      onChange={(event) => {
+        const value = event.target.value
+        const pair = value.startsWith(PAIR_VALUE)
+          ? savedPairs[Number(value.slice(PAIR_VALUE.length))]
+          : undefined
+        if (pair) onShowPair(pair)
+        else onPreset(value)
+      }}
     >
-      {PRESET_NAMES.map((name) => (
-        <option key={name} value={name}>
-          {presetLabel(name)}
-        </option>
-      ))}
+      {savedPairs.length > 0 ? (
+        <>
+          <optgroup label="Saved pairs">
+            {savedPairs.map((pair, index) => (
+              <option key={`${pair.front}\n${pair.behind}`} value={`${PAIR_VALUE}${index}`}>
+                {pairLabel(pair)}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Presets">{presets}</optgroup>
+        </>
+      ) : (
+        presets
+      )}
     </Select>
+  )
+}
+
+type PairProps = {
+  on: boolean
+  onChange: (on: boolean) => void
+  /** The preset behind the chosen one, or '' while one preset is showing. */
+  behind: string
+  onReshape: () => void
+  saved: boolean
+  onSave: () => void
+  /** The bar's own button look, plain or switched on. */
+  tone: (active?: boolean) => string
+  size: number
+}
+
+/** Two presets at once, or one. */
+function TwoPresetsButton({
+  on,
+  onChange,
+  tone,
+  size,
+}: Pick<PairProps, 'on' | 'onChange' | 'tone' | 'size'>) {
+  return (
+    <BarButton
+      label="Two presets at once"
+      keys="T"
+      pressed={on}
+      className={tone(on)}
+      onClick={() => onChange(!on)}
+    >
+      <Layers2 size={size} />
+    </BarButton>
+  )
+}
+
+/** For two presets that are showing: a new split between them, and a way to keep the pair. */
+function PairTools({
+  on,
+  behind,
+  onReshape,
+  saved,
+  onSave,
+  tone,
+  size,
+}: Omit<PairProps, 'onChange'>) {
+  if (!on || !behind) return null
+  return (
+    <>
+      <BarButton label="New split" keys="R" className={tone()} onClick={onReshape}>
+        <Dices size={size} />
+      </BarButton>
+      {/* The label says which way the press goes, so it carries no pressed state as well. */}
+      <BarButton
+        label={saved ? 'Forget this pair' : 'Save this pair'}
+        className={tone(saved)}
+        onClick={onSave}
+      >
+        {saved ? <BookmarkCheck size={size} /> : <Bookmark size={size} />}
+      </BarButton>
+    </>
+  )
+}
+
+/** Both, side by side, where the bar has the room: Classic and the Listening room's pill. */
+function PairButtons(props: PairProps) {
+  return (
+    <>
+      <TwoPresetsButton {...props} />
+      <PairTools {...props} />
+    </>
   )
 }
 
@@ -633,11 +780,17 @@ function WindowButtons({
  */
 function PresetSheet({
   preset,
+  behind,
   onPreset,
+  savedPairs,
+  onShowPair,
   onClose,
 }: {
   preset: string
+  behind: string
   onPreset: (name: string) => void
+  savedPairs: readonly SavedPair[]
+  onShowPair: (pair: SavedPair) => void
   onClose: () => void
 }) {
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -681,6 +834,35 @@ function PresetSheet({
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[8px] pb-[calc(8px+var(--safe-bottom))]">
+          {savedPairs.length > 0 && (
+            <>
+              <h3 className="px-[8px] pt-[4px] pb-[2px] text-tiny font-semibold tracking-[1.5px] text-faint uppercase">
+                Saved pairs
+              </h3>
+              {savedPairs.map((pair) => {
+                const selected = pair.front === preset && pair.behind === behind
+                return (
+                  <button
+                    key={`${pair.front}\n${pair.behind}`}
+                    type="button"
+                    aria-current={selected ? 'true' : undefined}
+                    title={`${pair.front} + ${pair.behind}`}
+                    className={cx(
+                      'flex min-h-11 w-full items-center gap-[8px] rounded-[10px] border-0 bg-transparent px-[8px] text-left text-body',
+                      selected ? 'bg-hover text-accent' : 'text-text',
+                    )}
+                    onClick={() => onShowPair(pair)}
+                  >
+                    <Check size={16} className={cx('shrink-0', !selected && 'invisible')} />
+                    <span className="min-w-0 truncate">{pairLabel(pair)}</span>
+                  </button>
+                )
+              })}
+              <h3 className="px-[8px] pt-[10px] pb-[2px] text-tiny font-semibold tracking-[1.5px] text-faint uppercase">
+                Presets
+              </h3>
+            </>
+          )}
           {PRESET_NAMES.map((name) => {
             const selected = name === preset
             return (
@@ -720,6 +902,14 @@ function TouchStageChrome({
   onCyclePreset,
   autoPresets,
   onAutoPresets,
+  twoPresets,
+  onTwoPresets,
+  behind,
+  onReshape,
+  savedPairs,
+  pairSaved,
+  onSavePair,
+  onShowPair,
   artLabel,
 }: OverlayProps) {
   const [open, setOpen] = useState(false)
@@ -756,20 +946,34 @@ function TouchStageChrome({
         >
           {view && onView && <ViewSwitch view={view} onView={onView} />}
           {presetControls && preset && onPreset ? (
-            <button
-              type="button"
-              className="flex min-h-11 items-center gap-[8px] rounded-[12px] border-0 bg-on-media/10 px-[12px] text-left text-on-media"
-              aria-haspopup="dialog"
-              aria-expanded={open}
-              aria-label={`Preset, ${presetLabel(preset)}`}
-              title={preset}
-              onClick={() => setOpen(true)}
-            >
-              <span className={cx('min-w-0 flex-1 truncate', monoClassName)}>
-                {presetLabel(preset)}
-              </span>
-              <ChevronDown size={18} aria-hidden="true" />
-            </button>
+            // The row of steps below is as wide as a phone allows with the two-preset switch in
+            // it, so the two buttons that only matter while two are showing sit beside the name.
+            <div className="flex min-w-0 items-center gap-[6px]">
+              <button
+                type="button"
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-[8px] rounded-[12px] border-0 bg-on-media/10 px-[12px] text-left text-on-media"
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                aria-label={`Preset, ${presetLabel(preset)}${behind ? ` over ${presetLabel(behind)}` : ''}`}
+                title={behind ? `${preset} + ${behind}` : preset}
+                onClick={() => setOpen(true)}
+              >
+                <span className={cx('min-w-0 flex-1 truncate', monoClassName)}>
+                  {presetLabel(preset)}
+                  {behind && ` + ${presetLabel(behind)}`}
+                </span>
+                <ChevronDown size={18} aria-hidden="true" />
+              </button>
+              <PairTools
+                on={twoPresets}
+                behind={behind}
+                onReshape={onReshape}
+                saved={pairSaved}
+                onSave={onSavePair}
+                tone={roomButton}
+                size={18}
+              />
+            </div>
           ) : (
             artLabel && (
               <span className={cx('truncate px-[8px] uppercase', monoClassName)}>{artLabel}</span>
@@ -784,6 +988,12 @@ function TouchStageChrome({
                   size={18}
                 />
                 <AutoHold on={autoPresets} onChange={onAutoPresets} className="rounded-pill" />
+                <TwoPresetsButton
+                  on={twoPresets}
+                  onChange={onTwoPresets}
+                  tone={roomButton}
+                  size={18}
+                />
               </>
             )}
             <span className="flex-1" />
@@ -803,8 +1013,14 @@ function TouchStageChrome({
       {open && preset && onPreset && (
         <PresetSheet
           preset={preset}
+          behind={behind}
           onPreset={(name) => {
             onPreset(name)
+            setOpen(false)
+          }}
+          savedPairs={savedPairs}
+          onShowPair={(pair) => {
+            onShowPair(pair)
             setOpen(false)
           }}
           onClose={() => setOpen(false)}
@@ -830,6 +1046,14 @@ export function NowPlayingOverlay({
   onCyclePreset,
   autoPresets,
   onAutoPresets,
+  twoPresets,
+  onTwoPresets,
+  behind,
+  onReshape,
+  savedPairs,
+  pairSaved,
+  onSavePair,
+  onShowPair,
   artLabel,
 }: OverlayProps) {
   const coarse = useCoarsePointer()
@@ -852,12 +1076,24 @@ export function NowPlayingOverlay({
         onCyclePreset={onCyclePreset}
         autoPresets={autoPresets}
         onAutoPresets={onAutoPresets}
+        twoPresets={twoPresets}
+        onTwoPresets={onTwoPresets}
+        behind={behind}
+        onReshape={onReshape}
+        savedPairs={savedPairs}
+        pairSaved={pairSaved}
+        onSavePair={onSavePair}
+        onShowPair={onShowPair}
         artLabel={artLabel}
       />
     )
   const fullscreenLabel = fullscreenButtonLabel(placement === 'popout', fullscreen)
   const visualizer = view === 'visualizer'
   const presetControls = visualizer && preset && onPreset && onCyclePreset
+  // What Classic's bar says beside the picker. With two showing, the preset behind is the part
+  // the picker cannot say.
+  let caption = autoPresets ? 'changes with the music' : 'held'
+  if (behind) caption = `over ${presetLabel(behind)}`
 
   const windowButtons = (className: string, icon: number) => (
     <WindowButtons
@@ -905,7 +1141,13 @@ export function NowPlayingOverlay({
             {view && onView && <ViewSwitch view={view} onView={onView} />}
             <span className="flex min-w-0 flex-1 items-center opacity-80 max-phone:order-first max-phone:basis-full max-phone:px-[6px]">
               {presetControls ? (
-                <PresetSelect preset={preset} onPreset={onPreset} className="max-w-full" />
+                <PresetSelect
+                  preset={preset}
+                  onPreset={onPreset}
+                  savedPairs={savedPairs}
+                  onShowPair={onShowPair}
+                  className="max-w-full"
+                />
               ) : (
                 <span className={cx('truncate uppercase', monoClassName)}>{artLabel}</span>
               )}
@@ -918,6 +1160,16 @@ export function NowPlayingOverlay({
                   size={14}
                 />
                 <AutoHold on={autoPresets} onChange={onAutoPresets} className="rounded-pill" />
+                <PairButtons
+                  on={twoPresets}
+                  onChange={onTwoPresets}
+                  behind={behind}
+                  onReshape={onReshape}
+                  saved={pairSaved}
+                  onSave={onSavePair}
+                  tone={roomButton}
+                  size={14}
+                />
               </>
             )}
             {windowButtons(roomButtonClassName, 14)}
@@ -968,6 +1220,8 @@ export function NowPlayingOverlay({
               <PresetSelect
                 preset={preset}
                 onPreset={onPreset}
+                savedPairs={savedPairs}
+                onShowPair={onShowPair}
                 className="max-w-[55%] max-phone:max-w-full"
               />
               <span
@@ -975,11 +1229,22 @@ export function NowPlayingOverlay({
                   'min-w-0 shrink-[4] truncate text-on-media/70 max-phone:hidden',
                   monoClassName,
                 )}
+                title={behind || undefined}
               >
-                · {autoPresets ? 'changes with the music' : 'held'}
+                · {caption}
               </span>
             </span>
             <AutoHold on={autoPresets} onChange={onAutoPresets} className="rounded-[7px]" />
+            <PairButtons
+              on={twoPresets}
+              onChange={onTwoPresets}
+              behind={behind}
+              onReshape={onReshape}
+              saved={pairSaved}
+              onSave={onSavePair}
+              tone={classicStep}
+              size={15}
+            />
             <PresetSteps onCyclePreset={onCyclePreset} className={classicStepClassName} size={15} />
           </div>
         ) : (

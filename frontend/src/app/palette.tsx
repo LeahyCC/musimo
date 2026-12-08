@@ -168,6 +168,23 @@ export function CommandPalette() {
           },
           { label: 'Next visualizer preset', icon: Waves, run: () => cycle(1) },
           { label: 'Previous visualizer preset', icon: Waves, run: () => cycle(-1) },
+          {
+            label: popout.twoPresets ? 'One visualizer preset' : 'Two visualizer presets at once',
+            icon: Waves,
+            run: () => {
+              showVisualizer()
+              popout.toggleTwoPresets()
+            },
+          },
+          // Only while two are showing: with one preset there is no split to redraw or pair to keep.
+          ...(popout.behind
+            ? [
+                { label: 'New visualizer split', icon: Waves, run: popout.reshape },
+                ...(popout.pairSaved
+                  ? []
+                  : [{ label: 'Save this visualizer pair', icon: Waves, run: popout.savePair }]),
+              ]
+            : []),
           { label: 'Fullscreen visualizer', icon: Maximize2, run: fullscreenVisualizer },
         ]
       : []

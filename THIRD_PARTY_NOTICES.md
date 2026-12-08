@@ -4,7 +4,7 @@ The [MIT licence](LICENSE) covers Musimo's original source. It does not relicens
 
 ## Software inventory
 
-The exact dependency versions are recorded in `uv.lock`, `requirements.lock`, `frontend/package-lock.json` and `Dockerfile`. The visualizer is butterchurn with the butterchurn-presets base pack, both MIT; the presets are MilkDrop community presets whose authors are named in each preset's full name, shown when hovering the preset picker. The container also installs Debian packages and copies a Deno binary. The optional helper image is specified in `compose.yaml`.
+The exact dependency versions are recorded in `uv.lock`, `requirements.lock`, `frontend/package-lock.json` and `Dockerfile`. The visualizer is butterchurn with the four preset packs of butterchurn-presets (base, extra, image with its pictures, and MilkDrop 1), both packages MIT; the presets are MilkDrop community presets whose authors are named in each preset's full name, shown when hovering the preset picker. The container also installs Debian packages and copies a Deno binary. The optional helper image is specified in `compose.yaml`.
 
 Major components include React, TanStack Query/Router/Virtual, Vite, TypeScript, Zod, Lucide, Tailwind CSS, butterchurn, FastAPI, uvicorn, httpx, SQLite, Mutagen, watchdog, yt-dlp, the bgutil provider/plugin, NumPy (BSD-3-Clause, used to score song characteristics), FFmpeg, Chromaprint, Deno, Python and the base operating system. This list is an orientation, not a complete dependency licence audit or SBOM.
 

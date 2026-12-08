@@ -101,6 +101,46 @@ test('on a phone the stage controls fade after a tap and a tap on the picture br
   await expect(stage).toHaveClass(/idle/)
 })
 
+test('on a phone two presets add their buttons and every control stays on the stage', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'The touch controls are checked on the phone.')
+  await withWebGl2(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('musimo.now-playing-view', 'visualizer')
+    localStorage.setItem('musimo.visualizer-two', 'on')
+    localStorage.setItem('musimo.visualizer-behind', 'Unchained - Rewop')
+  })
+  await playerFixtures(page)
+  await loadTrack(page)
+  await page.goto('/now-playing')
+  await expect(page.getByRole('heading', { name: 'First Light' })).toBeVisible()
+
+  const stage = page.locator('.stage')
+  const edges = await stage.boundingBox()
+  // A phone's stage is one row of 44px buttons wide. With every button for two presets in that
+  // row, Full screen was pushed off the edge.
+  for (const name of [
+    'Previous preset',
+    'Next preset',
+    'Two presets at once',
+    'New split',
+    'Save this pair',
+    'Full screen',
+  ]) {
+    const button = stage.getByRole('button', { name, exact: true })
+    await expect(button).toBeVisible()
+    const box = await button.boundingBox()
+    expect(box?.x ?? -1, name).toBeGreaterThanOrEqual(edges?.x ?? 0)
+    expect((box?.x ?? 0) + (box?.width ?? 0), name).toBeLessThanOrEqual(
+      (edges?.x ?? 0) + (edges?.width ?? 0),
+    )
+  }
+  // The name button says both presets, front first.
+  await expect(stage.getByRole('button', { name: /^Preset, .+ over Rewop$/ })).toBeVisible()
+})
+
 test('the sidebar has no Now Playing row until a library track is loaded', async ({
   page,
   isMobile,

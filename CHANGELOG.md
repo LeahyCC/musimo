@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Visualizer
+
+- The visualizer has 468 presets, up from 107: every butterchurn pack, not only the base one. The other packs are fetched after the stage starts drawing (about 600 KB gzipped in all), so the first picture is no slower. Mixes of one preset say which they are in the picker (`Hurricane Nightmare (Relief Mix)`).
+- Two presets at once. The layers button on the preset bar, `T`, or Your settings shows the chosen preset and the one before it together, split along a shape. Each change brings a new preset in and lets the older one go, and Mix sets how much of the picture the chosen one takes. Two presets cost about as much to draw as both do alone.
+- A melt between presets now follows one of fifteen shapes (wipe, circle, diamond, clouds, curtain, blinds, columns, checkerboard, spiral, clock, rings, corner, cross, star, waves), a new one each time or one chosen in Your settings. With two presets showing, New split (the dice button, or `R`) draws the line between them again.
+- A pair of presets can be saved with the bookmark button, with its mix and split. Saved pairs head the preset picker and are kept in the browser.
+- Song title on a new track, off by default, flies the title across the visualizer when a song starts.
+- Four presets that never drew are left out: two stop while they load and two only draw black. One of them, `Flexi + Martin - astral projection`, was in the base pack, so choosing it used to do nothing.
+- The command palette has Two visualizer presets at once, New visualizer split and Save this visualizer pair.
+
 ## 0.5.1 (2026-11-28)
 
 - The schema sent to the model leaves out every filter whose analysis is off: tempo and energy with no tempo recipe, energy with `audio_energy` off, and `filters.sound` with no text-aligned embedding. Models filled those keys anyway, so a plain search came back refused. The prompt still tells the model to answer unsupported for those requests, and with the key gone that prompt line is the only thing steering it; a reply that sends an off filter anyway is still refused.
