@@ -1,6 +1,6 @@
 # 2A interpreter suite, version 1
 
-The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder. <needs: whether a held-out run has happened; v2-gates.md still lists the 2A model runs as next>
+The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder. No held-out run has happened yet (as of 7 December 2026). The development cases have been run twice, on 28 November and 7 December 2026, with `gemma4:12b-it-q4_K_M` and `qwen3.5:9b`. Both models missed the marks both times. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179), because reports are git ignored.
 
 ```
 library.json (25 invented songs)

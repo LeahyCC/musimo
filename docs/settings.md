@@ -164,21 +164,22 @@ All three apply at once, even to the track playing. Only files with ReplayGain t
 
 ### Visualizer
 
-| Control                   | Values and default                                                                                                                                                                |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stage size                | Small (default, beside the tabs) or Large (full width, tabs below). A phone always uses Small. See [stage size](now-playing-popout.md#stage-size).                                |
-| Show on Now Playing       | Artwork (default) or Visualizer. The stage's own switch changes the same setting.                                                                                                 |
-| Preset                    | MilkDrop presets by title, A to Z. All 468 that draw, from every butterchurn pack. See [the presets](visualizer.md#the-presets).                                                  |
-| Change with the music     | On (default) or Off. See [changing with the music](visualizer.md#changing-with-the-music).                                                                                        |
-| Change timing             | Classic (default) or Follow the song, which reads the song's parts and counts bars. Off while Change with the music is Off. See [follow the song](visualizer.md#follow-the-song). |
-| Two presets at once       | On or Off (default). The chosen preset and the one before it share the picture. See [two presets at once](visualizer.md#two-presets-at-once).                                     |
-| Mix                       | 10% to 90%, 50% by default: the chosen preset's share while two are showing. Off while Two presets at once is Off.                                                                |
-| Mix moves                 | Off (default), Pulse or Sweep: the line between two presets is pushed on the beat, or drifts over eight bars. See [moving between changes](visualizer.md#moving-between-changes). |
-| Melt shape                | A new one each time (default), or one of fifteen shapes. New split draws the line between two presets again. See [melt shapes](visualizer.md#melt-shapes).                        |
-| Split moves               | On or Off (default): the shape two presets meet along turns or slides, a bar at a time.                                                                                           |
-| Speed follows the music   | On or Off (default): every preset's clock runs slower in sparse music and faster in busy music.                                                                                   |
-| Saved pairs               | Save this pair keeps the two presets showing. Each saved pair has Show and Remove. See [saved pairs](visualizer.md#saved-pairs).                                                  |
-| Song title on a new track | On or Off (default). See [song title](visualizer.md#song-title).                                                                                                                  |
+| Control                      | Values and default                                                                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stage size                   | Small (default, beside the tabs) or Large (full width, tabs below). A phone always uses Small. See [stage size](now-playing-popout.md#stage-size).                                                      |
+| Show on Now Playing          | Artwork (default) or Visualizer. The stage's own switch changes the same setting.                                                                                                                       |
+| Preset                       | MilkDrop presets by title, A to Z. All 468 that draw, from every butterchurn pack. See [the presets](visualizer.md#the-presets).                                                                        |
+| Change with the music        | On (default) or Off. See [changing with the music](visualizer.md#changing-with-the-music).                                                                                                              |
+| Change timing                | Classic (default) or Follow the song, which reads the song's parts and counts bars. Off while Change with the music is Off. See [follow the song](visualizer.md#follow-the-song).                       |
+| Presets the music picks from | Sorted by hand (default, the base pack's 106) or All of them (468). Off while Change with the music is Off. See [which presets the music picks from](visualizer.md#which-presets-the-music-picks-from). |
+| Two presets at once          | On or Off (default). The chosen preset and the one before it share the picture. See [two presets at once](visualizer.md#two-presets-at-once).                                                           |
+| Mix                          | 10% to 90%, 50% by default: the chosen preset's share while two are showing. Off while Two presets at once is Off.                                                                                      |
+| Mix moves                    | Off (default), Pulse or Sweep: the line between two presets is pushed on the beat, or drifts over eight bars. See [moving between changes](visualizer.md#moving-between-changes).                       |
+| Melt shape                   | A new one each time (default, from the seven soft shapes), or one of fifteen shapes. New split draws the line between two presets again. See [melt shapes](visualizer.md#melt-shapes).                  |
+| Split moves                  | On or Off (default): the shape two presets meet along turns or slides, a bar at a time.                                                                                                                 |
+| Speed follows the music      | On or Off (default): every preset's clock runs slower in sparse music and faster in busy music.                                                                                                         |
+| Saved pairs                  | Save this pair keeps the two presets showing. Each saved pair has Show and Remove. See [saved pairs](visualizer.md#saved-pairs).                                                                        |
+| Song title on a new track    | On or Off (default). See [song title](visualizer.md#song-title).                                                                                                                                        |
 
 These are the stage's own state: a change here shows on an open stage at once, and the other way round. Without WebGL 2, only Stage size stays on. With reduced motion set on the device, Change timing, Mix moves, Split moves and Speed follows the music are off and say so. The keys behind them are in [the visualizer note](visualizer.md#what-stays-on-musimos-side).
 

@@ -87,6 +87,7 @@ spiral  clock  rings  corner  cross  star  waves
 
 - butterchurn has three patterns of its own and picks one at random. `blend-shapes.ts` writes these fifteen over the same two arrays.
 - **Melt shape** in Your settings is one shape every time, or a new one for each melt (the default).
+- A new one each time picks from seven: wipe, circle, diamond, clouds, spiral, rings and waves (`SOFT_SHAPE_IDS`). Those look like one picture melting into the next. The other eight cut the picture into blocks, slats or wedges, which reads as a slide transition, so they come up only when chosen by name.
 - Each melt has a seed, which picks the shape when the choice is random and draws its details (the angle of a wipe, the number of rings). The same seed always draws the same picture.
 - **New split** (the dice button, or `R`) draws the line between two held presets again.
 - The shape is drawn on butterchurn's warp mesh, 48 by 36 cells, so its edges are soft and fine patterns are coarse.
@@ -110,6 +111,7 @@ With **Song title on a new track** on, the title flies across the picture when a
 | `musimo.now-playing-view`              | artwork or visualizer, toggled with V                   |
 | `musimo.now-playing-size`              | small or large docked stage, toggled with S             |
 | `musimo.visualizer-auto`               | on or off: whether the preset changes with the music    |
+| `musimo.visualizer-auto-pool`          | sorted or all: which presets the music picks from       |
 | `musimo.visualizer-timing`             | `classic` or `song`: which detector makes the changes   |
 | `musimo.visualizer-mix-motion`         | `off`, `pulse` or `sweep`: how the mix moves            |
 | `musimo.visualizer-split-motion`       | on or off: whether the split moves                      |
@@ -139,10 +141,23 @@ Follow the song        the song's parts and its beat  ──► a change where a
 
 Classic hears every frame. Follow the song hears only while something uses it (the timing, a moving mix, split or speed, or a trace), so with those off a frame costs what it did before; switched on mid-song it takes a few seconds to find the beat. Whichever is chosen:
 
-- Presets are split into three piles by how hard their equations follow the beat: quiet, middle and loud. Never the preset already showing. The base pack was sorted by hand (`visualizer-scenes.ts`). The other packs were sorted by counting how often each preset's equations read the bass attack, then the bass, then the mids (`visualizer-scenes-more.ts`); the same count agrees with the hand sorting for 84 of the base pack's 107. Nobody has watched those 362 draw, so a better detector still picks from piles that may not mean what they say.
+- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music starts with the 106 that were sorted by watching them (see [which presets the music picks from](#which-presets-the-music-picks-from)). The other 362 were sorted from their equations, so with all of them even a better detector picks from piles that may not mean what they say.
 - With two presets at once, each change swaps one of the two.
 - Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
 - With reduced motion set on the device, Classic is used at its calm pace (a change at most every 8 s, melting over 2.7 s), whatever is chosen, and nothing moves between changes.
+
+### Which presets the music picks from
+
+```text
+pool             presets   how they were put in a pile
+sorted (default)   106     by watching each one (visualizer-scenes.ts)
+all                468     the 106, plus 362 by counting words (visualizer-scenes-more.ts)
+```
+
+- The base pack was sorted by hand. The other packs were sorted by counting how often each preset's equations read the bass attack, then the bass, then the mids. That count agrees with the hand sorting for 84 of the base pack's 107, about four in five, so with all of them a calm preset can land on a drop.
+- So the music starts with the 106. **Presets the music picks from** in Your settings switches to all 468.
+- This is only about what the music picks. The preset picker, `[` and `]`, and saved pairs always have every preset.
+- Sorting the other packs by watching them draw would let this default move to all.
 
 ### Classic
 
@@ -203,7 +218,7 @@ newest samples  ──► five bands ──► onsets ──► tempo and the ne
 
 - **A stored beat and downbeat grid.** Beat This! already runs in the audio worker (`worker/audio_worker/beat.py`) and finds every beat, but only the tempo is kept (`tempo_bpm`). Keeping the beat times and which of them start a bar would let changes land on true bar lines from the first second, with no warm-up and no guessing. It needs a column or table for the grid (a few hundred numbers a song), the worker result and lease contract to carry it, a route that gives one song's grid to the player, and a fallback to the live beat for songs that have not been analysed.
 - **One song's tempo for the player.** No route gives the playing song's `tempo_bpm` (only the analysis page's lists do), so the live beat cannot be seeded from it. It would settle the half or double choice sooner.
-- **Sorting the piles by watching.** Draw every preset against one fixed clip and score how much the frame moves and how much of that follows the kick, in place of counting words in the equations.
+- **Sorting the piles by watching.** Draw every preset against one fixed clip and score how much the frame moves and how much of that follows the kick, in place of counting words in the equations. That would let the music pick from all 468 by default.
 - **Which beat starts a bar, by ear.** Kicks tend to fall on beats one and three. Counting where the low end lands could correct a count that is one beat off, though not one that is two off.
 
 ## Moving between changes
@@ -219,7 +234,7 @@ Speed follows the music   every preset's own clock runs at 0.75 to 1.25 of its u
 
 - **Pulse** needs a beat that Follow the song has found and trusts. It is on every beat up to about 117 a minute and every other beat when faster, and two pulses are never closer than 0.49 s, so it stays at two a second or under (three is where flashing becomes a risk). Each pulse moves the mix by 0.12 with a 50 ms ramp.
 - **In a build**, with Mix moves on and Follow the song choosing, the mix closes in on the chosen preset until the drop.
-- **Split moves** applies to seven shapes: the clock's hand goes round once a bar, the rings step outward once a bar, blinds, columns, the spiral and waves slide once in two, and a wipe turns once in eight. The other eight stay still. Without a beat, a bar is taken as 8 s. A saved pair keeps the split as it is first drawn.
+- **Split moves** applies to seven shapes: the clock's hand goes round once a bar, the rings step outward once a bar, blinds, columns, the spiral and waves slide once in two, and a wipe turns once in eight. The other eight stay still. With a new shape each time, which picks from the seven soft shapes, the wipe, spiral, rings and waves move and the circle, diamond and clouds do not. Without a beat, a bar is taken as 8 s. A saved pair keeps the split as it is first drawn.
 - **Speed** follows how busy the sound is (onsets a second), not the tempo, which reads half or double too often to trust. butterchurn takes the frame time it is given in place of its own (`render({ elapsedTime })`), so a shorter one slows everything a preset does, including how fast it reacts to the bass. Melts run on the same clock, so their lengths are corrected to stay as long as they were asked to be.
 
 ## Recording a trace

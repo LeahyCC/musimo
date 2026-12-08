@@ -48,11 +48,11 @@ import {
   setReplayGainPreamp,
   useReplayGainSettings,
 } from '../player/replay-gain-settings'
-import { SHAPE_IDS, SHAPE_LABELS, shapeChoice } from '../visualizer/blend-shapes'
+import { SHAPE_IDS, SHAPE_LABELS, shapeChoice, SOFT_SHAPE_IDS } from '../visualizer/blend-shapes'
 import { timingFrom } from '../visualizer/music-moments'
 import { mixMotion as mixMotionFrom } from '../visualizer/picture-motion'
 import { MIX_MAX, MIX_MIN, MIX_STEP, pairLabel } from '../visualizer/visualizer-pairs'
-import { PRESET_NAMES, presetLabel } from '../visualizer/visualizer-presets'
+import { autoPool, autoPoolSize, PRESET_NAMES, presetLabel } from '../visualizer/visualizer-presets'
 import { HomeSectionsSection, LayoutSection } from './appearance-settings'
 import { ThemeEditor } from './theme-editor'
 import { CustomThemeCard, ThemeFamilyCard } from './theme-picker'
@@ -129,6 +129,8 @@ function VisualizerSettings() {
     speedMotion,
     setSpeedMotion,
     reducedMotion,
+    autoPool: pool,
+    setAutoPool,
     twoPresets,
     setTwoPresets,
     behind,
@@ -287,6 +289,29 @@ function VisualizerSettings() {
           </p>
         </div>
         <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-auto-pool" className="text-small">
+            Presets the music picks from
+          </label>
+          <FieldSelect
+            id="visualizer-auto-pool"
+            value={pool}
+            fullWidth={false}
+            className="w-[200px]"
+            disabled={!autoPresets}
+            aria-describedby="visualizer-auto-pool-note"
+            onChange={(event) => setAutoPool(autoPool(event.target.value))}
+          >
+            <option value="sorted">Sorted by hand ({autoPoolSize('sorted')})</option>
+            <option value="all">All of them ({autoPoolSize('all')})</option>
+          </FieldSelect>
+          <p id="visualizer-auto-pool-note" className="text-tiny">
+            Each preset is filed as calm, middling or loud, so the picture fits the moment. The
+            first {autoPoolSize('sorted')} were filed by watching them. The rest were filed from
+            their equations, which is right about four times in five, so a calm one can land on a
+            loud moment. The preset list and [ and ] always have every preset.
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
           <label htmlFor="visualizer-two" className="text-small">
             Two presets at once
           </label>
@@ -379,8 +404,9 @@ function VisualizerSettings() {
           </div>
           <p id="visualizer-shape-note" className="text-tiny">
             The shape one preset follows as it melts into the next, and the line two presets meet
-            along{behind ? `: now ${SHAPE_LABELS[shape]}` : ''}. New split draws that line again; on
-            Now Playing, R does the same.
+            along{behind ? `: now ${SHAPE_LABELS[shape]}` : ''}. A new one each time picks from the
+            soft ones ({SOFT_SHAPE_IDS.map((id) => SHAPE_LABELS[id]).join(', ')}); the rest come up
+            only when chosen here. New split draws that line again; on Now Playing, R does the same.
           </p>
         </div>
         <div className="grid gap-[6px]">

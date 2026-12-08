@@ -161,14 +161,31 @@ export const DEFAULT_PRESET = 'Flexi, martin + geiss - dedicated to the sherwin 
 
 export const presetOrDefault = (name: string) => (PACK_OF.has(name) ? name : DEFAULT_PRESET)
 
-const PILES: Record<Scene, readonly string[]> = {
-  soft: [...SOFT_PRESETS, ...MORE_SOFT_PRESETS],
-  pulse: [...PULSE_PRESETS, ...MORE_PULSE_PRESETS],
-  hard: [...HARD_PRESETS, ...MORE_HARD_PRESETS],
+/**
+ * Which presets "Change with the music" picks from. The base pack's piles were sorted by watching
+ * each preset. The other packs' were sorted by counting words in their equations, which agrees
+ * with the watching for about four in five, so a calm preset can land on a drop. `sorted` keeps
+ * to the ones that were watched and is where a browser starts; `all` is every preset.
+ */
+export type AutoPool = 'sorted' | 'all'
+
+export const autoPool = (value: string): AutoPool => (value === 'all' ? 'all' : 'sorted')
+
+const PILES: Record<AutoPool, Record<Scene, readonly string[]>> = {
+  sorted: { soft: SOFT_PRESETS, pulse: PULSE_PRESETS, hard: HARD_PRESETS },
+  all: {
+    soft: [...SOFT_PRESETS, ...MORE_SOFT_PRESETS],
+    pulse: [...PULSE_PRESETS, ...MORE_PULSE_PRESETS],
+    hard: [...HARD_PRESETS, ...MORE_HARD_PRESETS],
+  },
 }
 
-/** The presets that fit `scene`, for the tests and anything that wants to show the piles. */
-export const presetsForScene = (scene: Scene) => PILES[scene]
+/** The presets that fit `scene` in `pool`. */
+export const presetsForScene = (scene: Scene, pool: AutoPool) => PILES[pool][scene]
+
+/** How many presets `pool` holds, for the setting that picks one. */
+export const autoPoolSize = (pool: AutoPool) =>
+  PILES[pool].soft.length + PILES[pool].pulse.length + PILES[pool].hard.length
 
 /** Any preset but `name`. `random` is 0 to 1, as `Math.random` gives. */
 export function randomPreset(name: string, random = Math.random()) {
@@ -176,11 +193,11 @@ export function randomPreset(name: string, random = Math.random()) {
   return others[Math.floor(random * others.length)] ?? DEFAULT_PRESET
 }
 
-/** Another preset from the pile that fits `scene`. `random` is 0 to 1. */
-export function presetForScene(name: string, scene: Scene, random = Math.random()) {
-  const pile = PILES[scene].filter((other) => other !== name)
-  const pool = pile.length > 0 ? pile : PRESET_NAMES.filter((other) => other !== name)
-  return pool[Math.floor(random * pool.length)] ?? DEFAULT_PRESET
+/** Another preset from `pool`'s pile that fits `scene`. `random` is 0 to 1. */
+export function presetForScene(name: string, scene: Scene, pool: AutoPool, random = Math.random()) {
+  const pile = PILES[pool][scene].filter((other) => other !== name)
+  const choices = pile.length > 0 ? pile : PRESET_NAMES.filter((other) => other !== name)
+  return choices[Math.floor(random * choices.length)] ?? DEFAULT_PRESET
 }
 
 /** The preset `delta` places along from `name`, wrapping at both ends. */
