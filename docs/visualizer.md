@@ -115,7 +115,7 @@ With **Song title on a new track** on, the title flies across the picture when a
 | `musimo.now-playing-view`              | artwork or visualizer, toggled with V                   |
 | `musimo.now-playing-size`              | small or large docked stage, toggled with S             |
 | `musimo.visualizer-auto`               | on or off: whether the preset changes with the music    |
-| `musimo.visualizer-auto-pool`          | base or all: which presets the music picks from         |
+| `musimo.visualizer-auto-pool`          | all or base: which presets the music picks from         |
 | `musimo.visualizer-timing`             | `classic` or `song`: which detector makes the changes   |
 | `musimo.visualizer-mix-motion`         | `off`, `pulse` or `sweep`: how the mix moves            |
 | `musimo.visualizer-split-motion`       | on or off: whether the split moves                      |
@@ -145,7 +145,7 @@ Follow the song        the song's parts and its beat  ──► a change where a
 
 Classic hears every frame. Follow the song hears only while something uses it (the timing, a moving mix, split or speed, or a trace), so with those off a frame costs what it did before; switched on mid-song it takes a few seconds to find the beat. Whichever is chosen:
 
-- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music starts with the base pack's 105 (see [which presets the music picks from](#which-presets-the-music-picks-from)).
+- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music starts with every preset that drew when it was watched (see [which presets the music picks from](#which-presets-the-music-picks-from)).
 - With two presets at once, each change swaps one of the two.
 - Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
 - With reduced motion set on the device, Classic is used at its calm pace (a change at most every 8 s, melting over 2.7 s), whatever is chosen, and nothing moves between changes.
@@ -154,14 +154,14 @@ Classic hears every frame. Follow the song hears only while something uses it (t
 
 ```text
 pool                   presets   how they were put in a pile
-base (default)           105     a count of the bass words in each preset's equations (visualizer-scenes.ts)
-all                      462     by watching each one draw (visualizer-scenes-watched.ts)
+all (default)            462     by watching each one draw (visualizer-scenes-watched.ts)
+base                     105     a count of the bass words in each preset's equations (visualizer-scenes.ts)
 ```
 
-- **Presets the music picks from** in Your settings switches between them. It is stored as `base` or `all`, and the setting calls them The first pack and All of them.
+- **Presets the music picks from** in Your settings switches between them. It is stored as `all` or `base`, and the setting calls them All of them and The first pack. A stored value other than `base` reads as all.
 - The first pack is the base pack, which is all the music picked from before the other packs were added. It keeps the piles it was given in October 2026: a ranking by how often each preset's equations read the bass attack, then the rest of the low end, cut in thirds. Nobody sorted a pile by eye.
 - All of them is every preset that drew when it was watched, the base pack included, filed by [watching it draw](#sorting-by-watching). Three drew black and are left out.
-- The music starts with the first pack until the watched piles have been looked at. To start with all, `autoPool` in `visualizer-presets.ts` returns `all` unless `base` is stored. After that the older lists and the setting can go.
+- The music starts with all of them. The first pack's piles are a word count too, so there was never a reason to hold the other packs back. Nobody has looked at the watched piles by eye yet. Once someone has, the first pack, its lists and the setting can go.
 - This is only about what the music picks. The preset picker, `[` and `]`, and saved pairs always have every preset.
 
 ### Sorting by watching
@@ -204,7 +204,7 @@ What it does not show:
 
 - It is one clip and one machine. A preset is filed by how it takes a kick, not by how it looks under a pad or a voice.
 - Each preset arrives over the app's first preset, because some only rework the picture that is already there and draw black on an empty page. Those keep some of that first picture, as they would keep some of whatever came before them in use.
-- Nobody has looked at the piles yet. That is why the music still starts with the first pack.
+- Nobody has looked at the piles yet, and they are what the music starts with. The first pack is there for anyone who wants the older piles.
 
 To watch again, and to file again after changing the rule:
 
@@ -304,7 +304,7 @@ With those four fixed, on that song: the tempo holds at 128 from the first bar t
 
 - **A stored beat and downbeat grid.** Beat This! already runs in the audio worker (`worker/audio_worker/beat.py`) and finds every beat, but only the tempo is kept (`tempo_bpm`). Keeping the beat times and which of them start a bar would let changes land on true bar lines from the first second, with no warm-up and no guessing. It needs a column or table for the grid (a few hundred numbers a song), the worker result and lease contract to carry it, a route that gives one song's grid to the player, and a fallback to the live beat for songs that have not been analysed.
 - **One song's tempo for the player.** No route gives the playing song's `tempo_bpm` (only the analysis page's lists do), so the live beat cannot be seeded from it. It would settle the half or double choice sooner.
-- **Starting with all of them.** The watched piles are built (see [sorting by watching](#sorting-by-watching)) but the music still starts with the first pack. Once the watched piles have been looked at, the start can move to all and the older lists can go.
+- **Looking at the watched piles.** They are built (see [sorting by watching](#sorting-by-watching)) and the music starts with them, but nobody has checked by eye that the calm pile looks calm and the loud pile loud. Once someone has, the first pack and the older lists can go.
 - **Watching against more than a drum loop.** One clip says how a preset takes a kick. It does not say how it looks under a pad or a voice, where nothing hits.
 - **Which beat starts a bar, by ear.** Kicks tend to fall on beats one and three. Counting where the low end lands could correct a count that is one beat off, though not one that is two off.
 

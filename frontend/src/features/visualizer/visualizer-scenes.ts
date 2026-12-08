@@ -4,9 +4,9 @@
 // the middle pile until it turned out not to load, and "Geiss - Spiral Artifact" until it turned
 // out to draw black on Windows (see `BROKEN_PRESETS`).
 //
-// These are the base pack only, and they are what "Change with the music" picks from to begin
-// with. Every preset, these included, is sorted again in `visualizer-scenes-watched.ts`, by
-// watching it draw.
+// These are the base pack only, and they are what "Change with the music" picks from when The
+// first pack is chosen. Every preset, these included, is sorted again in
+// `visualizer-scenes-watched.ts`, by watching it draw, and that is what the music starts with.
 
 export type Scene = 'soft' | 'pulse' | 'hard'
 

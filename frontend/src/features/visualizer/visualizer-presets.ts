@@ -177,19 +177,21 @@ export const presetOrDefault = (name: string) => (PACK_OF.has(name) ? name : DEF
 /**
  * Which presets "Change with the music" picks from, and so which sorting it trusts.
  *
- *   base     the base pack's 105, in the piles they were first given: a count of how often each
- *            preset's equations read the bass (`visualizer-scenes.ts`). It is all the music
- *            picked from before the other packs were added, and is where a browser starts.
  *   all      every preset that drew when it was watched, in the pile it earned
  *            (`visualizer-scenes-watched.ts`). The base pack is in there too, sorted again with
  *            the rest. The few that drew black are in no pile, so the music never lands on one.
+ *            Where a browser starts, and what any stored value other than `base` reads as.
+ *   base     the base pack's 105, in the piles they were first given: a count of how often each
+ *            preset's equations read the bass (`visualizer-scenes.ts`). It is all the music
+ *            picked from before the other packs were added.
  *
- * Nobody ever sorted a pile by eye. `base` stays the start until the watched piles have been
- * looked at; after that `all` can be, and the older lists can go.
+ * Nobody has looked at either sorting by eye. The music starts with `all` because the base
+ * pack's piles are a word count too, so there was never a reason to hold the other packs back.
+ * Once the watched piles have been looked at, `base` and its lists can go.
  */
 export type AutoPool = 'base' | 'all'
 
-export const autoPool = (value: string): AutoPool => (value === 'all' ? 'all' : 'base')
+export const autoPool = (value: string): AutoPool => (value === 'base' ? 'base' : 'all')
 
 const PILES: Record<AutoPool, Record<Scene, readonly string[]>> = {
   base: { soft: SOFT_PRESETS, pulse: PULSE_PRESETS, hard: HARD_PRESETS },

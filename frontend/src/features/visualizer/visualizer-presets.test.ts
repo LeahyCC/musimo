@@ -142,11 +142,11 @@ describe('preset scenes', () => {
     for (const name of base) expect(presetPack(name)).toBe('base')
   })
 
-  it('starts on the base pool, and takes all only when asked', () => {
-    expect(autoPool('')).toBe('base')
-    expect(autoPool('base')).toBe('base')
-    expect(autoPool('everything')).toBe('base')
+  it('starts on every preset, and keeps to the base pack only when asked', () => {
+    expect(autoPool('')).toBe('all')
     expect(autoPool('all')).toBe('all')
+    expect(autoPool('everything')).toBe('all')
+    expect(autoPool('base')).toBe('base')
   })
 
   it.each(['base', 'all'] as const)(
