@@ -16,6 +16,7 @@ from typing import cast
 import httpx
 
 from backend.core.audio_recipes import registered
+from backend.library.bot_select import Selector
 from backend.library.engine import Engine
 from backend.library.engine_contract import Intent
 from backend.library.music_bot import MusicBot
@@ -49,6 +50,10 @@ class ModelError(RuntimeError):
     """The model cannot be evaluated as the gates require."""
 
 
+class ControlsError(ModelError):
+    """The stop was about the interpreter controls: thinking, temperature, seed or num_ctx."""
+
+
 def runner_settings(ollama_url: str, model: str) -> dict[str, object]:
     """The settings the runner writes into its temporary store before the live run."""
     return {
@@ -62,14 +67,14 @@ def check_controls(body: dict[str, object], thinking: bool) -> None:
     """Stop the run when an interpreter request is not the one the gates were frozen for."""
     options = _as_dict(body.get("options"))
     if thinking and body.get("think") is not False:
-        raise ModelError("The interpreter did not turn thinking off. Nothing was scored.")
+        raise ControlsError("The interpreter did not turn thinking off. Nothing was scored.")
     if options.get("temperature") != 0 or options.get("seed") != SEED:
-        raise ModelError(
+        raise ControlsError(
             f"The interpreter sent temperature {options.get('temperature')} and seed "
             f"{options.get('seed')}, expected 0 and {SEED}. Nothing was scored."
         )
     if options.get("num_ctx") != NUM_CTX:
-        raise ModelError(
+        raise ControlsError(
             f"The interpreter sent num_ctx {options.get('num_ctx')}, expected {NUM_CTX}. "
             "Nothing was scored."
         )
@@ -174,7 +179,7 @@ async def model_info(url: str, model: str) -> dict[str, object]:
         if not metadata.get("digest"):
             metadata["digest"] = installed[model]
     if _thinking_supported(metadata) and not _off_switch(metadata):
-        raise ModelError(
+        raise ControlsError(
             f"{model} thinks but /api/show lists no off switch, so thinking cannot be turned "
             "off. It was not evaluated."
         )
@@ -224,7 +229,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
         context_cap = store.current().music_bot_context_cap
         transport = FaultTransport(httpx.AsyncHTTPTransport())
         async with httpx.AsyncClient(transport=transport, timeout=120) as client:
-            bot = MusicBot(store, player, client, new_seed=lambda: 0)
+            bot = MusicBot(Selector(store, player, new_seed=lambda: 0), client)
             with registered(SOUND_RECIPE, lambda phrase: [1.0, 0.0, 0.0]):
                 await unload(args.ollama_url, args.model)
                 idle = _query_vram()

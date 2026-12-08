@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from backend.library.bot_prompts import interpretation_prompt
 from backend.library.engine_contract import (
     Capability,
     Intent,
@@ -440,8 +441,6 @@ class PromptExampleTests(unittest.TestCase):
     """
 
     def setUp(self) -> None:
-        from backend.library.music_bot import interpretation_prompt
-
         # Line breaks fall where the prompt wraps, so the rules are matched on one line.
         self.prompt = " ".join(interpretation_prompt(None, None).split())
 
@@ -555,7 +554,6 @@ class PromptExampleTests(unittest.TestCase):
         cases = json.loads((suite / "dev.json").read_text(encoding="utf-8"))["cases"]
         songs = json.loads((suite / "library.json").read_text(encoding="utf-8"))["songs"]
         from backend.core.audio_recipes import Recipe
-        from backend.library.music_bot import interpretation_prompt
 
         scalar = Recipe("scalar", "scalar", energy=True)
         sound = Recipe("embed", "embedding", dim=3, text_aligned=True)

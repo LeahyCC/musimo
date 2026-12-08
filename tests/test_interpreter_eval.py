@@ -7,6 +7,7 @@ model, a network or the sealed file.
 import argparse
 import asyncio
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -23,10 +24,16 @@ from backend.core.listener import CHOOSE, HEADER
 from backend.core.models import Settings
 from backend.library.engine_contract import Filters
 from backend.main import create_app
-from scripts import interpreter_eval_runner
+from scripts import interpreter_eval, interpreter_eval_runner
 from scripts.interpreter_eval_library import fixed_id, open_store
 from scripts.interpreter_eval_report import markdown
-from scripts.interpreter_eval_runner import NUM_CTX, ModelError, check_controls, runner_settings
+from scripts.interpreter_eval_runner import (
+    NUM_CTX,
+    ControlsError,
+    ModelError,
+    check_controls,
+    runner_settings,
+)
 from scripts.interpreter_eval_score import (
     CaseScore,
     _outcome,
@@ -590,6 +597,32 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(invalid_reply("heldout", [{"content": long}]), {})
         self.assertEqual(invalid_reply("dev", [{"content": '{"action": "pause"}'}]), {})
         self.assertEqual(invalid_reply("dev", []), {})
+
+
+class StopMessageTests(unittest.TestCase):
+    def stop_with(self, error: ModelError) -> list[str]:
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(interpreter_eval, "evaluate", mock.AsyncMock(side_effect=error)),
+            contextlib.redirect_stderr(stderr),
+        ):
+            self.assertEqual(interpreter_eval.main(["--model", "fake:1b"]), 2)
+        return stderr.getvalue().splitlines()
+
+    def test_a_controls_stop_names_the_open_item(self) -> None:
+        with self.assertRaises(ControlsError) as caught:
+            check_controls({"options": {}}, thinking=False)
+        self.assertEqual(
+            self.stop_with(caught.exception),
+            [
+                f"Stopped: {caught.exception}",
+                "Open item: the run did not use the required interpreter controls.",
+            ],
+        )
+
+    def test_a_missing_model_stop_says_nothing_about_controls(self) -> None:
+        message = "fake:1b is not installed on http://ollama.test."
+        self.assertEqual(self.stop_with(ModelError(message)), [f"Stopped: {message}"])
 
 
 class ChatHeaderTests(unittest.TestCase):

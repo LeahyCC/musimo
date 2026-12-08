@@ -1,4 +1,4 @@
-"""What `MusicBot.resolve` runs on, the chat's request and plan shapes, and the tempo and
+"""What `Selector.resolve` runs on, the chat's request and plan shapes, and the tempo and
 energy gates that read the filters.
 
 The filters themselves are defined once, in engine_contract.py. `Search` is what resolve is
@@ -7,14 +7,13 @@ given. `SearchPlan` is only the flat `plan` object the chat routes send and take
 
 import math
 from dataclasses import dataclass, replace
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     StringConstraints,
-    ValidationError,
     model_validator,
 )
 
@@ -26,7 +25,6 @@ from backend.library.audio_profile import (
     energy_band,
     tempo_band,
 )
-from backend.library.bot_ollama import BotError
 from backend.library.duration import Item, Outcome, TotalLength, bounds
 from backend.library.engine_contract import (
     Action,
@@ -106,7 +104,8 @@ def _add_within(
 ShortText = Annotated[str, StringConstraints(min_length=1, max_length=120)]
 Suggestion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 # The names `change_filters` may hold. Part of the old chat plan's wire shape and frozen with
-# it: the server always answers with an empty list, so a new filter does not join this.
+# it: the server always answers with an empty list, so a new filter does not join this. Nothing
+# reads the list. The type stays so a plan sent back with another name is still refused.
 FilterName = Literal[
     "artists",
     "exclude_artists",
@@ -167,19 +166,13 @@ def transport_command(prompt: str) -> Literal["pause", "resume", "skip"] | None:
 
 @dataclass(frozen=True)
 class Search:
-    """What `MusicBot.resolve` runs: what to do, where to look and the contract's filters.
-    The engine builds one from an intent. Nothing here is a wire shape.
-
-    `add_count` and `suggestions` are things only the old chat plan could say, and the engine
-    never sets them: add that many songs to the open proposal after rechecking its songs, and
-    up to three follow-ups to offer beside a question or a refusal."""
+    """What `Selector.resolve` runs: what to do, where to look and the contract's filters.
+    The engine builds one from an intent. Nothing here is a wire shape."""
 
     action: Action
     scope: Scope
     filters: Filters
     explanation: str = ""
-    add_count: int = 0
-    suggestions: tuple[str, ...] = ()
 
     @classmethod
     def of(cls, intent: Intent) -> "Search":
@@ -193,17 +186,18 @@ class Search:
     def plan(self) -> dict[str, object]:
         """The flat `plan` object of a reply, in the shape `SearchPlan` reads back. It holds
         the filters a person can ask for, so not `exclude_ids` or `discovery`.
-        `change_filters` and `allow_artists` are always empty: they were the old chat model's
-        way to say what a follow-up changed, and the page still expects the keys."""
+        `change_filters`, `allow_artists`, `add_count` and `suggestions` are always empty or
+        zero: they were the old chat model's way to describe a follow-up, and the page still
+        expects the keys."""
         return {
             "action": self.action,
             "scope": self.scope,
             "change_filters": [],
             "allow_artists": [],
-            "add_count": self.add_count,
+            "add_count": 0,
             **self.filters.model_dump(include=set(SearchFilters.model_fields)),
             "explanation": self.explanation,
-            "suggestions": list(self.suggestions),
+            "suggestions": [],
         }
 
 
@@ -238,14 +232,13 @@ class SearchPlan(SearchFilters):
         return self
 
     def search(self) -> Search:
-        """This plan as what resolve runs."""
+        """This plan as what resolve runs: its action, scope, filters and explanation. The
+        four keys of the old chat plan are checked when the plan is read and then dropped."""
         return Search(
             self.action,
             self.scope,
             Filters(**{name: getattr(self, name) for name in SearchFilters.model_fields}),
             self.explanation,
-            self.add_count,
-            tuple(self.suggestions),
         )
 
 
@@ -272,8 +265,8 @@ class BotRequest(BaseModel):
     # never excludes them. `chat` replaces this with the server's memory, so a body cannot
     # disagree with it; the engine fills it from the intent or the same memory.
     shown_ids: list[SongId] = Field(default_factory=list, max_length=SHOWN_LIMIT)
-    # The open proposal this follow-up or edit applies to. New clients send it; old clients
-    # still send previous, which the server uses only when no proposal_id is stored.
+    # The open proposal this follow-up or edit applies to. The page leaves it out when no card
+    # is open, and old pages never send it; `MusicBot._open_proposal` says what is used then.
     proposal_id: str | None = Field(default=None, max_length=40)
 
 
@@ -455,38 +448,3 @@ class AudioGates:
 def _same_artist(song_artist: str, name: str) -> bool:
     """Whole names only. "Air" must not match every artist that contains those letters."""
     return " ".join(song_artist.casefold().split()) == " ".join(name.casefold().split())
-
-
-def merge_plan(previous: SearchPlan | None, plan: SearchPlan) -> SearchPlan:
-    """Follow-ups keep any filter the latest plan does not name in change_filters.
-
-    The app no longer calls this: the model answers with the full merged filters, and resolve
-    runs on a `Search`. It is the old chat plan's follow-up rule, kept because the selection
-    tests still state follow-ups this way.
-
-    The model fills the plan. This does not read the request text. Artist exclusions
-    accumulate, and allow_artists takes names off that list. exclude_played_days changes
-    only when the plan lists it in change_filters.
-    """
-    if previous is None:
-        return plan
-    kept = {
-        name: getattr(previous, name)
-        for name in get_args(FilterName)
-        if name not in plan.change_filters
-        and name not in {"exclude_artists", "exclude_played_days"}
-    }
-    allowed = {name.casefold() for name in plan.allow_artists}
-    kept["exclude_artists"] = [
-        name
-        for name in dict.fromkeys([*previous.exclude_artists, *plan.exclude_artists])
-        if name.casefold() not in allowed
-    ]
-    if "exclude_played_days" not in plan.change_filters:
-        kept["exclude_played_days"] = max(previous.exclude_played_days, plan.exclude_played_days)
-    try:
-        return SearchPlan.model_validate(plan.model_dump() | kept)
-    except ValidationError as exc:
-        raise BotError(
-            "Those filters conflict. Specify the year, duration or tempo range you want.", 422
-        ) from exc

@@ -48,6 +48,7 @@ from backend.jobs.links import Links
 from backend.library import label_4a, trash
 from backend.library.audio_analysis import AudioAnalysis
 from backend.library.audio_profile import AudioProfiles
+from backend.library.bot_select import Selector
 from backend.library.index import Library
 from backend.library.music_bot import MusicBot
 from backend.library.player import Player
@@ -168,7 +169,7 @@ def create_app(data_dir: Path | None = None, static_dir: Path | None = None) -> 
             player = Player(store, roots, client)
             profiles = AudioProfiles(store)
             analysis = AudioAnalysis(store, profiles, bool(analysis_token))
-            music_bot = MusicBot(store, player, client, profiles)
+            music_bot = MusicBot(Selector(store, player, profiles), client)
             waveforms = WaveformService(store, player)
             library = Library(store, roots, changed)
             library.start()

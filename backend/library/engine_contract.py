@@ -1,6 +1,6 @@
 """The versioned request and result of Musimo's music engine, and what it can do today.
 
-An intent is the canonical, already-merged form of a request `MusicBot.resolve` supports: no
+An intent is the canonical, already-merged form of a request `Selector.resolve` supports: no
 follow-up merging, no model wording. Anything the intent cannot say is an unknown field and is
 refused, never dropped. The registry lists only what resolve does now; the unavailable entries
 exist so a client can tell "not built yet" from "mistyped". A proposal is a stored result a
@@ -68,7 +68,7 @@ class SearchFilters(BaseModel):
     """The filters a person can ask for in words. This is the one place they are defined: the
     model's `FilterSet` (interpreter.py) and the chat's flat `plan` (`SearchPlan` in
     bot_plan.py) are subclasses, so a field added here is in the schema the model fills, in
-    the plan the browser sends back and in what `MusicBot.resolve` reads. An omitted field is
+    the plan the browser sends back and in what `Selector.resolve` reads. An omitted field is
     the empty filter.
 
     Nothing here may carry a description or a title: the schema the model is sent is built
