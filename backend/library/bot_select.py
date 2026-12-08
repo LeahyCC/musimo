@@ -11,6 +11,8 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
+
 from backend.core.audio_recipes import Recipe, recipe_for
 from backend.core.store import Store
 from backend.core.text import normalize
@@ -55,7 +57,7 @@ from backend.library.duration import (
     fit,
     length_ms,
 )
-from backend.library.engine_contract import SearchFilters
+from backend.library.engine_contract import Filters, SearchFilters
 from backend.library.genres import matches_genres
 from backend.library.player import LibraryView, Player, StoredSong, playlist_number, song_list
 from backend.library.selection import (
@@ -65,6 +67,26 @@ from backend.library.selection import (
     new_seed,
     refine_order,
 )
+
+
+def _reference_tags(filters: Filters, reference: StoredSong | None) -> Filters:
+    """The filters of "more like this" without an embedding recipe. Only saved tags establish
+    similarity then, so the reference song's genres, or its artist when it has none, join."""
+    if reference is None or not (reference.artist or reference.genre or reference.genres):
+        raise BotError("Choose a reference song with artist or genre tags first.", 422)
+    if reference.genres or reference.genre:
+        return filters.model_copy(update={"genres": list(reference.genres) or [reference.genre]})
+    return filters.model_copy(update={"artists": [reference.artist]})
+
+
+def _fits_plan(filters: Filters) -> bool:
+    """Whether the names fit the limits of a plan. Typed names were checked on the way in, but
+    saved tags have no limit on their length or number."""
+    try:
+        SearchFilters(artists=filters.artists, genres=filters.genres)
+    except ValidationError:
+        return False
+    return True
 
 
 class Selector:
@@ -180,16 +202,11 @@ class Selector:
         if scope != "library" and not order:
             raise BotError("There is no selection to refine. Ask for a library search first.", 422)
         reference = view.stored.get(request.reference_id or request.current_id or "")
+        # The reply's plan lists the names searched for, unless they are tags it cannot hold.
+        echo_names = True
         if filters.similar_to_current and embedding is None:
-            if reference is None or not (reference.artist or reference.genre or reference.genres):
-                raise BotError("Choose a reference song with artist or genre tags first.", 422)
-            # Without an embedding recipe, only saved tags establish similarity.
-            if reference.genres or reference.genre:
-                filters = filters.model_copy(
-                    update={"genres": list(reference.genres) or [reference.genre]}
-                )
-            else:
-                filters = filters.model_copy(update={"artists": [reference.artist]})
+            filters = _reference_tags(filters, reference)
+            echo_names = _fits_plan(filters)
         elif filters.sound and embedding is not None and negation_only(filters.sound):
             filters = filters.model_copy(update={"sound": ""})
         gates, miss, seed_vector = self._gates(filters, scalar, embedding, reference, view)
@@ -410,6 +427,10 @@ class Selector:
             summary += f" Similarity uses the {embedding.id} sound profile:" + _coverage(
                 gates.vectors, library, missing["missing_vector"]
             )
+        if not echo_names:
+            # Left out whole, never cut, which would name other music. The server refuses a plan
+            # over its limits when it comes back, and `validate` reads the reference's tags again.
+            search = search.with_filters(artists=[], genres=[])
         return _reply(
             search,
             tracks,
@@ -717,6 +738,13 @@ class Selector:
         filters = widen_single_bpm(search.filters)
         reference = view.stored.get(selection.reference_id or selection.current_id or "")
         try:
+            if filters.similar_to_current and embedding is None:
+                if not (filters.artists or filters.genres):
+                    # resolve leaves out tags a plan cannot hold, so they are read again here.
+                    # Tags that would have fit are left alone: such a plan is checked as before.
+                    tagged = _reference_tags(filters, reference)
+                    if not _fits_plan(tagged):
+                        filters = tagged
             gates, miss, _ = self._gates(filters, scalar, embedding, reference, view)
         except BotError as exc:
             raise changed from exc
