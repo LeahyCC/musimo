@@ -28,7 +28,7 @@ import json
 import sys
 
 from scripts.interpreter_eval_report import write_report
-from scripts.interpreter_eval_runner import ModelError, evaluate
+from scripts.interpreter_eval_runner import ControlsError, ModelError, evaluate
 from scripts.interpreter_eval_suite import SealError
 from scripts.interpreter_eval_summary import summarize
 
@@ -50,7 +50,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except ModelError as exc:
         print(f"Stopped: {exc}", file=sys.stderr)
-        print("Open item: the run did not use the required interpreter controls.", file=sys.stderr)
+        if isinstance(exc, ControlsError):
+            print(
+                "Open item: the run did not use the required interpreter controls.",
+                file=sys.stderr,
+            )
         return 2
     json_path, md_path = write_report(report)
     summary = summarize(report)
