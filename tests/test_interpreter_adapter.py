@@ -22,6 +22,7 @@ from backend.library.interpreter import (
     RemoveEdit,
     Reply,
     TotalLengthModel,
+    broken_rules,
     model_schema,
     parse_model_output,
     shown_filters,
@@ -147,6 +148,32 @@ class ParseModelOutputTests(unittest.TestCase):
 
         result = parse_model_output("broken", repair=repair)
         self.assertIsInstance(result, Reply)
+
+    def test_broken_rules_names_the_fault_in_one_short_line(self) -> None:
+        cases = [
+            ('{"action": "pause"}', ""),
+            ("not json at all", "Invalid JSON: expected ident at line 1 column 2"),
+            ("", "No JSON object found"),
+            (
+                '{"action": "search", "filters": {"year_from": 1999, "year_to": 1990}}',
+                "filters: Value error, Year range is reversed",
+            ),
+            (
+                '{"action": "pause", "mood": "happy"}',
+                "mood: Extra inputs are not permitted",
+            ),
+            ('{"action": "edit"}', "Value error, edit needs an edit block"),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(broken_rules(text), expected)
+
+    def test_broken_rules_never_quotes_the_answer_and_stays_short(self) -> None:
+        songs = [{"title": "Private Words", "id": str(index)} for index in range(10)]
+        rules = broken_rules(json.dumps({"action": "search", "named_songs": songs}))
+        self.assertNotIn("Private Words", rules)
+        self.assertEqual(rules.count("Extra inputs are not permitted"), 3)
+        self.assertLessEqual(len(rules), 300)
 
     def test_brace_inside_a_string_is_not_cut_short(self) -> None:
         text = '{"action": "clarify", "question": "Which one} do you mean?"}'

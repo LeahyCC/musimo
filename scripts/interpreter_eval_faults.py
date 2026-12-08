@@ -27,8 +27,10 @@ class FaultTransport(httpx.AsyncBaseTransport):
         if request.url.path != "/api/chat":
             return await self.upstream.handle_async_request(request)
         body = cast(dict[str, object], json.loads(request.content))
-        primary = "format" in body
-        if self.fault == "truncated_history" and primary:
+        # A chat makes one interpreter call and at most one repair after it. Both carry the
+        # schema as `format`, so only the order tells them apart.
+        primary = not self.calls
+        if self.fault == "truncated_history":
             body = self._truncate_history(body)
             request = httpx.Request(
                 request.method,

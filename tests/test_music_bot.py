@@ -130,9 +130,8 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
             body = json.loads(request.content)
             self.chat_bodies.append(body)
             self.assertFalse(body["stream"])
-            # The repair call puts the schema in its system message instead of `format`.
-            if "format" in body:
-                self.assertEqual(body["format"]["additionalProperties"], False)
+            # The first call and the repair call both hold the model to the schema.
+            self.assertEqual(body["format"]["additionalProperties"], False)
             self.assertEqual(body["keep_alive"], "60s")
             self.assertEqual(body["options"]["num_ctx"], 8192)
             return httpx.Response(
