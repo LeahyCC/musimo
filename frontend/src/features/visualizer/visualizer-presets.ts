@@ -164,12 +164,12 @@ export const presetOrDefault = (name: string) => (PACK_OF.has(name) ? name : DEF
 /**
  * Which presets "Change with the music" picks from. Every pile was filled by reading the presets'
  * equations and none has been checked by watching them draw, so a calm preset can land on a drop
- * from either pool. `base` is the base pack, which is all the music picked from before the other
- * packs were added, and is where a browser starts; `all` is every preset.
+ * from either pool. `all` is every preset and is where a browser starts; `base` is the base pack,
+ * which is all the music picked from before the other packs were added.
  */
 export type AutoPool = 'base' | 'all'
 
-export const autoPool = (value: string): AutoPool => (value === 'all' ? 'all' : 'base')
+export const autoPool = (value: string): AutoPool => (value === 'base' ? 'base' : 'all')
 
 const PILES: Record<AutoPool, Record<Scene, readonly string[]>> = {
   base: { soft: SOFT_PRESETS, pulse: PULSE_PRESETS, hard: HARD_PRESETS },
