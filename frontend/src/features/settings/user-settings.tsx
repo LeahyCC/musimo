@@ -276,8 +276,8 @@ function VisualizerSettings() {
             aria-describedby="visualizer-auto-pool-note"
             onChange={(event) => setAutoPool(autoPool(event.target.value))}
           >
-            <option value="base">The first pack ({autoPoolSize('base')})</option>
             <option value="all">All of them ({autoPoolSize('all')})</option>
+            <option value="base">The first pack ({autoPoolSize('base')})</option>
           </FieldSelect>
           <p id="visualizer-auto-pool-note" className="text-tiny">
             Each preset is filed as calm, middling or loud by reading its equations, so the picture

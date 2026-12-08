@@ -102,7 +102,7 @@ type PopoutValue = {
   setAutoPresets: (on: boolean) => void
   /** Moves to a preset that fits the moment the music just had. */
   matchPreset: (scene: Scene) => void
-  /** Which presets the music picks from: the base pack, or all of them. */
+  /** Which presets the music picks from: all of them, or the base pack alone. */
   autoPool: AutoPool
   setAutoPool: (pool: AutoPool) => void
   /**
@@ -169,7 +169,7 @@ const PopoutContext = createContext<PopoutValue>({
   autoPresets: true,
   setAutoPresets: noop,
   matchPreset: noop,
-  autoPool: 'base',
+  autoPool: 'all',
   setAutoPool: noop,
   twoPresets: false,
   setTwoPresets: noop,
