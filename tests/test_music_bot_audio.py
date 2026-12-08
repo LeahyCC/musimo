@@ -537,7 +537,7 @@ class AudioBotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("measured sound similarity", plain)
         # Asking again is another set of the same search, whatever analysis is on.
         for prompt in (off, scalar, text, plain):
-            self.assertIn('"Give me another set", "different songs", "something else"', prompt)
+            self.assertIn('"A different batch", "other songs", "something else"', prompt)
 
     async def test_chat_sends_the_prompt_for_the_settings(self) -> None:
         await self.bot.chat(BotRequest(prompt="rock"))

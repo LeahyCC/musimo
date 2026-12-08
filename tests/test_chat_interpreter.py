@@ -499,8 +499,11 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(name, keys)
         self.assertNotIn("energy_compared", keys)
         self.assertIn("exclude_artists", keys)
-        # Optional, as validation has them: required keys made models add a stray edit block.
-        self.assertNotIn("required", self.sent_filter_set())
+        # Every filter left is required, so the model decides each one in the schema's order.
+        sent = self.sent_filter_set()
+        properties = sent["properties"]
+        assert isinstance(properties, dict)
+        self.assertEqual(sent["required"], list(properties))
         self.assertNotIn("filters.sound", str(self.chat_bodies[-1]["messages"]))
 
     async def test_the_sent_schema_offers_tempo_and_energy_with_a_scalar_recipe(self) -> None:
@@ -591,10 +594,79 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("edit", str(result["summary"]).casefold())
         self.assertEqual(self._proposals(), 0)
 
-    def test_prompt_covers_the_dev_set_shapes(self) -> None:
-        text = interpretation_prompt(None, None)
-        self.assertIn('{"mode": "about", "seconds": 3600}', text)
-        self.assertIn("play Rock Bottom", text)
-        self.assertIn("anything except rock", text)
+    def test_prompt_states_the_rules_the_cases_stand_for(self) -> None:
+        text = " ".join(interpretation_prompt(None, None).split())
+        self.assertIn('{"mode": "about", "seconds": 3000}', text)
+        self.assertIn("leaving out a genre", text)
         self.assertIn('"stop" means pause', text)
         self.assertIn("carry on", text)
+        self.assertIn("Never ask what kind of music the person wants", text)
+
+    async def test_a_skip_that_names_a_scope_is_still_a_skip(self) -> None:
+        # Both local models answered "skip this one" with scope queue. The queue's songs then
+        # went on the intent and the engine refused a skip the person had asked for.
+        self.interpretation(action="skip", scope="queue")
+        queue = [self.ids["Rock Bottom Ada Vance"]]
+        result = await self.chat(BotRequest(prompt="skip this one", queue_ids=queue))
+        self.assertEqual(result["action"], "skip")
+        self.assertEqual(result["ids"], [])
+        self.assertFalse(result["state_changed"])
+
+    async def test_a_pause_that_names_the_open_list_is_still_a_pause(self) -> None:
+        self.interpretation(action="pause", scope="proposal")
+        result = await self.chat(BotRequest(prompt="pause it"))
+        self.assertEqual(result["action"], "pause")
+
+    async def test_a_bare_name_that_is_an_artist_is_searched_as_that_artist(self) -> None:
+        # The model cannot see the library, so "play Marrow" comes back as a song title.
+        self.interpretation(named_songs=[{"title": "marrow"}])
+        result = await self.chat()
+        self.assertEqual(result["action"], "search")
+        self.assertEqual(result["scope"], "library")
+        self.assertEqual(self.ids_of(result), [self.ids["Paper Lantern Marrow"]])
+        intent = result["intent"]
+        assert isinstance(intent, dict)
+        self.assertEqual(intent["filters"]["artists"], ["marrow"])
+
+    async def test_a_song_length_is_turned_into_inclusive_seconds(self) -> None:
+        self.interpretation(filters={"song_length": [{"mode": "under", "seconds": 240}]})
+        result = await self.chat()
+        intent = result["intent"]
+        assert isinstance(intent, dict)
+        self.assertEqual(intent["filters"]["max_seconds"], 239)
+        self.assertEqual(intent["filters"]["min_seconds"], 0)
+        self.assertNotIn("song_length", intent["filters"])
+
+    async def test_a_follow_up_is_shown_each_song_length_in_the_shape_it_writes(self) -> None:
+        intent = Intent(
+            contract_version=CONTRACT_VERSION,
+            action="search",
+            scope="library",
+            filters=Filters(genres=["Soul & Funk"], min_seconds=61, max_seconds=239),
+        )
+        made = Proposals(self.bot).create(intent.model_dump(), lambda: False)
+        proposal = made["proposal"]
+        assert isinstance(proposal, dict)
+        await self.chat(BotRequest(prompt="fixture", proposal_id=str(proposal["id"])))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(
+            filters["song_length"],
+            [{"mode": "at_least", "seconds": 61}, {"mode": "at_most", "seconds": 239}],
+        )
+        self.assertNotIn("min_seconds", filters)
+        self.assertNotIn("max_seconds", filters)
+        # A browser's plan is shown the same way. It is read only with no proposal stored.
+        with self.store.lock:
+            self.store.db.execute("DELETE FROM bot_proposal_revisions")
+            self.store.db.execute("DELETE FROM bot_proposals")
+            self.store.db.commit()
+        await self.chat(BotRequest(prompt="fixture", previous=plan(max_seconds=180)))
+        previous = self.sent_previous()
+        assert isinstance(previous, dict)
+        filters = previous["filters"]
+        assert isinstance(filters, dict)
+        self.assertEqual(filters["song_length"], [{"mode": "at_most", "seconds": 180}])
+        self.assertNotIn("max_seconds", filters)
