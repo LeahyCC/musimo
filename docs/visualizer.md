@@ -111,7 +111,7 @@ With **Song title on a new track** on, the title flies across the picture when a
 | `musimo.now-playing-view`              | artwork or visualizer, toggled with V                   |
 | `musimo.now-playing-size`              | small or large docked stage, toggled with S             |
 | `musimo.visualizer-auto`               | on or off: whether the preset changes with the music    |
-| `musimo.visualizer-auto-pool`          | sorted or all: which presets the music picks from       |
+| `musimo.visualizer-auto-pool`          | base or all: which presets the music picks from         |
 | `musimo.visualizer-timing`             | `classic` or `song`: which detector makes the changes   |
 | `musimo.visualizer-mix-motion`         | `off`, `pulse` or `sweep`: how the mix moves            |
 | `musimo.visualizer-split-motion`       | on or off: whether the split moves                      |
@@ -149,15 +149,16 @@ Classic hears every frame. Follow the song hears only while something uses it (t
 ### Which presets the music picks from
 
 ```text
-pool             presets   how they were put in a pile
-sorted (default)   106     by watching each one (visualizer-scenes.ts)
-all                468     the 106, plus 362 by counting words (visualizer-scenes-more.ts)
+pool             presets   what is in it
+base (default)     106     the base pack (visualizer-scenes.ts)
+all                468     the 106, plus the other packs' 362 (visualizer-scenes-more.ts)
 ```
 
-- The base pack was sorted by hand. The other packs were sorted by counting how often each preset's equations read the bass attack, then the bass, then the mids. That count agrees with the hand sorting for 84 of the base pack's 107, about four in five, so with all of them a calm preset can land on a drop.
-- So the music starts with the 106. **Presets the music picks from** in Your settings switches to all 468.
+- Every pile was filled by reading the presets' equations. The base pack was ranked by how strongly its equations listen for the bass attack, then the rest of the low end. The other packs were ranked by counting how often each preset's equations read the bass attack, then the bass, then the mids. Both rankings were cut in thirds.
+- The two rankings put 84 of the base pack's 107 in the same pile, about four in five. Neither has been checked by watching the presets draw, so a calm preset can land on a drop from either pool.
+- The music starts with the 106 because that is all it picked from before the other packs were added. **Presets the music picks from** in Your settings switches to all 468.
 - This is only about what the music picks. The preset picker, `[` and `]`, and saved pairs always have every preset.
-- Sorting the other packs by watching them draw would let this default move to all.
+- Sorting every pack by watching it draw would settle which pile each preset belongs in.
 
 ### Classic
 
@@ -240,7 +241,7 @@ With those four fixed, on that song: the tempo holds at 128 from the first bar t
 
 - **A stored beat and downbeat grid.** Beat This! already runs in the audio worker (`worker/audio_worker/beat.py`) and finds every beat, but only the tempo is kept (`tempo_bpm`). Keeping the beat times and which of them start a bar would let changes land on true bar lines from the first second, with no warm-up and no guessing. It needs a column or table for the grid (a few hundred numbers a song), the worker result and lease contract to carry it, a route that gives one song's grid to the player, and a fallback to the live beat for songs that have not been analysed.
 - **One song's tempo for the player.** No route gives the playing song's `tempo_bpm` (only the analysis page's lists do), so the live beat cannot be seeded from it. It would settle the half or double choice sooner.
-- **Sorting the piles by watching.** Draw every preset against one fixed clip and score how much the frame moves and how much of that follows the kick, in place of counting words in the equations. That would let the music pick from all 468 by default.
+- **Sorting the piles by watching.** Draw every preset against one fixed clip and score how much the frame moves and how much of that follows the kick, in place of counting words in the equations. That would settle which pile each preset belongs in.
 - **Which beat starts a bar, by ear.** Kicks tend to fall on beats one and three. Counting where the low end lands could correct a count that is one beat off, though not one that is two off.
 
 ## Moving between changes
