@@ -9,6 +9,7 @@ import {
   SHAPE_LABELS,
   shapeChoice,
   shapeFor,
+  SOFT_SHAPE_IDS,
 } from './blend-shapes'
 import type { Grid, ShapeId } from './blend-shapes'
 
@@ -78,11 +79,21 @@ describe('blend shapes', () => {
 })
 
 describe('choosing a shape', () => {
-  it('keeps a chosen shape and lets the seed pick for random', () => {
+  it('keeps a chosen shape and lets the seed pick a soft one for random', () => {
     expect(shapeFor('spiral', 3)).toBe('spiral')
-    expect(shapeFor('random', 0)).toBe(SHAPE_IDS[0])
-    expect(shapeFor('random', SHAPE_IDS.length + 2)).toBe(SHAPE_IDS[2])
-    for (let seed = 0; seed < 40; seed++) expect(isShapeId(shapeFor('random', seed))).toBe(true)
+    expect(shapeFor('checkerboard', 3)).toBe('checkerboard')
+    expect(shapeFor('random', 0)).toBe(SOFT_SHAPE_IDS[0])
+    expect(shapeFor('random', SOFT_SHAPE_IDS.length + 2)).toBe(SOFT_SHAPE_IDS[2])
+    const soft: readonly string[] = SOFT_SHAPE_IDS
+    const drawn = new Set<string>()
+    for (let seed = 0; seed < 40; seed++) drawn.add(shapeFor('random', seed))
+    expect([...drawn].sort()).toEqual([...soft].sort())
+  })
+
+  it('leaves the shapes that cut the picture into blocks out of random', () => {
+    const soft: readonly string[] = SOFT_SHAPE_IDS
+    for (const id of soft) expect(isShapeId(id)).toBe(true)
+    for (const id of ['blinds', 'columns', 'checkerboard']) expect(soft).not.toContain(id)
   })
 
   it('reads a stored choice, and falls back to random', () => {

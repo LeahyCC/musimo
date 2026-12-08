@@ -38,11 +38,13 @@ import {
 } from '../visualizer/visualizer-pairs'
 import type { SavedPair } from '../visualizer/visualizer-pairs'
 import {
+  autoPool,
   presetForScene,
   presetOrDefault,
   randomPreset,
   stepPreset,
 } from '../visualizer/visualizer-presets'
+import type { AutoPool } from '../visualizer/visualizer-presets'
 import { ArtworkMenu } from './artwork-menu'
 import type { MenuPoint } from './artwork-menu'
 import { NowPlayingOverlay, useOverlayIdle, useStageKeys } from './now-playing-overlay'
@@ -100,6 +102,9 @@ type PopoutValue = {
   setAutoPresets: (on: boolean) => void
   /** Moves to a preset that fits the moment the music just had. */
   matchPreset: (scene: Scene) => void
+  /** Which presets the music picks from: the base pack, or all of them. */
+  autoPool: AutoPool
+  setAutoPool: (pool: AutoPool) => void
   /**
    * Two presets on screen at once: `preset` in front of `behind`, the one that was showing before
    * it. Each change brings a new preset in over the one in front and lets the older one go.
@@ -164,6 +169,8 @@ const PopoutContext = createContext<PopoutValue>({
   autoPresets: true,
   setAutoPresets: noop,
   matchPreset: noop,
+  autoPool: 'base',
+  setAutoPool: noop,
   twoPresets: false,
   setTwoPresets: noop,
   toggleTwoPresets: noop,
@@ -196,6 +203,7 @@ const SIZE_KEY = 'musimo.now-playing-size'
 const PAUSE_REST_MS = 10_000
 const PRESET_KEY = 'musimo.visualizer-preset'
 const AUTO_KEY = 'musimo.visualizer-auto'
+const AUTO_POOL_KEY = 'musimo.visualizer-auto-pool'
 const TWO_KEY = 'musimo.visualizer-two'
 const BEHIND_KEY = 'musimo.visualizer-behind'
 const MIX_KEY = 'musimo.visualizer-mix'
@@ -316,9 +324,14 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
     setAutoPresetsState(on)
     remember(AUTO_KEY, on ? 'on' : 'off')
   }, [])
+  const [pool, setPool] = useState(() => autoPool(stored(AUTO_POOL_KEY, '')))
+  const setAutoPool = useCallback((next: AutoPool) => {
+    setPool(next)
+    remember(AUTO_POOL_KEY, next)
+  }, [])
   const matchPreset = useCallback(
-    (scene: Scene) => changePreset((current) => presetForScene(current, scene)),
-    [changePreset],
+    (scene: Scene) => changePreset((current) => presetForScene(current, scene, pool)),
+    [changePreset, pool],
   )
 
   const [twoPresets, setTwoPresetsState] = useState(() => stored(TWO_KEY, '') === 'on')
@@ -478,6 +491,8 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       autoPresets,
       setAutoPresets,
       matchPreset,
+      autoPool: pool,
+      setAutoPool,
       twoPresets,
       setTwoPresets,
       toggleTwoPresets,
@@ -520,6 +535,8 @@ export function PopoutProvider({ children }: { children: ReactNode }) {
       autoPresets,
       setAutoPresets,
       matchPreset,
+      pool,
+      setAutoPool,
       twoPresets,
       setTwoPresets,
       toggleTwoPresets,

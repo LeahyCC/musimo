@@ -78,6 +78,7 @@ spiral  clock  rings  corner  cross  star  waves
 
 - butterchurn has three patterns of its own and picks one at random. `blend-shapes.ts` writes these fifteen over the same two arrays.
 - **Melt shape** in Your settings is one shape every time, or a new one for each melt (the default).
+- A new one each time picks from seven: wipe, circle, diamond, clouds, spiral, rings and waves (`SOFT_SHAPE_IDS`). Those look like one picture melting into the next. The other eight cut the picture into blocks, slats or wedges, which reads as a slide transition, so they come up only when chosen by name.
 - Each melt has a seed, which picks the shape when the choice is random and draws its details (the angle of a wipe, the number of rings). The same seed always draws the same picture.
 - **New split** (the dice button, or `R`) draws the line between two held presets again.
 - The shape is drawn on butterchurn's warp mesh, 48 by 36 cells, so its edges are soft and fine patterns are coarse.
@@ -101,6 +102,7 @@ With **Song title on a new track** on, the title flies across the picture when a
 | `musimo.now-playing-view`              | artwork or visualizer, toggled with V                |
 | `musimo.now-playing-size`              | small or large docked stage, toggled with S          |
 | `musimo.visualizer-auto`               | on or off: whether the preset changes with the music |
+| `musimo.visualizer-auto-pool`          | base or all: which presets the music picks from      |
 | `musimo.visualizer-preset`             | the chosen preset's name, walked with `[` and `]`    |
 | `musimo.visualizer-behind`             | the preset that was showing before it                |
 | `musimo.visualizer-two`                | on or off: two presets at once, toggled with T       |
@@ -131,12 +133,26 @@ silence               stay
 
 - A big hit is the fast average rising 0.12 above the slow one.
 - The cut lands on a kick, or after a short wait when none comes.
-- Presets are split into three piles by how hard their equations follow the beat. A big hit picks from the loud pile, a quieter stretch from the quiet pile, anything else from the middle. Never the preset already showing. The base pack was sorted by hand (`visualizer-scenes.ts`). The other packs were sorted by counting how often each preset's equations read the bass attack, then the bass, then the mids (`visualizer-scenes-more.ts`); the same count agrees with the hand sorting for 84 of the base pack's 107.
+- Presets are split into three piles by how hard they follow the beat. A big hit picks from the loud pile, a quieter stretch from the quiet pile, anything else from the middle. Never the preset already showing.
 - With two presets at once, each change swaps one of the two.
 - Picking a preset yourself starts the wait again and melts over 2.7 seconds.
 - Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
 
 Auto / Hold on the stage is the same setting. `music-moments.test.ts` covers the rules.
+
+### Which presets the music picks from
+
+```text
+pool             presets   what is in it
+base (default)     106     the base pack (visualizer-scenes.ts)
+all                468     the 106, plus the other packs' 362 (visualizer-scenes-more.ts)
+```
+
+- Every pile was filled by reading the presets' equations. The base pack was ranked by how strongly its equations listen for the bass attack, then the rest of the low end. The other packs were ranked by counting how often each preset's equations read the bass attack, then the bass, then the mids. Both rankings were cut in thirds.
+- The two rankings put 84 of the base pack's 107 in the same pile, about four in five. Neither has been checked by watching the presets draw, so a calm preset can land on a drop from either pool.
+- The music starts with the 106 because that is all it picked from before the other packs were added. **Presets the music picks from** in Your settings switches to all 468.
+- This is only about what the music picks. The preset picker, `[` and `]`, and saved pairs always have every preset.
+- Sorting every pack by watching it draw would settle which pile each preset belongs in.
 
 ## The command palette
 

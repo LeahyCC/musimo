@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  autoPool,
+  autoPoolSize,
   BROKEN_PRESETS,
   DEFAULT_PRESET,
   LABEL_FIXES,
@@ -115,29 +117,59 @@ describe('random preset', () => {
 describe('preset scenes', () => {
   it('puts every preset in one pile', () => {
     const piles = [
-      ...presetsForScene('soft'),
-      ...presetsForScene('pulse'),
-      ...presetsForScene('hard'),
+      ...presetsForScene('soft', 'all'),
+      ...presetsForScene('pulse', 'all'),
+      ...presetsForScene('hard', 'all'),
     ]
     expect(new Set(piles).size).toBe(piles.length)
     expect([...piles].sort()).toEqual([...PRESET_NAMES].sort())
+    expect(autoPoolSize('all')).toBe(PRESET_NAMES.length)
   })
 
-  it('keeps the base pack in the piles it was sorted into by hand', () => {
-    for (const name of SOFT_PRESETS) expect(presetsForScene('soft')).toContain(name)
-    for (const name of PULSE_PRESETS) expect(presetsForScene('pulse')).toContain(name)
-    for (const name of HARD_PRESETS) expect(presetsForScene('hard')).toContain(name)
+  it('keeps the base pack in its own piles when every pack is in', () => {
+    for (const name of SOFT_PRESETS) expect(presetsForScene('soft', 'all')).toContain(name)
+    for (const name of PULSE_PRESETS) expect(presetsForScene('pulse', 'all')).toContain(name)
+    for (const name of HARD_PRESETS) expect(presetsForScene('hard', 'all')).toContain(name)
   })
 
-  it('picks another preset from the pile the moment asked for', () => {
-    const soft = presetsForScene('soft')
-    const first = soft[0] ?? ''
-    const chosen = presetForScene(first, 'soft', 0)
-    expect(soft).toContain(chosen)
-    expect(chosen).not.toBe(first)
-    const hard = presetsForScene('hard')
-    const loud = hard[0] ?? ''
-    const others = hard.filter((name) => name !== loud)
-    expect(presetForScene(loud, 'hard', 0.999)).toBe(others[others.length - 1])
+  it('keeps the base pool to the base pack', () => {
+    expect(presetsForScene('soft', 'base')).toEqual(SOFT_PRESETS)
+    expect(presetsForScene('pulse', 'base')).toEqual(PULSE_PRESETS)
+    expect(presetsForScene('hard', 'base')).toEqual(HARD_PRESETS)
+    const base = [...SOFT_PRESETS, ...PULSE_PRESETS, ...HARD_PRESETS]
+    expect(new Set(base).size).toBe(base.length)
+    expect(autoPoolSize('base')).toBe(base.length)
+    // Every one of them draws: none is a name the packs dropped or one left out as broken.
+    for (const name of base) expect(PRESET_NAMES).toContain(name)
+    for (const name of base) expect(presetPack(name)).toBe('base')
+  })
+
+  it('starts on the base pool, and takes all only when asked', () => {
+    expect(autoPool('')).toBe('base')
+    expect(autoPool('base')).toBe('base')
+    expect(autoPool('everything')).toBe('base')
+    expect(autoPool('all')).toBe('all')
+  })
+
+  it.each(['base', 'all'] as const)(
+    'picks another preset from the %s pile the moment asked for',
+    (pool) => {
+      const soft = presetsForScene('soft', pool)
+      const first = soft[0] ?? ''
+      const chosen = presetForScene(first, 'soft', pool, 0)
+      expect(soft).toContain(chosen)
+      expect(chosen).not.toBe(first)
+      const hard = presetsForScene('hard', pool)
+      const loud = hard[0] ?? ''
+      const others = hard.filter((name) => name !== loud)
+      expect(presetForScene(loud, 'hard', pool, 0.999)).toBe(others[others.length - 1])
+    },
+  )
+
+  it('never leaves the base pool while it is the one chosen', () => {
+    const base = new Set<string>([...SOFT_PRESETS, ...PULSE_PRESETS, ...HARD_PRESETS])
+    for (const scene of ['soft', 'pulse', 'hard'] as const)
+      for (const random of [0, 0.25, 0.5, 0.75, 0.999])
+        expect(base.has(presetForScene(DEFAULT_PRESET, scene, 'base', random))).toBe(true)
   })
 })
