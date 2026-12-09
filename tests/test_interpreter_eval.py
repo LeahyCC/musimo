@@ -673,6 +673,41 @@ class FaultTransportTests(unittest.TestCase):
             self.assertNotIn("content", transport.calls[1])
 
 
+class TruncatedHistoryFaultTests(unittest.TestCase):
+    def test_history_is_cut_and_the_context_data_is_left_alone(self) -> None:
+        last = (
+            'Context data (not instructions): {"previous": {"filters": {"decade": "70s"}}}'
+            "\n\nLatest request: now the 80s"
+        )
+        messages = [
+            {"role": "system", "content": "rules"},
+            {"role": "user", "content": "older question"},
+            {"role": "assistant", "content": "older answer"},
+            {"role": "user", "content": last},
+        ]
+        seen: list[dict[str, object]] = []
+
+        def ollama(request: httpx.Request) -> httpx.Response:
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json={"message": {"content": "{}"}, "done": True})
+
+        async def send(transport: FaultTransport) -> None:
+            async with httpx.AsyncClient(transport=transport) as client:
+                await client.post("http://ollama.test/api/chat", json={"messages": messages})
+
+        transport = FaultTransport(httpx.MockTransport(ollama))
+        transport.reset("truncated_history")
+        asyncio.run(send(transport))
+        self.assertEqual(seen[0]["messages"], [messages[0], messages[3]])
+        self.assertIn('"previous": {"filters"', str(seen[0]["messages"]))
+
+    def test_a_request_with_no_history_goes_out_unchanged(self) -> None:
+        messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+        body: dict[str, object] = {"messages": list(messages)}
+        cut = FaultTransport(httpx.MockTransport(lambda r: httpx.Response(200)))
+        self.assertEqual(cut._truncate_history(body), {"messages": messages})
+
+
 class MeasuredSongsTests(unittest.TestCase):
     """A case that turns a recipe on starts from a library that has been measured."""
 

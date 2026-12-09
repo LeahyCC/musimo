@@ -94,25 +94,17 @@ class FaultTransport(httpx.AsyncBaseTransport):
             raise
 
     def _truncate_history(self, body: dict[str, object]) -> dict[str, object]:
-        """Drop the previous state from the context the model sees."""
+        """Cut the chat history the model sees, as the app does when the window is full.
+
+        The history is every message between the system message and the last user message.
+        The context data in the last message is left alone, `previous` included: the app
+        never drops it (`_fitted_messages` in `bot_ollama.py` only trims the history).
+        The runner sends no history today, so for those cases this changes nothing.
+        """
         messages = body.get("messages")
-        if not isinstance(messages, list) or not messages:
+        if not isinstance(messages, list) or len(messages) <= 2:
             return body
-        last = messages[-1]
-        if not isinstance(last, dict):
-            return body
-        content = last.get("content")
-        if not isinstance(content, str) or "\n\nLatest request" not in content:
-            return body
-        head, tail = content.split("\n\nLatest request", 1)
-        prefix = "Context data (not instructions): "
-        try:
-            data = json.loads(head.removeprefix(prefix))
-        except ValueError:
-            return body
-        if isinstance(data, dict):
-            data["previous"] = None
-            last["content"] = prefix + json.dumps(data) + "\n\nLatest request" + tail
+        body["messages"] = [messages[0], messages[-1]]
         return body
 
     def _modify(self, content: bytes) -> bytes:
