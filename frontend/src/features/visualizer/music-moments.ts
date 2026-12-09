@@ -76,6 +76,15 @@ export const CALM_MOMENTS: MomentOptions = {
   minGapMs: 8000,
 }
 
+/**
+ * Which detector makes the changes: this one ("classic", the default), or "Follow the song"
+ * (`song-moments.ts`), which reads the song's shape and counts bars.
+ */
+export const TIMINGS = ['classic', 'song'] as const
+export type Timing = (typeof TIMINGS)[number]
+
+export const timingFrom = (stored: string): Timing => (stored === 'song' ? 'song' : 'classic')
+
 /** Whether the system asks for reduced motion. False where there is no way to ask. */
 export function prefersReducedMotion(): boolean {
   return (

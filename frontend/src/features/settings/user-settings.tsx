@@ -5,8 +5,8 @@ import { Copy, Upload } from 'lucide-react'
 
 import { PageTitle } from '../../components/page-title'
 import { cx } from '../../lib/cx'
+import { downloadJson } from '../../lib/download'
 import { useLayout } from '../../lib/layout'
-import { MINUTE_MS } from '../../lib/time'
 import { familyOf } from '../../theme/follow-system'
 import { MAX_CUSTOM_THEMES } from '../../theme/schema'
 import {
@@ -49,6 +49,8 @@ import {
   useReplayGainSettings,
 } from '../player/replay-gain-settings'
 import { SHAPE_IDS, SHAPE_LABELS, shapeChoice, SOFT_SHAPE_IDS } from '../visualizer/blend-shapes'
+import { timingFrom } from '../visualizer/music-moments'
+import { mixMotion as mixMotionFrom } from '../visualizer/picture-motion'
 import { MIX_MAX, MIX_MIN, MIX_STEP, pairLabel } from '../visualizer/visualizer-pairs'
 import { autoPool, autoPoolSize, PRESET_NAMES, presetLabel } from '../visualizer/visualizer-presets'
 import { HomeSectionsSection, LayoutSection } from './appearance-settings'
@@ -100,19 +102,7 @@ export function SettingsSwitch() {
   )
 }
 
-/** Hands the theme to the browser as a file. Nothing here leaves this machine. */
-function download(theme: Theme) {
-  const url = URL.createObjectURL(new Blob([exportTheme(theme)], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = themeFileName(theme)
-  // Safari only starts a download from a link that is in the document, and it reads the blob
-  // some time after click() returns, so the link is attached and the URL is given a minute.
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), MINUTE_MS)
-}
+const download = (theme: Theme) => downloadJson(themeFileName(theme), exportTheme(theme))
 
 const same = (a: Theme, b: Theme): boolean => JSON.stringify(a) === JSON.stringify(b)
 
@@ -130,6 +120,15 @@ function VisualizerSettings() {
     setPreset,
     autoPresets,
     setAutoPresets,
+    timing,
+    setTiming,
+    mixMotion,
+    setMixMotion,
+    splitMotion,
+    setSplitMotion,
+    speedMotion,
+    setSpeedMotion,
+    reducedMotion,
     autoPool: pool,
     setAutoPool,
     twoPresets,
@@ -264,6 +263,32 @@ function VisualizerSettings() {
           </p>
         </div>
         <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-timing" className="text-small">
+            Change timing
+          </label>
+          <FieldSelect
+            id="visualizer-timing"
+            value={timing}
+            fullWidth={false}
+            className="w-[200px]"
+            disabled={!autoPresets || reducedMotion}
+            aria-describedby="visualizer-timing-note"
+            onChange={(event) => setTiming(timingFrom(event.target.value))}
+          >
+            <option value="classic">Classic</option>
+            <option value="song">Follow the song</option>
+          </FieldSelect>
+          <p id="visualizer-timing-note" className="text-tiny">
+            Classic paces by how far through the song it is. Follow the song reads the song’s shape
+            from its waveform and counts bars: a new picture when a part starts and every 8 bars, a
+            new split every 4, nothing during a build, a hard cut on the drop, and a slow drift
+            where there is no beat.{' '}
+            {reducedMotion
+              ? 'With reduced motion set on this device, Classic is used at its calm pace.'
+              : 'Needs Change with the music.'}
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
           <label htmlFor="visualizer-auto-pool" className="text-small">
             Presets the music picks from
           </label>
@@ -330,6 +355,30 @@ function VisualizerSettings() {
           </p>
         </div>
         <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-mix-motion" className="text-small">
+            Mix moves
+          </label>
+          <FieldSelect
+            id="visualizer-mix-motion"
+            value={mixMotion}
+            fullWidth={false}
+            className="w-[200px]"
+            disabled={!twoPresets || reducedMotion}
+            aria-describedby="visualizer-mix-motion-note"
+            onChange={(event) => setMixMotion(mixMotionFrom(event.target.value))}
+          >
+            <option value="off">Off</option>
+            <option value="pulse">Pulse</option>
+            <option value="sweep">Sweep</option>
+          </FieldSelect>
+          <p id="visualizer-mix-motion-note" className="text-tiny">
+            While two presets show, Pulse pushes the line between them on the beat and lets it ease
+            back, at most twice a second. Sweep drifts it across and back over eight bars. With
+            Follow the song, a build closes in on the chosen preset until the drop. Pulse needs a
+            beat that Follow the song has found.{reducedMotion ? ' Off with reduced motion.' : ''}
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
           <label htmlFor="visualizer-shape" className="text-small">
             Melt shape
           </label>
@@ -358,6 +407,51 @@ function VisualizerSettings() {
             along{behind ? `: now ${SHAPE_LABELS[shape]}` : ''}. A new one each time picks from the
             soft ones ({SOFT_SHAPE_IDS.map((id) => SHAPE_LABELS[id]).join(', ')}); the rest come up
             only when chosen here. New split draws that line again; on Now Playing, R does the same.
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-split-motion" className="text-small">
+            Split moves
+          </label>
+          <FieldSelect
+            id="visualizer-split-motion"
+            value={splitMotion ? 'on' : 'off'}
+            fullWidth={false}
+            className="w-[200px]"
+            disabled={!twoPresets || reducedMotion}
+            aria-describedby="visualizer-split-motion-note"
+            onChange={(event) => setSplitMotion(event.target.value === 'on')}
+          >
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </FieldSelect>
+          <p id="visualizer-split-motion-note" className="text-tiny">
+            The line two presets meet along moves in time: the clock’s hand goes round once a bar,
+            rings step outward, a wipe turns, blinds, columns, the spiral and waves slide. The other
+            shapes stay still. Without a beat it moves slowly.
+            {reducedMotion ? ' Off with reduced motion.' : ''}
+          </p>
+        </div>
+        <div className="grid gap-[6px]">
+          <label htmlFor="visualizer-speed" className="text-small">
+            Speed follows the music
+          </label>
+          <FieldSelect
+            id="visualizer-speed"
+            value={speedMotion ? 'on' : 'off'}
+            fullWidth={false}
+            className="w-[200px]"
+            disabled={reducedMotion}
+            aria-describedby="visualizer-speed-note"
+            onChange={(event) => setSpeedMotion(event.target.value === 'on')}
+          >
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </FieldSelect>
+          <p id="visualizer-speed-note" className="text-tiny">
+            Runs every preset’s own clock slower in sparse music and faster in busy music, between
+            three quarters and one and a quarter of its usual speed.
+            {reducedMotion ? ' Off with reduced motion.' : ''}
           </p>
         </div>
         <div className="grid gap-[6px]">

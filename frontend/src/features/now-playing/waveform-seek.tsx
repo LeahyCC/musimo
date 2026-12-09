@@ -19,13 +19,16 @@ import {
 /**
  * The track's peaks, or undefined while they load and whenever the server has none (a file it could
  * not decode, a wait that ran out, no ffmpeg). Any of those leaves the plain bar, which is what the
- * page had before, so none of them is worth an error on screen.
+ * page had before, so none of them is worth an error on screen. The visualizer reads the song's
+ * shape from the same peaks, and the query is shared, so it costs no second request. An empty id
+ * (nothing playing) asks for nothing.
  */
-function useWaveform(
+export function useWaveform(
   trackId: string,
 ): { peaks: readonly number[]; bands?: readonly Band[] } | undefined {
   const query = useQuery({
     queryKey: ['player-waveform', trackId],
+    enabled: trackId !== '',
     queryFn: ({ signal }) =>
       api(`player/waveform/${encodeURIComponent(trackId)}`, waveformSchema, { signal }),
     // The server caches until the file changes, so the browser has no reason to ask again.

@@ -9,6 +9,11 @@
 //
 // Each shape is an order: the corners with the highest number take the new preset first. `band`
 // is how wide the soft edge between old and new is, as a share of that order.
+//
+// Some shapes can move. `phase` is how far the shape has turned or slid, in bars of the music when
+// there is a beat: the clock's hand goes round once a bar, the rings step outward once a bar, a
+// wipe turns once in eight. At phase 0 every shape is as it was first drawn, which is what a
+// saved pair keeps.
 
 export const SHAPE_IDS = [
   'wipe',
@@ -103,11 +108,17 @@ type Point = {
 }
 
 type Shape = {
-  order: (point: Point) => number
+  order: (point: Point, phase: number) => number
   band: number
   /** The order is already 0 to 1 and repeats, so it must not be stretched to fit. */
   repeats?: boolean
+  /** The order reads `phase`, so the shape moves when the phase does. */
+  moves?: boolean
 }
+
+// Bars for a wipe to turn once, and for the slower shapes to move one step.
+const WIPE_BARS = 8
+const SLOW_BARS = 2
 
 // mulberry32: small, quick, and the same numbers for the same seed in every browser.
 function seeded(seed: number) {
@@ -151,9 +162,14 @@ function clouds(random: () => number): Shape['order'] {
 const SHAPES: Record<ShapeId, (random: () => number, grid: Grid) => Shape> = {
   wipe: (random) => {
     const angle = random() * Math.PI * 2
-    const across = Math.cos(angle)
-    const down = Math.sin(angle)
-    return { order: ({ dx, dy }) => dx * across + dy * down, band: 0.1 + 0.2 * random() }
+    return {
+      order: ({ dx, dy }, phase) => {
+        const turned = angle + (phase * Math.PI * 2) / WIPE_BARS
+        return dx * Math.cos(turned) + dy * Math.sin(turned)
+      },
+      band: 0.1 + 0.2 * random(),
+      moves: true,
+    }
   },
   circle: (random) => ({ order: ({ radius }) => radius, band: 0.1 + 0.3 * random() }),
   diamond: (random) => ({
@@ -164,11 +180,21 @@ const SHAPES: Record<ShapeId, (random: () => number, grid: Grid) => Shape> = {
   curtain: (random) => ({ order: ({ dx }) => Math.abs(dx), band: 0.1 + 0.15 * random() }),
   blinds: (random) => {
     const slats = between(random, 5, 9)
-    return { order: ({ y }) => frac(y * slats), band: 0.3, repeats: true }
+    return {
+      order: ({ y }, phase) => frac(y * slats - phase / SLOW_BARS),
+      band: 0.3,
+      repeats: true,
+      moves: true,
+    }
   },
   columns: (random) => {
     const count = between(random, 6, 12)
-    return { order: ({ x }) => frac(x * count), band: 0.3, repeats: true }
+    return {
+      order: ({ x }, phase) => frac(x * count - phase / SLOW_BARS),
+      band: 0.3,
+      repeats: true,
+      moves: true,
+    }
   },
   checkerboard: (random, grid) => {
     const columns = between(random, 4, 7)
@@ -188,15 +214,30 @@ const SHAPES: Record<ShapeId, (random: () => number, grid: Grid) => Shape> = {
   },
   spiral: (random) => {
     const turns = between(random, 2, 4)
-    return { order: ({ radius, turn }) => frac(turn + radius * turns), band: 0.3, repeats: true }
+    return {
+      order: ({ radius, turn }, phase) => frac(turn + radius * turns - phase / SLOW_BARS),
+      band: 0.3,
+      repeats: true,
+      moves: true,
+    }
   },
   clock: (random) => {
     const start = random()
-    return { order: ({ turn }) => frac(turn + start), band: 0.15, repeats: true }
+    return {
+      order: ({ turn }, phase) => frac(turn + start + phase),
+      band: 0.15,
+      repeats: true,
+      moves: true,
+    }
   },
   rings: (random) => {
     const count = between(random, 3, 5)
-    return { order: ({ radius }) => frac(radius * count), band: 0.3, repeats: true }
+    return {
+      order: ({ radius }, phase) => frac(radius * count - phase),
+      band: 0.3,
+      repeats: true,
+      moves: true,
+    }
   },
   corner: (random) => {
     const left = random() < 0.5 ? 0 : 1
@@ -218,43 +259,46 @@ const SHAPES: Record<ShapeId, (random: () => number, grid: Grid) => Shape> = {
     const crests = between(random, 2, 5)
     const start = random() * Math.PI * 2
     return {
-      order: ({ x, y }) => y + 0.08 * Math.sin(x * crests * Math.PI * 2 + start),
+      order: ({ x, y }, phase) =>
+        y + 0.08 * Math.sin(x * crests * Math.PI * 2 + start + (phase * Math.PI * 2) / SLOW_BARS),
       band: 0.1 + 0.15 * random(),
+      moves: true,
     }
   },
 }
 
+/** A shape drawn for one seed and one mesh, ready to be written as often as it moves. */
+export type BlendShape = {
+  /**
+   * Writes the shape into butterchurn's two blend arrays, `phase` bars on from how it was first
+   * drawn. Arrays of the wrong length are left alone: they belong to a mesh of another size, and
+   * writing past it would draw nothing useful.
+   */
+  fill(a: Float32Array, c: Float32Array, phase?: number): void
+  /** False for a shape that is the same at every phase, so it need not be written again. */
+  moves: boolean
+}
+
 /**
- * Fills butterchurn's two blend arrays with `shape`. The same seed always gives the same picture,
- * so a saved pair comes back split the way it was. Arrays of the wrong length are left alone: they
- * belong to a mesh of another size, and writing past it would draw nothing useful.
+ * Draws `shape` for `seed` on `grid`. The same seed always gives the same picture, so a saved pair
+ * comes back split the way it was. Everything that does not change with the phase is worked out
+ * here, once, because a moving shape is written again every frame.
  */
-export function fillBlendShape(
-  shape: ShapeId,
-  seed: number,
-  grid: Grid,
-  a: Float32Array,
-  c: Float32Array,
-): void {
+export function createBlendShape(shape: ShapeId, seed: number, grid: Grid): BlendShape {
   const corners = (grid.width + 1) * (grid.height + 1)
-  if (a.length !== corners || c.length !== corners) return
   const random = seeded(seed)
-  const { order, band, repeats } = SHAPES[shape](random, grid)
+  const { order, band, repeats, moves } = SHAPES[shape](random, grid)
   // Half of the time the shape runs the other way: a circle closes in instead of opening out.
   const reversed = random() < 0.5
   const reach = 0.5 * Math.hypot(grid.aspectX, grid.aspectY)
-
-  const orders = new Float32Array(corners)
-  let low = Infinity
-  let high = -Infinity
-  let corner = 0
+  const points: Point[] = []
   for (let row = 0; row <= grid.height; row++) {
     const y = row / grid.height
     const dy = (y - 0.5) * grid.aspectY
     for (let column = 0; column <= grid.width; column++) {
       const x = column / grid.width
       const dx = (x - 0.5) * grid.aspectX
-      const value = order({
+      points.push({
         x,
         y,
         dx,
@@ -262,24 +306,48 @@ export function fillBlendShape(
         radius: Math.min(1, Math.hypot(dx, dy) / reach),
         turn: Math.atan2(dy, dx) / (Math.PI * 2) + 0.5,
       })
-      orders[corner] = value
-      if (value < low) low = value
-      if (value > high) high = value
-      corner += 1
     }
   }
-
-  const span = high - low
+  const orders = new Float32Array(corners)
   const inverseBand = 1 / band
-  for (let index = 0; index < corners; index++) {
-    const raw = orders[index] ?? 0
-    // A shape that does not repeat is stretched to fill 0 to 1, whatever the screen's shape.
-    let fitted = raw
-    if (!repeats) fitted = span > 0 ? (raw - low) / span : 0
-    const value = reversed ? 1 - fitted : fitted
-    a[index] = inverseBand * (1 + band)
-    c[index] = inverseBand * (value - 1)
+
+  return {
+    moves: moves ?? false,
+    fill(a, c, phase = 0) {
+      if (a.length !== corners || c.length !== corners) return
+      let low = Infinity
+      let high = -Infinity
+      points.forEach((point, index) => {
+        orders[index] = order(point, phase)
+        // Read back as it was stored, at the array's precision, so the stretch below lands on 0
+        // and 1 exactly and no corner is left a hair short of either preset.
+        const value = orders[index] ?? 0
+        if (value < low) low = value
+        if (value > high) high = value
+      })
+      const span = high - low
+      for (let index = 0; index < corners; index++) {
+        const raw = orders[index] ?? 0
+        // A shape that does not repeat is stretched to fill 0 to 1, whatever the screen's shape.
+        let fitted = raw
+        if (!repeats) fitted = span > 0 ? (raw - low) / span : 0
+        const value = reversed ? 1 - fitted : fitted
+        a[index] = inverseBand * (1 + band)
+        c[index] = inverseBand * (value - 1)
+      }
+    },
   }
+}
+
+/** Fills butterchurn's two blend arrays with `shape` as it is first drawn, for a melt. */
+export function fillBlendShape(
+  shape: ShapeId,
+  seed: number,
+  grid: Grid,
+  a: Float32Array,
+  c: Float32Array,
+): void {
+  createBlendShape(shape, seed, grid).fill(a, c)
 }
 
 /** The new preset's share at one corner, as butterchurn works it out. */

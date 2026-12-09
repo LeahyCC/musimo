@@ -5,7 +5,8 @@ The visualizer draws MilkDrop presets on the [Now Playing](now-playing-popout.md
 ```text
 library element -> GainNode -> bus -> speakers
                                   \-> butterchurn -> stage canvas
-                                  \-> bass reading -> preset changes with the music
+                                  \-> bass reading -> preset changes with the music (Classic)
+                                  \-> newest samples -> beat, hits -> the same (Follow the song)
 ```
 
 Turn it on with the Visualizer button on the stage, the Art | MilkDrop switch, `V`, or [Your settings](settings.md#visualizer). Artwork is the default.
@@ -16,8 +17,16 @@ Turn it on with the Visualizer button on the stage, the Art | MilkDrop switch, `
 frontend/package.json                        butterchurn 3.0.0-beta.5, butterchurn-presets 3.0.0-beta.4 (exact pins)
 features/visualizer/visualizer-presets.ts    every preset's name, pack and short label, and stepping through them
 features/visualizer/visualizer-scenes*.ts    which presets suit a quiet, middling or loud moment
-features/visualizer/blend-shapes.ts          the shapes a melt follows
+features/visualizer/blend-shapes.ts          the shapes a melt follows, still or moving
 features/visualizer/visualizer-pairs.ts      the mix of two presets, and saved pairs
+features/visualizer/music-moments.ts         Classic: when to change, by how far through the song it is
+features/visualizer/song-map.ts              Follow the song: the song's parts, from its waveform
+features/visualizer/hearing.ts               Follow the song: five bands, onsets, a hit
+features/visualizer/beat-clock.ts            Follow the song: the tempo and the next beat
+features/visualizer/song-moments.ts          Follow the song: when to change, from the three above
+features/visualizer/picture-motion.ts        the mix, the split and the speed moving with the sound
+features/visualizer/visualizer-trace.ts      the recorder for tuning, and trace-replay.ts to play one back
+features/visualizer/testing/                 made-up clips with known answers, for the tests
 features/player/audio-graph.ts               the one AudioContext, and the bus the library elements feed
 features/visualizer/milkdrop-stage.tsx       butterchurn and the presets themselves, loaded lazily
 features/now-playing/now-playing-popout.tsx  mounts the stage, keeps what it shows
@@ -35,7 +44,7 @@ Paths are under `frontend/src/`. `features/visualizer/butterchurn.d.ts` types th
 
 ```text
 pack     presets   file                     gzipped
-base       106     with the stage (1.1 MB)   228 KB
+base       106     with the stage (1.1 MB)   233 KB
 extra      185     1.3 MB                    234 KB
 image      150     1.0 MB + 0.2 MB pictures  316 KB
 md1         27     0.3 MB                     52 KB
@@ -97,21 +106,25 @@ With **Song title on a new track** on, the title flies across the picture when a
 
 ## What stays on Musimo's side
 
-| Key                                    | What it holds                                        |
-| -------------------------------------- | ---------------------------------------------------- |
-| `musimo.now-playing-view`              | artwork or visualizer, toggled with V                |
-| `musimo.now-playing-size`              | small or large docked stage, toggled with S          |
-| `musimo.visualizer-auto`               | on or off: whether the preset changes with the music |
-| `musimo.visualizer-auto-pool`          | all or base: which presets the music picks from      |
-| `musimo.visualizer-preset`             | the chosen preset's name, walked with `[` and `]`    |
-| `musimo.visualizer-behind`             | the preset that was showing before it                |
-| `musimo.visualizer-two`                | on or off: two presets at once, toggled with T       |
-| `musimo.visualizer-mix`                | the front preset's share while two show, 0.1 to 0.9  |
-| `musimo.visualizer-shape`              | the melt shape chosen, or `random`                   |
-| `musimo.visualizer-split`              | the shape and seed in use, as `shape:seed`           |
-| `musimo.visualizer-pairs`              | the saved pairs, as JSON                             |
-| `musimo.visualizer-titles`             | on or off: the song title on a new track             |
-| `musimo.now-playing-visualizer-notice` | the one-time notice shown where WebGL 2 is missing   |
+| Key                                    | What it holds                                           |
+| -------------------------------------- | ------------------------------------------------------- |
+| `musimo.now-playing-view`              | artwork or visualizer, toggled with V                   |
+| `musimo.now-playing-size`              | small or large docked stage, toggled with S             |
+| `musimo.visualizer-auto`               | on or off: whether the preset changes with the music    |
+| `musimo.visualizer-auto-pool`          | all or base: which presets the music picks from         |
+| `musimo.visualizer-timing`             | `classic` or `song`: which detector makes the changes   |
+| `musimo.visualizer-mix-motion`         | `off`, `pulse` or `sweep`: how the mix moves            |
+| `musimo.visualizer-split-motion`       | on or off: whether the split moves                      |
+| `musimo.visualizer-speed`              | on or off: whether the presets' clock follows the music |
+| `musimo.visualizer-preset`             | the chosen preset's name, walked with `[` and `]`       |
+| `musimo.visualizer-behind`             | the preset that was showing before it                   |
+| `musimo.visualizer-two`                | on or off: two presets at once, toggled with T          |
+| `musimo.visualizer-mix`                | the front preset's share while two show, 0.1 to 0.9     |
+| `musimo.visualizer-shape`              | the melt shape chosen, or `random`                      |
+| `musimo.visualizer-split`              | the shape and seed in use, as `shape:seed`              |
+| `musimo.visualizer-pairs`              | the saved pairs, as JSON                                |
+| `musimo.visualizer-titles`             | on or off: the song title on a new track                |
+| `musimo.now-playing-visualizer-notice` | the one-time notice shown where WebGL 2 is missing      |
 
 A stored preset name the packs do not have starts on the default, `Flexi, martin + geiss - dedicated to the sherwin maxawow`. A saved pair whose presets are gone is dropped.
 
@@ -119,26 +132,19 @@ A stored preset name the packs do not have starts on the default, `Flexi, martin
 
 ## Changing with the music
 
-With Change with the music on (the default), the preset moves by itself. `music-moments.ts` watches the bass on the bus once a frame while the stage draws, keeping a fast average (about half a second) and a slow one (about six seconds). A sharp rise in the bass is a kick.
+With Change with the music on (the default), the preset moves by itself. **Change timing** picks which of two detectors decides when. Auto / Hold on the stage switches both off and on.
 
 ```text
-kicks ──► a beat
-where the song is ──► how many beats to wait
-
-start of the song     a big hit only, 2.7 s melt
-middle third          every 8 beats, 0.9 s melt
-last third            every 4 beats, 0.35 s melt
-silence               stay
+Classic (default)      how far through the song it is ──► how many kicks to wait
+Follow the song        the song's parts and its beat  ──► a change where a part or a phrase starts
 ```
 
-- A big hit is the fast average rising 0.12 above the slow one.
-- The cut lands on a kick, or after a short wait when none comes.
-- Presets are split into three piles by how hard they follow the beat. A big hit picks from the loud pile, a quieter stretch from the quiet pile, anything else from the middle. Never the preset already showing.
-- With two presets at once, each change swaps one of the two.
-- Picking a preset yourself starts the wait again and melts over 2.7 seconds.
-- Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
+Classic hears every frame. Follow the song hears only while something uses it (the timing, a moving mix, split or speed, or a trace), so with those off a frame costs what it did before; switched on mid-song it takes a few seconds to find the beat. Whichever is chosen:
 
-Auto / Hold on the stage is the same setting. `music-moments.test.ts` covers the rules.
+- Presets are split into three piles by how hard they follow the beat: quiet, middle and loud. Never the preset already showing. The music picks from all 468 unless it is kept to the base pack's 106 (see [which presets the music picks from](#which-presets-the-music-picks-from)). Nobody has scored any of the 468 by watching them draw, so even a better detector picks from piles that may not mean what they say.
+- With two presets at once, each change swaps one of the two.
+- Silence never triggers a change. A preset whose shaders will not compile leaves the last one drawing.
+- With reduced motion set on the device, Classic is used at its calm pace (a change at most every 8 s, melting over 2.7 s), whatever is chosen, and nothing moves between changes.
 
 ### Which presets the music picks from
 
@@ -154,9 +160,121 @@ base               106     the base pack (visualizer-scenes.ts)
 - This is only about what the music picks. The preset picker, `[` and `]`, and saved pairs always have every preset.
 - Sorting every pack by watching it draw would settle which pile each preset belongs in.
 
+### Classic
+
+`music-moments.ts` watches the bass on the bus once a frame (four bins of a 1024 sample analyser, about 40 to 190 Hz), keeping a fast average (about half a second) and a slow one (about six seconds). A sharp rise in the bass is a kick.
+
+```text
+kicks ──► a beat
+where the song is ──► how many beats to wait
+
+start of the song     a big hit only, 2.7 s melt
+middle third          every 8 beats, 0.9 s melt
+last third            every 4 beats, 0.35 s melt
+silence               stay
+```
+
+- A big hit is the fast average rising 0.12 above the slow one, and picks from the loud pile. A stretch quieter than usual picks from the quiet pile, anything else from the middle.
+- The cut lands on a kick, or after a short wait when none comes.
+- Picking a preset yourself starts the wait again and melts over 2.7 seconds.
+
+What it gets wrong, measured on made-up clips (`timing-proof.test.ts`), and why Follow the song exists:
+
+- Two low notes held together ripple in those four bins, and the ripple reads as a kick about three times a second. A pad with no drums changes every second or two through its last third.
+- The pace follows the clock, not the music. The same drop got 9 changes a minute the first time and 30 the second, and a fading outro got the most of all.
+- It counts beats from the last change, so a change lands on a bar line only by luck.
+- Its thresholds are fixed levels after the volume slider, so turning the volume down changes when the picture changes.
+
+`music-moments.test.ts` covers its rules.
+
+### Follow the song
+
+```text
+song's waveform ──► map: quiet / build / full, and where the drops are   (song-map.ts, known ahead)
+newest samples  ──► five bands ──► onsets ──► tempo and the next beat    (hearing.ts, beat-clock.ts)
+                                └─► a hit: the low end back, well above where it was
+                         │
+        a part starts ──► new picture      (a drop cuts on its hit: loud pile, 0.35 s melt)
+        every 8 bars  ──► new picture      (16 in a quiet part and in the outro)
+        every 4 bars  ──► new split        (full parts, two presets held; nothing loads, so it is instant)
+        a build       ──► nothing: the picture holds through the run-up to a drop
+        no beat       ──► a new picture every 22 to 28 s, slowly, on a phrase when one starts
+```
+
+**The map.** `song-map.ts` reads the 800 point waveform the seek bar already fetched (`player/waveform/{trackId}`). Each point's bass, mids and highs are measured against that band's average over the song, so "full" is a share of the song's own usual level.
+
+- A **boundary** is where the next 8 s differ enough from the last 8 s.
+- A part is **quiet** when its fullness is under 0.7 of the song's average, or its bass alone is. A breakdown keeps its vocal and its chords; what it has lost is the low end.
+- A **drop** is a boundary where the bass comes in.
+- A **build** is the run-up to a drop, where the picture holds: the climb in level where there is one, and otherwise the last 16 s. Many builds do not get louder (the bass is pulled out and a riser sits over the top), so every drop gets one.
+- The **outro** is a fade to the end, a quiet last part, or a last part the song falls into that is no more than 90 s and a third of the song. A dance track's outro keeps its beat, so it is paced like a quiet part and gets no new splits.
+
+The bar heights are not used for fullness: they are stretched to the song's own range, and a pad's swells looked like sections. A point is 0.3 s of a four minute song and 4.5 s of an hour long mix, so a boundary is "about here". No bands (an old server) or a song under 30 s means no map, and the detector goes by ear alone.
+
+**Hearing.** A second analyser on the bus hands over the newest samples each frame, a third of a second of them, so a slow frame misses none. `hearing.ts` splits them into five bands and adds up each band's power over every 512 samples (about 11 ms). An onset is a band rising above each of its last three hops, which a drum does and a rippling held note does not. Everything is in decibels against the sound's own recent level, so the volume slider does not move anything until the sound is near silence.
+
+**A hit** is a low onset that lands 6 dB above the hardest the low end has hit in the last few seconds. It compares peaks with peaks, so it is known on the kick itself. A drop is cut on its hit when it has one. A mapped drop with no hit (in drum and bass the kick is as hard in the build, and the low end fills in under it) is still cut hard, on the first beat after it was due, as long as the sound has drums in it.
+
+**The beat.** `beat-clock.ts` compares eight seconds of onsets with themselves to find the beat's length (60 to 200 a minute), then fits a grid to them. Where half and double fit, it firmly prefers the one nearer 120, counts a repeat at two beats for nearly as much as one at one beat, and leaves a tempo it holds only for one that fits clearly better. Half or double would still count bars, at another pace; moving between them is what loses the count. Beats are predicted, so a change is asked for before its beat by as long as a preset usually takes to appear (the last nine loads, `data-cut-ms`), less the time the sound takes to reach the speakers. A beat is only counted on after it has held for 8 s, and needs about one onset a second to exist at all.
+
+**Checked on real songs.** The made-up clips are too clean, and three rules that passed on them failed on the first real song (Zedd's Spectrum, Deniz Koyu Remix, read from the file and run offline; nothing was played):
+
+```text
+the made-up clip                          the real song
+silence under the build, then the drop    the build's low end peaks 9 dB under the drop's
+an onset on every beat                    an onset on every other beat; one beat apart repeats 0.0 to 0.4
+the level climbs through the build        the level stays flat; the bass is pulled out
+the outro fades to nothing                the outro keeps its beat for a minute
+```
+
+With those four fixed, on that song: the tempo holds at 128 from the first bar to the last, both drops are cut hard within 25 ms of their first kick with no other hit heard in six and a half minutes, both builds hold, and the outro slows down. It makes 19 pictures where Classic makes 146. Five other songs it was not tuned on (pop, drum and bass, an acoustic version, Aphex Twin, a live Doors medley) give maps that match what the waveform shows and 6 to 22 pictures a song, against 42 to 150. That is six songs. Whether it feels right is still someone watching.
+
+**What it cannot know.** Nothing in the sound says reliably which beat is the first of a bar. Bars are counted from the first sound of the song, and again from each part's start and each hit, since that is where phrases start. Between those the beat is right and the bar may be a beat or two off. A stored beat and downbeat grid for the whole song would fix this (see [not built yet](#not-built-yet)).
+
+- With no map, a hit still cuts hard, at most every 8 s, and busy sound counts as a full part. A drop that falls on a bar line where a change was already due gets that change.
+- A change by hand is waited out for 8 s.
+- No two changes of any kind land within a second of each other.
+
+`song-map.test.ts`, `hearing.test.ts`, `beat-clock.test.ts` and `song-moments.test.ts` cover the parts. `timing-proof.test.ts` runs both detectors over the same made-up clips and holds Follow the song to its numbers: paced changes within 50 ms of a bar line on a drum loop, a hard pick within a beat of each drop, no change faster than 8 s in a fading outro, a pad changed at least every 30 s and at most every 15, the same changes at any volume and at 30, 60 or 144 frames a second.
+
+### Not built yet
+
+- **A stored beat and downbeat grid.** Beat This! already runs in the audio worker (`worker/audio_worker/beat.py`) and finds every beat, but only the tempo is kept (`tempo_bpm`). Keeping the beat times and which of them start a bar would let changes land on true bar lines from the first second, with no warm-up and no guessing. It needs a column or table for the grid (a few hundred numbers a song), the worker result and lease contract to carry it, a route that gives one song's grid to the player, and a fallback to the live beat for songs that have not been analysed.
+- **One song's tempo for the player.** No route gives the playing song's `tempo_bpm` (only the analysis page's lists do), so the live beat cannot be seeded from it. It would settle the half or double choice sooner.
+- **Sorting the piles by watching.** Draw every preset against one fixed clip and score how much the frame moves and how much of that follows the kick, in place of counting words in the equations. That would settle which pile each preset belongs in.
+- **Which beat starts a bar, by ear.** Kicks tend to fall on beats one and three. Counting where the low end lands could correct a count that is one beat off, though not one that is two off.
+
+## Moving between changes
+
+Three settings, each off to begin with, move the picture with the sound between changes (`picture-motion.ts`). None runs with reduced motion.
+
+```text
+Mix moves      Pulse   the line between two presets is pushed on the beat and eases back
+               Sweep   it drifts across and back over eight bars
+Split moves            the shape the two meet along turns or slides, a bar at a time
+Speed follows the music   every preset's own clock runs at 0.75 to 1.25 of its usual speed
+```
+
+- **Pulse** needs a beat that Follow the song has found and trusts. It is on every beat up to about 117 a minute and every other beat when faster, and two pulses are never closer than 0.49 s, so it stays at two a second or under (three is where flashing becomes a risk). Each pulse moves the mix by 0.12 with a 50 ms ramp.
+- **In a build**, with Mix moves on and Follow the song choosing, the mix closes in on the chosen preset until the drop.
+- **Split moves** applies to seven shapes: the clock's hand goes round once a bar, the rings step outward once a bar, blinds, columns, the spiral and waves slide once in two, and a wipe turns once in eight. The other eight stay still. With a new shape each time, which picks from the seven soft shapes, the wipe, spiral, rings and waves move and the circle, diamond and clouds do not. Without a beat, a bar is taken as 8 s. A saved pair keeps the split as it is first drawn.
+- **Speed** follows how busy the sound is (onsets a second), not the tempo, which reads half or double too often to trust. butterchurn takes the frame time it is given in place of its own (`render({ elapsedTime })`), so a shorter one slows everything a preset does, including how fast it reacts to the bass. Melts run on the same clock, so their lengths are corrected to stay as long as they were asked to be.
+
+## Recording a trace
+
+For tuning the timing. The command palette's **Record a visualizer trace** starts it, and a note on the stage says it is on. While it records, `M` on the stage marks "it should change here" (and does not mute). **Stop and save the visualizer trace** downloads one JSON file with a trace per song played.
+
+A trace holds what the visualizer heard (five band levels about 90 times a second, and Classic's bass reading every frame), every change made and how long each preset took to appear, the marks, and the song's waveform. `trace-replay.ts` plays one back through either detector and scores the result against the marks: the share of marks with a change within one beat, and the changes a minute that are near no mark.
+
+```text
+MUSIMO_TRACES=<folder of trace files> npm run test --prefix frontend -- trace-replay --silent=false
+```
+
+A trace holds no audio, but it is made from the song. Keep traces of your own library out of the repository.
+
 ## The command palette
 
-Ctrl+K offers Toggle visualizer, Next and Previous visualizer preset, and Fullscreen visualizer. Each opens `/now-playing` first if needed and calls the stage's own functions. They are hidden without WebGL 2 or with no library song loaded.
+Ctrl+K offers Toggle visualizer, Next and Previous visualizer preset, Fullscreen visualizer, and Record a visualizer trace. Each opens `/now-playing` first if needed and calls the stage's own functions. They are hidden without WebGL 2 or with no library song loaded.
 
 ## Where it can draw
 
@@ -169,6 +287,8 @@ The stage checks butterchurn's `isSupported()` (WebGL 2 and Web Audio) when it m
 ```text
 each library element:  source -> GainNode -> bus -> speakers
                                                \-> butterchurn's analysers
+                                               \-> analyser (Classic's bass reading)
+                                               \-> ear (the newest samples, for Follow the song)
 ```
 
 - [Gapless playback](player.md#gapless-playback) swaps two library elements. `routeToAnalyser` wires each the first time it plays, both the same way, so the stage keeps moving after a handover.
@@ -188,4 +308,14 @@ An element's `volume` cannot pass 1, so a [ReplayGain](player.md#volume-levellin
 
 ## How big it draws
 
-The drawing buffer is the canvas's CSS size times `devicePixelRatio`, with no cap. A Large stage or full screen on a high-DPI screen is a lot of pixels. On a low-end machine, read `data-frame-ms` on `canvas.stage-visualizer` (the average `render()` time over 30 frames) before trusting it. `data-preset` names the preset that actually loaded.
+The drawing buffer is the canvas's CSS size times `devicePixelRatio`, with no cap. A Large stage or full screen on a high-DPI screen is a lot of pixels. On a low-end machine, read `data-frame-ms` on `canvas.stage-visualizer` (the average `render()` time over 30 frames, with any moving mix and split) before trusting it. `data-preset` names the preset that actually loaded.
+
+The canvas also says what the detectors are doing, for the tests and for anyone inspecting the page:
+
+| Attribute        | What it holds                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `data-listen-ms` | the average time a frame spends hearing and deciding, apart from drawing                    |
+| `data-timing`    | `classic` or `song`: the detector making the changes                                        |
+| `data-part`      | `quiet`, `build` or `full`: the part Follow the song thinks is playing, while it is hearing |
+| `data-tempo`     | beats a minute, while it is hearing and there is a steady beat                              |
+| `data-cut-ms`    | how long the last preset the music asked for took to appear                                 |
