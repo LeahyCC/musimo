@@ -90,6 +90,39 @@ Without `heldout.json`, `--split heldout` stops with a message, and the suite an
 - 8 December 2026: the prompt was frozen at `468dd59` (Colin: "Freeze and run") and `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` had one held-out run each. Both failed: gemma 86.8% on action and scope and 83.0% on hard constraints, qwen 75.5% and 79.2%, and each dropped a constraint silently in three cases. At the same commit gemma had scored 98.5% and 97.1% on the development cases, so a development pass did not carry over.
 - 8 December 2026, after both runs: Colin: "Open them." The 18 failing cases were read. Of gemma's 11, 5 were not model misses: h003 and h004 (the labels left out the scope a named song is always answered in), h052 (the harness hid the stored filters), h056 (no album filter yet) and h053 (the model is never told that two songs match). The other 6 were real misses (h020, h022, h037, h042, h047, h054). qwen's 7 extra failures were all real misses. From then the held-out cases were development data, and version 2 folded them into `dev.json` with the labels fixed (see [Run details](#run-details)).
 
+## Prompt round 3, 9 December 2026
+
+Prompt work on the development set only, from `gemma4:12b-it-q4_K_M`'s misses on main at `16b82e4`. Each miss was traced to the rule behind it, and that rule was reworded or given one line or example. The prompt went from 9,571 to 10,187 characters with the recipes off (10,071 to 10,741 with tempo and energy on). No label, scorer rule or pass mark changed.
+
+| Rule                                                                                                          | From       |
+| ------------------------------------------------------------------------------------------------------------- | ---------- |
+| A decade sets both years, and "70s" is never a length                                                         | h030, h037 |
+| A follow-up's new decade replaces both years, also when the same message takes an exclusion back (an example) | h030, h037 |
+| Not played within a time, or "skip" what was played in it, is `exclude_played_days` alone                     | h020, h042 |
+| Like the playing song but from other years is `similar_to_current` and the years, nothing copied (an example) | h022       |
+| "calmer" sets only `energy_compared`                                                                          | d034       |
+| "the X one" picks from the open list (`proposal`); "queued" or "up next" from the queue (`queue`)             | h054, h027 |
+| A song dropped by its place in the list is a `remove` of that song only                                       | h041       |
+| A named song with its artist keeps the artist in the named song (an example)                                  | h004       |
+| Server: a name that is only part of an artist's name or a title gets a question (`_partial_question`)         | h005       |
+
+Why cases changed between runs: the scorer counts run 1 of 3. Run 1 follows a different request, while runs 2 and 3 repeat the same one, and Ollama reuses its cached work on the prompt differently in each. A case that sits near a tie answers differently in run 1. Every flip seen this round had that shape (run 1 differs, runs 2 and 3 agree), and a case's run 1 could change when only the case before it changed. d051 and h004 were such cases; on the final prompt both give the same answer in all three runs. A one-line wording change could move such a case either way (h037 went from years to 90 seconds to 90 minutes on line wraps alone), so every change was checked with a full development run.
+
+d081 to d094 ask the changed rules in new words, two for most rules, and were added after the prompt was settled. Their first run, before any change made with them in view: gemma 13 of 14 (d082, "skip the Velvet Delta tracks", asked for the artist instead of leaving it out), qwen 8 of 14. The skip wording then moved for qwen's sake (below), and d082 still fails for both models, now as a refusal.
+
+Development runs, first run of three per case. Before is main at `16b82e4` (136 cases); after is this round's final commit (150 cases, and the same 136 alone).
+
+| Model, measure             | Before (136) | After (136) | After (150) | Pass mark |
+| -------------------------- | ------------ | ----------- | ----------- | --------- |
+| gemma, action and scope    | 95.3%        | 99.2%       | 98.6%       | 95%       |
+| gemma, hard constraints    | 92.2%        | 99.2%       | 98.6%       | 90%       |
+| gemma, constraints dropped | 3            | 0           | 0           | 0         |
+| qwen, action and scope     | 89.1%        | 89.1%       | 88.1%       | 95%       |
+| qwen, hard constraints     | 85.3%        | 85.3%       | 82.5%       | 90%       |
+| qwen, constraints dropped  | 7            | 8           | 9           | 0         |
+
+qwen fixed d005, d031 and h022 and lost d002, d074 (a dropped genre exclusion), h033 and h047, so it is level on the old cases and drops one more constraint. gemma's one development miss on the old cases is h047: it answers with the words "the one about pausing" as a song title, through four wordings of a rule against it. A skip line beside the transport rules fixed h020 for gemma and made `qwen3.5:9b` press skip on "skip three songs" (d041), so the skip wording sits on the history line only.
+
 ## A case
 
 ```json
