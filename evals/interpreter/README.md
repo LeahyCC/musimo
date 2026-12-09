@@ -158,4 +158,4 @@ These were fixed before any run.
   - h054 ("play the Orchard one", every listed song is by Orchard) is a search of the open list for that artist, scope `proposal`, keeping `artists`. Same decision. Its `covers` drop `ambiguous`.
   - h056 ("play the one from Low Tide") is a search with `albums: ["Low Tide"]`, since contract version 7 has an album filter. Its `covers` drop `ambiguous`.
   - h019 ("no podcasts") is a search with `exclude_genres: ["podcast|podcasts"]`, since contract version 7 can leave a genre out. No other folded case expected a refusal for that reason.
-  - Two songs with the same title still get a question (d004, d007). Colin: "Two songs with the same title still ask, as today".
+  - Two songs with the same title still get a question (d004, d007). That was part of the same choice: "Show the matches" covers a request that several songs fit, not two songs sharing one title.
