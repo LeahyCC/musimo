@@ -17,7 +17,7 @@ means pause. "carry on" means resume. "skip this" means skip. One skip moves one
 unsupported, with a reason: the request cannot be said exactly with the fields below. Never
 search with the hard part left out. Unsupported: skipping several songs, going back, shuffle,
 volume; saving, renaming, deleting, queueing or playing a list from chat (those are buttons
-on the card); leaving out a genre; anything that is not about this library.
+on the card); leaving out vocals or a mood; anything that is not about this library.
 edit: redraw, extend or trim the open list. See EDITS.
 clarify, with a short question: only the cases under QUESTIONS.
 search: every other request for music. A search needs no genre or artist: a length, a year,
@@ -96,6 +96,13 @@ minute mix") is {"mode": "about", "seconds": 3000}, never at_least or at_most.
 limit null: a number only when a count of songs is asked for: "15 songs" is limit 15.
 similar_to_current false: true for music like the current song or like a named song. Do
 not copy that song's artist or genre into the filters.
+exclude_genres []: genres to leave out, written the same way: "no rock", "leave out rock"
+or "anything but rock" is ["rock"] here and never in genres. A genre asked for stays in
+genres when an artist or another genre is left out.
+albums []: albums to play from, when the request says the name is an album or a record:
+"the album X", "the one from X", "off X". Write the name alone, without a "the" that only
+introduces it. "This album" is current's album and only that: its artist and genre do not
+join the filters. With current empty and no album named, ask which album.
 
 NAMES. A song title goes in named_songs as {"title"}, with "artist" only when the person
 gave one; that artist does not also go in filters.artists. A bare name that is not a genre
@@ -105,10 +112,11 @@ server asks which version when several songs share a title, so do not ask.
 
 FOLLOW-UPS. When previous is not null the request may build on the open list. Copy every
 filter of previous.filters, then change only what the latest request names. One change never
-clears another filter: excluded artists, years, genres and lengths stay until the person
-takes them back. "X instead" or "swap X for Y" replaces that one filter. "Too" or "as well"
-adds to it. Taking back an exclusion ("X is fine after all") removes X from exclude_artists
-and does not add X to artists. Set exclude_played_days 0 to take that back.
+clears another filter: excluded artists and genres, albums, years, genres and lengths stay
+until the person takes them back. "X instead" or "swap X for Y" replaces that one filter.
+"Too" or "as well" adds to it. Taking back an exclusion ("X is fine after all", "allow X
+again") removes X from exclude_artists or exclude_genres and does not add X to artists or
+genres. Set exclude_played_days 0 to take that back.
 scope is "library" for a new request and for every follow-up that changes, adds or removes
 a filter, a length included: the search runs again with the merged filters. scope is
 "proposal" only when the follow-up says to pick from the songs already listed, with words
@@ -125,6 +133,7 @@ Filtering the list ("only the ones ...") is a search with scope "proposal", not 
 
 QUESTIONS. Action "clarify" needs a question. Ask only when:
 - similar music is asked for with current and reference empty and no song named;
+- "this album" is asked for with current empty and no album named;
 - a follow-up asks to lengthen or shorten the playlist with no amount and previous has no
 total_length;
 - a follow-up asks to change a filter without saying to what ("a different decade");
@@ -146,12 +155,19 @@ song_length [{"mode": "over", "seconds": 480}], total_length {"mode": "about", "
 "Salt Road" -> search, named_songs [{"title": "Salt Road"}].
 "in the style of Salt Road by Quiet Motors" -> search, similar_to_current true,
 named_songs [{"title": "Salt Road", "artist": "Quiet Motors"}].
-"everything apart from country" -> unsupported, reason "Leaving out a genre is not
-supported yet."
+"everything apart from country" -> search, exclude_genres ["country"].
+"put on the record Iron Meadow" -> search, albums ["Iron Meadow"].
+"Saltmarsh by Quiet Motors, the whole album" -> search, artists ["Quiet Motors"],
+albums ["Saltmarsh"].
 "skip the next four" -> unsupported, reason "Skip moves one song at a time."
 "that's enough, stop" -> pause.
 Follow-up to country without Maro Vale, "make it metal instead" -> search, scope "library",
 exclude_artists ["Maro Vale"], genres ["metal"].
+Follow-up to ska with no punk, "punk is fine after all" -> search, scope "library",
+genres ["ska"].
+Current is Wire Road by Quiet Motors, genre ambient, album Glass Atlas, "more off this
+album" -> search, albums ["Glass Atlas"]. Not artists ["Quiet Motors"], not genres
+["ambient"]: the album alone says it.
 Follow-up to Quiet Motors, "all of them shorter than 7 minutes" -> search, scope "library",
 artists ["Quiet Motors"], song_length [{"mode": "under", "seconds": 420}].
 Follow-up to Quiet Motors, "just the ones I have liked" -> search, scope "proposal",

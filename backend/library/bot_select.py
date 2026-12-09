@@ -57,7 +57,7 @@ from backend.library.duration import (
     fit,
     length_ms,
 )
-from backend.library.engine_contract import Filters, SearchFilters
+from backend.library.engine_contract import Filters, SearchFilters, same_name
 from backend.library.genres import matches_genres
 from backend.library.player import LibraryView, Player, StoredSong, playlist_number, song_list
 from backend.library.selection import (
@@ -77,6 +77,13 @@ def _reference_tags(filters: Filters, reference: StoredSong | None) -> Filters:
     if reference.genres or reference.genre:
         return filters.model_copy(update={"genres": list(reference.genres) or [reference.genre]})
     return filters.model_copy(update={"artists": [reference.artist]})
+
+
+def _artist_capped(search: Search) -> bool:
+    """Whether the artist cap applies: on a library search, unless it asks for albums. An album
+    is mostly one artist's songs, so a cap of two would cut it to two. The title rule still
+    applies, so a second copy of a song is still left out."""
+    return search.scope == "library" and not search.filters.albums
 
 
 def _fits_plan(filters: Filters) -> bool:
@@ -131,9 +138,13 @@ class Selector:
             return False
         if any(_same_artist(song.artist, name) for name in filters.exclude_artists):
             return False
-        if filters.genres and not matches_genres(
-            tuple(filters.genres), song.genres or ((song.genre,) if song.genre else ())
-        ):
+        if filters.albums and not any(same_name(song.album, name) for name in filters.albums):
+            return False
+        tags = song.genres or ((song.genre,) if song.genre else ())
+        if filters.genres and not matches_genres(tuple(filters.genres), tags):
+            return False
+        # The same reading as `genres`, so "no hip hop" leaves out exactly what "hip hop" finds.
+        if filters.exclude_genres and matches_genres(tuple(filters.exclude_genres), tags):
             return False
         if filters.year_from is not None and song.year < filters.year_from:
             return False
@@ -552,15 +563,16 @@ class Selector:
 
         The seed of "more like this" is never its own match, nor is another copy of it. A
         library search keeps the same title by the same artist once and lets an artist fill at
-        most two places unless the search names it. Refining a proposal or the queue only
-        filters that selection, so neither rule applies there. A song with no artist tag has no
-        artist to cap or to share a title with. An edit's kept songs are placed as they are;
-        they still count towards both rules, the limit and the length, and are never cut by
-        either. With `to_target` the walk stops
-        once the total reaches `target_seconds`; adding a set number of songs does not.
+        most two places unless the search names it or asks for albums. Refining a proposal or
+        the queue only filters that selection, so neither rule applies there. A song with no
+        artist tag has no artist to cap or to share a title with. An edit's kept songs are
+        placed as they are; they still count towards both rules, the limit and the length, and
+        are never cut by either. With `to_target` the walk stops once the total reaches
+        `target_seconds`; adding a set number of songs does not.
         """
         filters = search.filters
         capped = search.scope == "library"
+        artist_capped = _artist_capped(search)
         named = {_artist_key(name) for name in filters.artists}
         kept: set[tuple[str, str]] = set()
         seed_key = (
@@ -589,7 +601,7 @@ class Selector:
                 if capped and title_key and artist_key and (title_key, artist_key) in kept:
                     continue
                 if (
-                    capped
+                    artist_capped
                     and artist_key
                     and artist_key not in named
                     and per_artist.get(artist_key, 0) >= ARTIST_CAP
@@ -629,6 +641,7 @@ class Selector:
         """
         kept = retained or []
         capped = search.scope == "library"
+        artist_capped = _artist_capped(search)
         named = {_artist_key(name) for name in search.filters.artists}
         seed_key = (
             (normalize(seed.title), _artist_key(seed.artist)) if seed is not None else ("", "")
@@ -639,7 +652,7 @@ class Selector:
             title = normalize(song.title)
             return Item(
                 ms,
-                artist if capped and artist and artist not in named else None,
+                artist if artist_capped and artist and artist not in named else None,
                 (title, artist) if capped and title and artist else None,
             )
 

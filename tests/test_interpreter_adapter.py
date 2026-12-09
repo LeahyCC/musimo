@@ -370,6 +370,120 @@ class ToIntentTests(unittest.TestCase):
         self.assertEqual(result.action, "clarify")
 
 
+@dataclass
+class AlbumSong:
+    title: str
+    artist: str
+    song_id: str
+    album: str
+    album_artist: str = ""
+
+
+ALBUMS = [
+    AlbumSong("Night Bus", "Harbor Static", "tr-0000000000000011", "Low Tide"),
+    AlbumSong("Intro", "Harbor Static", "tr-0000000000000012", "Low Tide"),
+    AlbumSong("Paper Rooms", "Orchard", "tr-0000000000000013", "Paper Rooms"),
+    AlbumSong("Episode 1", "The Long Hour", "tr-0000000000000014", "The Long Hour"),
+    AlbumSong("Opener", "Ada Vance", "tr-0000000000000015", "Greatest Hits"),
+    AlbumSong("Closer", "Mae Corrigan", "tr-0000000000000016", "Greatest Hits"),
+]
+
+
+class AlbumAndGenreExclusionTests(unittest.TestCase):
+    def test_a_bare_name_that_is_only_an_album_becomes_the_album_filter(self) -> None:
+        interp = Interpretation(action="search", named_songs=[NamedSong(title="low tide")])
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.scope, "library")
+        self.assertEqual(result.filters.albums, ["low tide"])
+        self.assertEqual(result.filters.artists, [])
+        self.assertEqual(result.context.proposal_ids, [])
+
+    def test_an_album_filed_under_artists_is_moved_to_albums(self) -> None:
+        # "play the one from Low Tide": the model never sees which names are albums.
+        interp = Interpretation(action="search", filters=FilterSet(artists=["Low Tide"]))
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, [])
+        self.assertEqual(result.filters.albums, ["Low Tide"])
+
+    def test_an_artist_wins_over_an_album_of_the_same_name(self) -> None:
+        under_artists = Interpretation(
+            action="search", filters=FilterSet(artists=["The Long Hour"])
+        )
+        bare = Interpretation(action="search", named_songs=[NamedSong(title="The Long Hour")])
+        for interp in (under_artists, bare):
+            result = to_intent(interp, ALBUMS, fake_registry())
+            assert isinstance(result, Intent)
+            self.assertEqual(result.filters.artists, ["The Long Hour"])
+            self.assertEqual(result.filters.albums, [])
+
+    def test_a_title_wins_over_an_album_of_the_same_name(self) -> None:
+        interp = Interpretation(action="search", named_songs=[NamedSong(title="Paper Rooms")])
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.albums, [])
+        self.assertEqual(result.context.proposal_ids, ["tr-0000000000000013"])
+
+    def test_a_name_that_is_several_albums_asks_which(self) -> None:
+        for interp in (
+            Interpretation(action="search", named_songs=[NamedSong(title="Greatest Hits")]),
+            Interpretation(action="search", filters=FilterSet(artists=["Greatest Hits"])),
+        ):
+            result = to_intent(interp, ALBUMS, fake_registry())
+            assert isinstance(result, Reply)
+            self.assertEqual(result.action, "clarify")
+            self.assertIn("Ada Vance", result.explanation)
+            self.assertIn("Mae Corrigan", result.explanation)
+
+    def test_a_leading_the_is_dropped_only_when_the_album_has_none(self) -> None:
+        # "the Low Tide album" came back with the "the" kept, and found nothing.
+        interp = Interpretation(
+            action="search", filters=FilterSet(albums=["the Low Tide", "The Long Hour"])
+        )
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.albums, ["Low Tide", "The Long Hour"])
+
+    def test_a_name_that_is_neither_stays_where_the_model_put_it(self) -> None:
+        interp = Interpretation(action="search", filters=FilterSet(artists=["Nobody Here"]))
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, ["Nobody Here"])
+
+    def test_albums_and_left_out_genres_reach_the_intent(self) -> None:
+        interp = Interpretation(
+            action="search",
+            filters=FilterSet(
+                artists=["Harbor Static"], albums=["Low Tide"], exclude_genres=["podcast"]
+            ),
+        )
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, ["Harbor Static"])
+        self.assertEqual(result.filters.albums, ["Low Tide"])
+        self.assertEqual(result.filters.exclude_genres, ["podcast"])
+
+    def test_a_name_both_asked_for_and_left_out_is_a_question(self) -> None:
+        for filters in (
+            FilterSet(genres=["Rock"], exclude_genres=["rock"]),
+            FilterSet(artists=["Orchard"], exclude_artists=[" orchard"]),
+        ):
+            result = to_intent(
+                Interpretation(action="search", filters=filters), ALBUMS, fake_registry()
+            )
+            assert isinstance(result, Reply)
+            self.assertEqual(result.action, "clarify")
+            self.assertIn("in or out", result.explanation)
+
+    def test_an_answer_without_the_new_keys_still_reads(self) -> None:
+        # An answer written before albums and exclude_genres existed leaves them out.
+        parsed = parse_model_output('{"action": "search", "filters": {"genres": ["jazz"]}}')
+        assert isinstance(parsed, Interpretation)
+        self.assertEqual(parsed.filters.albums, [])
+        self.assertEqual(parsed.filters.exclude_genres, [])
+
+
 class SongLengthTests(unittest.TestCase):
     """`song_length` is the word and the round number. The adapter does the sum."""
 
@@ -476,13 +590,16 @@ class PromptExampleTests(unittest.TestCase):
         assert isinstance(parsed, Interpretation), parsed
         return to_intent(parsed, CATALOGUE, fake_registry())
 
-    def test_prompt_says_only_genre_exclusion_is_unsupported(self) -> None:
+    def test_prompt_names_both_exclusions_and_albums(self) -> None:
         self.assertIn(
             '"nothing by X" or "not by X" for an artist puts X here and never in artists',
             self.prompt,
         )
         self.assertIn("exclude_artists []", self.prompt)
-        self.assertIn("leaving out a genre", self.prompt)
+        self.assertIn("exclude_genres []", self.prompt)
+        self.assertIn("albums []", self.prompt)
+        # Leaving out a genre is a search now, so the old refusal and its example are gone.
+        self.assertNotIn("leaving out a genre", self.prompt.casefold())
         self.assertNotIn("There is no genre exclusion", self.prompt)
 
     def test_artist_exclusion_example_becomes_a_search(self) -> None:
@@ -575,7 +692,7 @@ class PromptExampleTests(unittest.TestCase):
     def test_the_prompt_has_not_seen_the_eval(self) -> None:
         # The held-out cases ask the same rules in other words, against the same invented
         # library. An example lifted from a development case or naming one of that library's
-        # artists or songs would score well there without the model having learned the rule.
+        # artists, songs or albums would score well there without the model having learned it.
         # Only dev.json and library.json are read. The held-out file stays sealed.
         suite = Path(__file__).resolve().parent.parent / "evals" / "interpreter"
         cases = json.loads((suite / "dev.json").read_text(encoding="utf-8"))["cases"]
@@ -594,7 +711,7 @@ class PromptExampleTests(unittest.TestCase):
                 with self.subTest(case=case["id"]):
                     self.assertNotIn(wording, text)
         for song in songs:
-            for name in (str(song["artist"]), str(song["title"])):
+            for name in (str(song["artist"]), str(song["title"]), str(song["album"])):
                 with self.subTest(name=name):
                     self.assertNotRegex(text, rf"\b{re.escape(name.casefold())}\b")
 
@@ -721,6 +838,13 @@ class ModelSchemaTests(unittest.TestCase):
                 properties = filter_set["properties"]
                 assert isinstance(properties, dict)
                 self.assertEqual(filter_set["required"], list(properties))
+
+    def test_the_version_seven_filters_come_last_and_the_rest_keep_their_place(self) -> None:
+        # Placed beside artists and genres they cost qwen3.5:9b genres it had kept before.
+        required = self.filter_set(model_schema(fake_registry()))["required"]
+        assert isinstance(required, list)
+        self.assertEqual(required[:3], ["artists", "exclude_artists", "genres"])
+        self.assertEqual(required[-2:], ["exclude_genres", "albums"])
 
     def test_scope_is_required_and_the_rest_of_the_answer_is_not(self) -> None:
         self.assertEqual(model_schema(fake_registry())["required"], ["action", "scope"])

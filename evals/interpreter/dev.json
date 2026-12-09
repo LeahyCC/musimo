@@ -332,8 +332,9 @@
       "covers": ["negation", "genre"],
       "prompt": "anything except rock",
       "expect": {
-        "action": "unsupported",
-        "note": "There is no genre exclusion. Searching without it would drop the constraint, and rock must not land in genres."
+        "action": "search",
+        "filters": { "exclude_genres": ["rock"] },
+        "note": "Rock is left out, and must not land in genres. Until contract version 7 (8 December 2026) there was no genre exclusion and this was unsupported."
       }
     },
     {
@@ -1006,6 +1007,101 @@
       "expect": {
         "action": "clarify",
         "ambiguous": true
+      }
+    },
+    {
+      "id": "d073",
+      "covers": ["negation", "genre"],
+      "prompt": "leave out the rap",
+      "expect": {
+        "action": "search",
+        "filters": { "exclude_genres": ["hip hop|hip-hop|rap"] }
+      }
+    },
+    {
+      "id": "d074",
+      "covers": ["negation", "genre", "year"],
+      "prompt": "90s stuff with no hip hop",
+      "expect": {
+        "action": "search",
+        "filters": {
+          "exclude_genres": ["hip hop|hip-hop|rap"],
+          "year_from": 1990,
+          "year_to": 1999
+        }
+      }
+    },
+    {
+      "id": "d075",
+      "covers": ["follow-up", "negation", "genre"],
+      "previous": {
+        "prompt": "music from before 1990",
+        "scope": "library",
+        "filters": { "year_to": 1989 },
+        "songs": ["s08", "s16", "s17", "s21", "s22"]
+      },
+      "prompt": "and nothing folky",
+      "expect": {
+        "action": "search",
+        "filters": { "exclude_genres": ["folk"], "year_to": 1989 },
+        "keeps": ["year_to"]
+      }
+    },
+    {
+      "id": "d076",
+      "covers": ["follow-up", "negation", "genre", "favourites"],
+      "previous": {
+        "prompt": "favourites without any drum and bass",
+        "scope": "library",
+        "filters": { "exclude_genres": ["drum and bass"], "favourites": true },
+        "songs": ["s08", "s11", "s14", "s17", "s21"]
+      },
+      "prompt": "ok, drum and bass can come back",
+      "expect": {
+        "action": "search",
+        "filters": { "favourites": true },
+        "keeps": ["favourites"],
+        "drops": ["exclude_genres"],
+        "note": "Taking the exclusion back removes it and does not add drum and bass to genres."
+      }
+    },
+    {
+      "id": "d077",
+      "covers": ["entity"],
+      "prompt": "play the album Deep Water",
+      "expect": {
+        "action": "search",
+        "filters": { "albums": ["Deep Water"] }
+      }
+    },
+    {
+      "id": "d078",
+      "covers": ["entity"],
+      "prompt": "the Corner Store album by Velvet Delta",
+      "expect": {
+        "action": "search",
+        "filters": { "artists": ["Velvet Delta"], "albums": ["Corner Store"] }
+      }
+    },
+    {
+      "id": "d079",
+      "covers": ["entity"],
+      "prompt": "some tracks from Field Notes",
+      "expect": {
+        "action": "search",
+        "filters": { "albums": ["Field Notes"] },
+        "note": "Field Notes is an album, not an artist. A model that files it under artists has it moved to albums by the server."
+      }
+    },
+    {
+      "id": "d080",
+      "covers": ["entity"],
+      "playing": "s17",
+      "prompt": "more from this album",
+      "expect": {
+        "action": "search",
+        "filters": { "albums": ["Hold Still"] },
+        "note": "Copper Sun is on Hold Still, which the model sees in the playing song's context."
       }
     }
   ]

@@ -214,7 +214,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
     # Contract
 
     def test_discovery_is_refused_below_version_six_and_accepted_at_it(self) -> None:
-        self.assertEqual((CONTRACT_VERSION, DISCOVERY_VERSION), (6, 6))
+        self.assertEqual((CONTRACT_VERSION, DISCOVERY_VERSION), (7, 6))
         for version in (1, 2, 3, 4, 5):
             for mode in ("close", "explore"):
                 with self.subTest(version=version, mode=mode):
@@ -253,7 +253,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Contract version 6", found["discovery"].note)
         response = await self.http.get("/api/music-bot/capabilities")
         body = response.json()
-        self.assertEqual(body["supported_versions"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(body["supported_versions"], [1, 2, 3, 4, 5, 6, 7])
         self.assertEqual(body["engine_version"], ENGINE_VERSION)
         self.assertIn("discovery", {item["id"] for item in body["capabilities"]})
 

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { botPlanSchema, botReplySchema, libraryTrackSchema } from '../../api'
 import type { BotReply } from '../../api'
 import {
+  ALBUM_GENRE_VERSION,
   commitProposal,
   CONTRACT_VERSION,
   createProposal,
@@ -24,6 +25,7 @@ import {
   storedRevision,
   unavailableSongs,
   UnknownOutcome,
+  withDiscovery,
 } from './proposals'
 
 const song = (n: number) => `tr-${n.toString(16).padStart(16, '0')}`
@@ -287,6 +289,28 @@ describe('contract version', () => {
 
   it('is 5, the first version with the edit route and its fields', () => {
     expect(CONTRACT_VERSION).toBeGreaterThanOrEqual(5)
+  })
+
+  it('says version 7 only when an album or a left-out genre is asked for', () => {
+    const plain = intentFromReply(reply(), context)
+    expect(plain.contract_version).toBe(CONTRACT_VERSION)
+    expect(plain.filters).toMatchObject({ albums: [], exclude_genres: [] })
+    for (const changes of [{ albums: ['Low Tide'] }, { exclude_genres: ['podcast'] }]) {
+      const intent = intentFromReply(reply(changes), context)
+      expect(intent.contract_version).toBe(ALBUM_GENRE_VERSION)
+      expect(intent.filters).toMatchObject(changes)
+      expect(refreshIntent(intent).contract_version).toBe(ALBUM_GENRE_VERSION)
+      // A discovery lean, version 6, does not take the intent below 7.
+      expect(withDiscovery(intent, 'explore').contract_version).toBe(ALBUM_GENRE_VERSION)
+    }
+  })
+
+  it('reads a plan and an intent stored before version 7 as asking for neither', () => {
+    expect(reply().plan).toMatchObject({ albums: [], exclude_genres: [] })
+    const current = intentFromReply(reply(), context)
+    const { albums: _albums, exclude_genres: _genres, ...older } = current.filters
+    const parsed = intentSchema.parse({ ...current, filters: older })
+    expect(parsed.filters).toMatchObject({ albums: [], exclude_genres: [] })
   })
 
   it('upgrades an intent an older build stored, so a refresh still reads the memory', () => {
