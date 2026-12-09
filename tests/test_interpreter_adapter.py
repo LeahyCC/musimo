@@ -451,6 +451,29 @@ class AlbumAndGenreExclusionTests(unittest.TestCase):
         assert isinstance(result, Intent)
         self.assertEqual(result.filters.artists, ["Nobody Here"])
 
+    def test_a_name_that_is_only_part_of_names_asks_which(self) -> None:
+        # "Static" is no artist, title or album, but it is a word of an artist's name and of a
+        # title. The model never sees the library, so the server asks which one was meant.
+        catalogue = [
+            *ALBUMS,
+            AlbumSong("Static Rain", "Mae Corrigan", "tr-0000000000000017", "Weather"),
+        ]
+        for interp in (
+            Interpretation(action="search", filters=FilterSet(artists=["static"])),
+            Interpretation(action="search", named_songs=[NamedSong(title="static")]),
+        ):
+            result = to_intent(interp, catalogue, fake_registry())
+            assert isinstance(result, Reply)
+            self.assertEqual(result.action, "clarify")
+            self.assertIn("Harbor Static (artist)", result.explanation)
+            self.assertIn("Static Rain (song)", result.explanation)
+
+    def test_part_of_a_word_is_not_a_partial_match(self) -> None:
+        interp = Interpretation(action="search", filters=FilterSet(artists=["Orch"]))
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, ["Orch"])
+
     def test_albums_and_left_out_genres_reach_the_intent(self) -> None:
         interp = Interpretation(
             action="search",

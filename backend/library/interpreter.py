@@ -254,6 +254,9 @@ def _lookup(songs: list[NamedSong], catalogue: Sequence[object]) -> tuple[list[s
             ]
         else:
             matches = candidates
+        partial = None if song.artist or candidates else _partial_question(song.title, catalogue)
+        if partial is not None:
+            return [], partial
         if not matches:
             question = f'I couldn\'t find "{song.title}"' + (
                 f" by {song.artist}." if song.artist else "."
@@ -308,6 +311,33 @@ def _names(catalogue: Sequence[object]) -> _Names:
 
 def _which_album(name: str, owners: dict[str, str]) -> str:
     return f'Which album "{name}"? I see one by each of ' + ", ".join(sorted(owners.values())) + "."
+
+
+# The most partial matches a "which do you mean" question lists.
+_MAX_PARTIAL = 5
+
+
+def _partial_question(name: str, catalogue: Sequence[object]) -> str | None:
+    """A question naming the artists and titles that hold `name` as whole words, or None.
+
+    Called only for a name that is no artist, title or album. The model never sees the
+    library, so asked for "Delta" it cannot know that is part of an artist's name and part of
+    a song's title. Searching "Delta" as an artist finds nothing, so the person is asked."""
+    words = _normalize(name).split()
+    if not words:
+        return None
+    found: dict[str, str] = {}
+    for item in catalogue:
+        for kind in ("artist", "title"):
+            shown = str(getattr(item, kind, "")).strip()
+            held = _normalize(shown).split()
+            inside = any(held[at : at + len(words)] == words for at in range(len(held)))
+            if inside and _normalize(shown) not in found:
+                found[_normalize(shown)] = f"{shown} ({'artist' if kind == 'artist' else 'song'})"
+    if not found:
+        return None
+    listed = sorted(found.values())[:_MAX_PARTIAL]
+    return f'Which do you mean by "{name}": ' + ", ".join(listed) + "?"
 
 
 def _names_among(
@@ -460,6 +490,13 @@ def to_intent(
         if (artists or albums) and len(wanted) <= _MAX_ARTISTS and len(on) <= _MAX_ALBUMS:
             named = found
             filters = filters.model_copy(update={"artists": wanted, "albums": on})
+
+    for artist in filters.artists:
+        key = _normalize(artist)
+        if key not in names.artists and key not in names.albums:
+            partial = _partial_question(artist, catalogue)
+            if partial is not None:
+                return Reply("clarify", partial)
 
     conflict = conflicting_names(filters)
     if conflict is not None:

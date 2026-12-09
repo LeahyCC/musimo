@@ -210,8 +210,9 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         # proof does not hang on one fixed size. It still leans on the system prompt's length:
         # with the 8,400 character prompt, 280 shown songs were already over the old estimate
         # with no history at all, so the old rates trimmed them and were never refused. With the
-        # 9,400 character prompt of December 2026 that band is 210 to 240 songs.
-        shown_songs = 225
+        # 9,400 character prompt of early December 2026 that band was 210 to 240 songs, and with
+        # the 10,200 character prompt of 9 December 2026 it is 190 to 220.
+        shown_songs = 205
         self.ollama.show = {"model_info": {"llama.context_length": 8192}}
         self.store.record_shown("drive", [f"tr-{index:016x}" for index in range(shown_songs)])
         turn = "Something upbeat for a long drive, mostly rock from the nineties, nothing slow. "
