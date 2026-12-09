@@ -4,13 +4,18 @@ names is in the generated library, a follow-up's kept fields really are the prev
 and a held-out file, when there is one, still matches its seal. They never read a model or score
 one. tests/test_interpreter_replay.py checks that every case can be passed at all.
 
-Suite version 2 has only dev.json: version 1's held-out cases were opened on 8 December 2026 and
-folded in. The checks on the held-out split apply again by themselves once a heldout.json exists.
+Suite version 2 folded version 1's opened held-out cases into dev.json on 8 December 2026, and a
+new heldout.json was written and sealed the same day. A failure on a held-out case names only the
+case id and the check, so no prompt or label reaches the output, and no held-out prompt may repeat
+a development one.
 """
 
 import hashlib
 import json
+import re
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -152,9 +157,14 @@ def matches(expected: object, given: object) -> bool:
     return expected == given
 
 
+def wording(prompt: str) -> str:
+    """A prompt with case, spacing and punctuation ignored."""
+    return " ".join(re.sub(r"[^\w\s]", " ", prompt.casefold()).split())
+
+
 HELDOUT = SUITE / "heldout.json"
 SEAL = SUITE / "seal.json"
-# Only the splits that exist. Version 2 has no held-out file until a new set is sealed.
+# Only the splits that exist, so the held-out checks skip, and say why, if heldout.json is gone.
 SPLITS: dict[str, Split] = {
     name: cast(Split, read(f"{name}.json"))
     for name in ("dev", "heldout")
@@ -169,6 +179,20 @@ CASES = [(split, case) for split, data in SPLITS.items() for case in data["cases
 
 
 class InterpreterSuiteTests(unittest.TestCase):
+    @contextmanager
+    def checking(self, split: str, case: Case, check: str, **shown: object) -> Iterator[None]:
+        """One check on one case. A held-out failure names only the case id and the check, so
+        no prompt or label reaches the output. A development failure shows everything."""
+        if split != "heldout":
+            with self.subTest(case=case.get("id"), check=check, **shown):
+                yield
+            return
+        with self.subTest(case=case.get("id"), check=check):
+            try:
+                yield
+            except Exception:
+                raise AssertionError(f"{case.get('id')} failed: {check}") from None
+
     def test_the_split_sizes_are_the_ones_signed_off(self) -> None:
         dev = len(SPLITS["dev"]["cases"])
         # docs/v2-gates.md signed off about 70 development and about 50 held-out cases. Version 2
@@ -190,8 +214,8 @@ class InterpreterSuiteTests(unittest.TestCase):
             self.assertTrue(case["id"].startswith(prefixes), case["id"])
 
     def test_every_case_uses_only_the_documented_fields(self) -> None:
-        for _, case in CASES:
-            with self.subTest(case=case.get("id")):
+        for split, case in CASES:
+            with self.checking(split, case, "documented fields"):
                 self.assertLessEqual({"id", "covers", "prompt", "expect"}, case.keys())
                 self.assertTrue({"action", "outcome"} & case["expect"].keys())
                 self.assertLessEqual(case.keys(), Case.__annotations__.keys())
@@ -204,17 +228,17 @@ class InterpreterSuiteTests(unittest.TestCase):
                     self.assertEqual(case["previous"].keys(), Previous.__annotations__.keys())
 
     def test_expected_filters_are_ones_the_engine_contract_accepts(self) -> None:
-        for _, case in CASES:
-            with self.subTest(case=case["id"]):
+        for split, case in CASES:
+            with self.checking(split, case, "contract filters"):
                 Filters.model_validate(first_spelling(case["expect"].get("filters", {})))
                 if "previous" in case:
                     Filters.model_validate(case["previous"]["filters"])
                     self.assertIn(case["previous"]["scope"], SCOPES)
 
     def test_actions_scopes_and_outages_are_consistent(self) -> None:
-        for _, case in CASES:
+        for split, case in CASES:
             expect = case["expect"]
-            with self.subTest(case=case["id"]):
+            with self.checking(split, case, "actions, scopes and outages"):
                 if "fault" in case:
                     self.assertIn(case["fault"], FAULTS)
                 if "outcome" in expect:
@@ -244,7 +268,7 @@ class InterpreterSuiteTests(unittest.TestCase):
 
     def test_every_genre_label_leads_with_a_spelling_the_engine_matches(self) -> None:
         tags = [(str(song["genre"]),) for song in SONGS.values()]
-        for _, case in CASES:
+        for split, case in CASES:
             filters = case["expect"].get("filters", {})
             named = [
                 *cast(list[str], filters.get("genres", [])),
@@ -252,11 +276,11 @@ class InterpreterSuiteTests(unittest.TestCase):
             ]
             for genre in named:
                 first = str(genre).split("|")[0]
-                with self.subTest(case=case["id"], genre=first):
+                with self.checking(split, case, "genre spelling", genre=first):
                     self.assertTrue(any(matches_genres((first,), tag) for tag in tags))
 
     def test_songs_named_anywhere_are_in_the_library(self) -> None:
-        for _, case in CASES:
+        for split, case in CASES:
             expect = case["expect"]
             edit = expect.get("edit", Edit())
             named = [
@@ -267,15 +291,15 @@ class InterpreterSuiteTests(unittest.TestCase):
                 *edit.get("ids", []),
                 *(case["previous"]["songs"] if "previous" in case else []),
             ]
-            with self.subTest(case=case["id"]):
+            with self.checking(split, case, "songs in the library"):
                 self.assertLessEqual(set(named), LIBRARY)
 
     def test_edits_name_songs_from_the_open_list(self) -> None:
-        for _, case in CASES:
+        for split, case in CASES:
             expect = case["expect"]
             if expect.get("action") != "edit":
                 continue
-            with self.subTest(case=case["id"]):
+            with self.checking(split, case, "edit songs"):
                 listed = set(case["previous"]["songs"])
                 edit = expect["edit"]
                 self.assertIn(edit["kind"], {"another", "add", "remove"})
@@ -290,11 +314,11 @@ class InterpreterSuiteTests(unittest.TestCase):
                 )
 
     def test_a_follow_up_keeps_what_the_previous_request_had(self) -> None:
-        for _, case in CASES:
+        for split, case in CASES:
             expect = case["expect"]
             if "previous" not in case or expect.get("action") != "search":
                 continue
-            with self.subTest(case=case["id"]):
+            with self.checking(split, case, "follow-up state"):
                 before = case["previous"]["filters"]
                 after = expect.get("filters", {})
                 # Every earlier filter is kept, changed or withdrawn on purpose, never just lost.
@@ -319,11 +343,23 @@ class InterpreterSuiteTests(unittest.TestCase):
         if not HELDOUT.exists():
             # A seal left behind with no file to match would read as a sealed set.
             self.assertFalse(SEAL.exists(), "seal.json is there but heldout.json is not")
-            self.skipTest("Suite version 2 has no held-out set until a new one is sealed.")
+            self.skipTest("There is no heldout.json.")
         self.assertTrue(SEAL.exists(), "heldout.json has no seal.json beside it")
         seal = cast(Seal, read("seal.json"))
         self.assertEqual(digest(seal["file"]), seal["sha256"])
         self.assertEqual(len(SPLITS["heldout"]["cases"]), seal["cases"])
+
+    def test_no_held_out_prompt_repeats_a_development_prompt(self) -> None:
+        # Prompt work reads dev.json. A held-out prompt that is a development one, give or take
+        # case, spacing and punctuation, is a case the prompt has already been tuned on.
+        if "heldout" not in SPLITS:
+            self.skipTest("There is no heldout.json.")
+        seen = {wording(case["prompt"]) for case in SPLITS["dev"]["cases"]}
+        repeated = [
+            case["id"] for case in SPLITS["heldout"]["cases"] if wording(case["prompt"]) in seen
+        ]
+        # Ids only: a held-out prompt must not reach the output.
+        self.assertEqual(repeated, [])
 
 
 if __name__ == "__main__":

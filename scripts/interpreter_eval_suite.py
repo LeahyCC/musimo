@@ -16,7 +16,7 @@ class SealError(RuntimeError):
 
 
 class MissingSplitError(RuntimeError):
-    """The split asked for has no file. Suite version 2 has no held-out set until one is sealed."""
+    """The split asked for has no file."""
 
 
 def read_json(path: Path) -> object:
@@ -37,11 +37,10 @@ def load_split(split: str, suite: Path = SUITE) -> dict[str, object]:
     path = suite / f"{split}.json"
     if not path.exists():
         if split == "heldout":
-            # Version 1's held-out cases were opened on 8 December 2026 and folded into
-            # dev.json. A new set is written and sealed by a session that does no prompt work.
+            # The sealed set is written by a session that does no prompt work. Without it
+            # there is nothing a model can be passed on.
             raise MissingSplitError(
-                "There is no held-out set: suite version 2 has none until a new one is written "
-                "and sealed. Nothing was run."
+                "There is no held-out set: heldout.json is missing. Nothing was run."
             )
         raise MissingSplitError(f"There is no {path.name} in {suite}. Nothing was run.")
     if split == "heldout":

@@ -717,6 +717,30 @@ class PromptExampleTests(unittest.TestCase):
                 with self.subTest(name=name):
                     self.assertNotRegex(text, rf"\b{re.escape(name.casefold())}\b")
 
+    def test_the_prompt_has_not_seen_the_held_out_set(self) -> None:
+        # The sealed heldout.json judges a frozen prompt, so the prompt must never hold the
+        # whole wording of one of its cases. Kept apart from the test above, which reads only
+        # dev.json by design. A failure names the case id and nothing else: no prompt text and
+        # no case may reach the output.
+        suite = Path(__file__).resolve().parent.parent / "evals" / "interpreter"
+        if not (suite / "heldout.json").exists():
+            self.skipTest("There is no heldout.json.")
+        cases = json.loads((suite / "heldout.json").read_text(encoding="utf-8"))["cases"]
+        from backend.core.audio_recipes import Recipe
+
+        scalar = Recipe("scalar", "scalar", energy=True)
+        sound = Recipe("embed", "embedding", dim=3, text_aligned=True)
+        prompts = [interpretation_prompt(None, None), interpretation_prompt(scalar, sound)]
+        text = " ".join(" ".join(prompts).casefold().split())
+        # A request of one or two words is the rule's own vocabulary, as in the test above.
+        long_enough = 3
+        seen = []
+        for case in cases:
+            wording = " ".join(str(case["prompt"]).casefold().split())
+            if len(wording.split()) >= long_enough and wording in text:
+                seen.append(case["id"])
+        self.assertEqual(seen, [])
+
 
 class DevCasesInterpretationTests(unittest.TestCase):
     def test_every_expected_meaning_builds_an_interpretation(self) -> None:

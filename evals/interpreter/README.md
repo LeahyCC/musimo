@@ -2,12 +2,12 @@
 
 The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder.
 
-Version 2 is one development set of 136 cases, made on 8 December 2026. It holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). There is no held-out set until a new one is written and sealed by a session that does no prompt work, so a score on this suite cannot pass a model yet. It is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
+Version 2 is a development set of 136 cases and a sealed held-out set of 56, both made on 8 December 2026. The development set holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). The new held-out set was written and sealed the same day by a session that did no prompt work (see [The seal](#the-seal)). Only a run on it can pass a model. The development set is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
 
 ```
 library.json (25 invented songs)
-dev.json (136 cases) ──────────── prompt work, any time
-heldout.json (none yet) ── seal ─ written by another session, opened once per frozen prompt
+dev.json (136 cases) ─────── prompt work, any time
+heldout.json (56 cases) ── seal.json ── never read by prompt work, run once per frozen prompt
                                      │
 interpreter_eval ──────── MusicBot.chat ── Ollama ─────────> score the intent ──> reports/
 test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case must pass
@@ -17,10 +17,10 @@ test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case 
 | -------------- | ---------------------------------------------------------------------------------------------- |
 | `library.json` | 25 invented songs the cases refer to by key (`s01` to `s25`)                                   |
 | `dev.json`     | 136 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
-| `heldout.json` | Not in version 2. The next sealed set adds it                                                  |
-| `seal.json`    | Not in version 2. The SHA-256 of `heldout.json` and its case count, once there is one          |
+| `heldout.json` | 56 sealed held-out cases, `h101` to `h156`. Not read by prompt work                            |
+| `seal.json`    | The SHA-256 of `heldout.json`, its case count and the date it was sealed                       |
 
-`tests/test_interpreter_suite.py` checks the labels: every expected filter passes the engine's own `Filters` model, every song key is in the library, a follow-up's kept fields match the previous request, every area is in every split, and a `heldout.json`, when there is one, matches its seal.
+`tests/test_interpreter_suite.py` checks the labels: every expected filter passes the engine's own `Filters` model, every song key is in the library, a follow-up's kept fields match the previous request, every area is in every split, no held-out prompt repeats a development one (case, spacing and punctuation ignored), and `heldout.json` matches its seal. A failure on a held-out case names only its id and the check. `test_the_prompt_has_not_seen_the_held_out_set` in `tests/test_interpreter_adapter.py` fails, naming only the case id, if the chat prompt holds the whole wording of a held-out request.
 
 `tests/test_interpreter_replay.py` checks that every case can be passed at all (see [Every case can be passed](#every-case-can-be-passed)).
 
@@ -30,8 +30,8 @@ test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case 
 # Development split, against the local Ollama Musimo already calls.
 uv run python -m scripts.interpreter_eval --model qwen3.5:9b --split dev
 
-# The held-out split, once one is sealed and the prompt is frozen. The seal is checked first.
-# Version 2 has none, so today this stops with a message and runs nothing.
+# The held-out split, once per candidate, after its prompt is frozen. The seal is checked first,
+# and logging is off while it runs so no sealed request reaches the terminal.
 uv run python -m scripts.interpreter_eval --model qwen3.5:9b --split heldout
 
 # Only some cases, while working on a prompt.
@@ -68,13 +68,21 @@ A case that fails it cannot be passed by any model, so the label, the harness or
 
 It cannot catch a label that is wrong about what the person meant. A label that wants a question or a refusal is passed by a question or a refusal, so h019, h053, h054 and h056 replayed clean under their version 1 labels. Those were found by reading the failures.
 
-A `heldout.json` is replayed too once there is one. A failure then names the case id and the failed check only, and logging is off while it runs.
+`heldout.json` is replayed too. A failure then names the case id and the failed check only, an error names the case id and the error's type, and logging is off while it runs.
 
 ## The seal
 
-Version 2 has no sealed set. The next one is written and labelled by a session that does no prompt work, against the contract as it is then, and sealed in `seal.json` before any candidate runs it. Prompt work reads `dev.json` only. The evaluator opens `heldout.json` once per candidate, after that candidate's prompt is frozen, and checks the digest in `seal.json` first. The digest is of the parsed JSON (sorted keys, no spaces), so a formatter cannot break it and any change to a case does. A change to a held-out case means a new suite version and a new seal, never an edit in place.
+The version 2 held-out set was written and labelled on 8 December 2026 by a session that did no prompt work and ran no model on it, against contract version 7, and sealed in `seal.json` (`f026b4b4…`) before any candidate ran it. It has 56 cases, `h101` to `h156`, and covers every area. Five of them are truly ambiguous, the number version 1 had, so the 80% question mark still means 4 of 5. Every case replays clean. A second labelling, done blind from this README, the contract and the library, differed from the first on 6 cases: 4 in the shape of the label only and 2 on a rule this README did not state. Both rules are now written down (under `filters` and `edit` in [A case](#a-case)), and no label changed.
 
-The seal check, the "every area is in every split" check and the replay of held-out cases are still in the tests. They apply again by themselves once `heldout.json` exists. Until then `--split heldout` stops with a message, and the suite and replay tests skip their held-out checks and say why.
+A session doing prompt work must not:
+
+- open, print, search or summarise `heldout.json`, or run anything that prints it;
+- run `--split heldout` before the prompt is frozen, or more than once per frozen prompt;
+- read the reasons a held-out case failed and then change the prompt for the same suite version. Opening the cases spends the set, as it did for version 1.
+
+The evaluator opens `heldout.json` once per candidate, after that candidate's prompt is frozen, and checks the digest in `seal.json` first. The digest is of the parsed JSON (sorted keys, no spaces), so a formatter cannot break it and any change to a case does. A change to a held-out case means a new suite version and a new seal, never an edit in place.
+
+Without `heldout.json`, `--split heldout` stops with a message, and the suite and replay tests skip their held-out checks and say why.
 
 ## Version 1
 
@@ -120,12 +128,12 @@ What the request means, in `expect`:
 
 - `action`: `search`, `edit`, `pause`, `resume`, `skip`, `clarify` or `unsupported`.
 - `scope`: `library` (the default), `proposal` or `queue`. A follow-up is `proposal` when it points at the open list ("the ones", "from that", "of these"). One that only changes a filter is a new `library` search with the earlier filters carried over. A request for named songs ("play Rock Bottom") is `proposal` too: `to_intent` answers it as a preview of just those songs, so the label must say so.
-- `filters`: the merged filters the engine should get, in the version 7 contract's field names (`backend/library/engine_contract.py`). For a follow-up this is the whole state after it, not just what changed.
+- `filters`: the merged filters the engine should get, in the version 7 contract's field names (`backend/library/engine_contract.py`). For a follow-up this is the whole state after it, not just what changed. An album named with its artist sets both `artists` and `albums` (d078): the artist is part of what was asked for.
 - `keeps`: for a follow-up, the fields it must carry over unchanged. These score "Follow-ups keep untouched constraints".
 - `drops`: for a follow-up, earlier fields the person withdrew, which go back to the default. Every earlier filter is kept, changed or dropped, and the test checks none is just lost.
 - `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
-- `edit`: an edit of the open proposal. `another` (with `pinned` songs kept in order), `add` with a `count`, or `remove` with `ids`.
-- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Seven development cases are (d004, d007, d032, d071, d072, h005, h055). The count for the next held-out set is fixed when it is written.
+- `edit`: an edit of the open proposal. `another` (with `pinned` songs kept in order), `add` with a `count`, or `remove` with `ids`. An edit label has no `filters` or `keeps`: the server carries every filter over untouched, and the scorer checks that.
+- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Seven development cases are (d004, d007, d032, d071, d072, h005, h055), and five held-out cases.
 - `outcome`: for an outage, the replies that count as usable. `template` (a neutral reply saying what failed), `retry` (a clear retry offer) or `control` (the command still ran).
 - `note`: why, where the label is not obvious.
 
