@@ -99,6 +99,7 @@ npm run test:e2e:report --prefix frontend
 - **WebKit on a Mac** tabs like Safari and skips buttons, so `links.spec.ts` presses Option-Tab there.
 - **Network drop tests** in `gapless.spec.ts` run on Chromium and the phone project only. One is marked `test.fail()` on Chromium: when the player resumes the song after a drop, Playwright will fail it, and that is the cue to remove the line.
 - Linux CI starts PulseAudio with a virtual output so Firefox can play audio.
+- **WebKit on Linux** sometimes freezes a playing song after a seek. The element says it is playing and not seeking, its position stays where the seek put it, and no `timeupdate` or `ended` follows. It is the browser, not the player: it happens whoever makes the seek, however the stream is answered, with or without PulseAudio, in about one gapless test in twenty-five that seeks in CI's setup. `skipIfFrozen()` in `gapless.spec.ts` skips the test that time, with the reason "WebKit on Linux froze the song after a seek", because a frozen song cannot reach what the test checks. A gapless test skipped on WebKit for that reason is this, and it runs again on the next run.
 
 ### Opt-in specs
 

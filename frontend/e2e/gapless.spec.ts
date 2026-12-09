@@ -51,11 +51,19 @@ async function clearSavedQueue(request: APIRequestContext) {
   expect(response.status()).toBe(204)
 }
 
+// Why a test is skipped when WebKit froze its song. `skipIfFrozen` gives it and `afterEach` reads it.
+const FROZEN = 'WebKit on Linux froze the song after a seek.'
+
 // The cache test saves a real queue on the server, and every later page restores it. The page
 // leaves the app first (it sends nothing on the way out), so no save from it can land after the
 // clear. It is not closed: the `test` fixture still takes its routes down afterwards.
 test.afterEach(async ({ page, request }) => {
-  await page.goto('about:blank')
+  // A page whose song WebKit froze can hang on the way out as well, for longer than the test has
+  // left, which would turn the skip into a timeout. It gets five seconds to leave and no more.
+  const frozen = test.info().annotations.some((note) => note.description === FROZEN)
+  await page.goto('about:blank', frozen ? { timeout: 5_000 } : {}).catch((error: unknown) => {
+    if (!frozen) throw error
+  })
   await clearSavedQueue(request)
 })
 
@@ -97,6 +105,55 @@ async function restoreQueue(
   return scrobbles
 }
 
+// A frozen song stays exactly where its seek landed. A song that has gone this far past there is
+// playing, and one that has not by this long after the seek was asked for is frozen. A seek lands
+// within about a second.
+const MOVED_SECONDS = 0.25
+const FROZEN_AFTER_MS = 4000
+
+/**
+ * Skips the test when WebKit on Linux has frozen the playing song after a seek. Call it once the
+ * seek has been asked for. It does nothing in any other browser.
+ *
+ * Why: in about one test in twenty-five that seeks there, the element goes on saying it is playing
+ * and not seeking while its position stays exactly where the seek put it, and no `timeupdate` or
+ * `ended` follows. Waiting does not free it and neither does seeking again. It happens whether the
+ * test or the player makes the seek, however the stream is answered, with or without CI's audio
+ * output, and about four times as often on a full-size file as on the 8 kHz fixture. Nothing in
+ * the player decides whether a playing element moves, so a frozen one says nothing about the
+ * player, and a test that needs the song to play on cannot reach what it checks. It is skipped
+ * that time, not failed.
+ */
+async function skipIfFrozen(page: Page) {
+  if (test.info().project.use.defaultBrowserType !== 'webkit' || process.platform !== 'linux')
+    return
+  const active = page.locator('audio.library-audio[data-role="active"]')
+  // Where the song was when the seek landed. Until then the position is not where it will play.
+  let landed: number | undefined
+  const moving = await expect
+    .poll(
+      async () => {
+        const song = await active.evaluate((element: HTMLAudioElement) => ({
+          at: element.currentTime,
+          seeking: element.seeking,
+          stopped: element.paused || element.ended,
+        }))
+        if (song.stopped) return true
+        if (song.seeking) return false
+        landed ??= song.at
+        return song.at > landed + MOVED_SECONDS
+      },
+      { timeout: FROZEN_AFTER_MS, intervals: [100] },
+    )
+    .toBe(true)
+    .then(
+      () => true,
+      () => false,
+    )
+  // A seek that never landed is something else, and is left for the test to fail on.
+  test.skip(!moving && landed !== undefined, FROZEN)
+}
+
 /** Starts the restored queue and moves the playing song to its last seconds. */
 async function playToTheEnd(page: Page, seconds = 27, path = '/') {
   await page.goto(path)
@@ -115,6 +172,7 @@ async function playToTheEnd(page: Page, seconds = 27, path = '/') {
   await active.evaluate((element: HTMLAudioElement, at) => {
     element.currentTime = at
   }, seconds)
+  await skipIfFrozen(page)
 }
 
 test('the next song loads into the standby element and takes over when the song ends', async ({
@@ -505,18 +563,23 @@ async function laterTicks(page: Page, count: number) {
  * seek and then for one more position update, which the playing song makes every quarter second.
  */
 async function seekActive(page: Page, seconds: number) {
-  await page.locator('audio.library-audio[data-role="active"]').evaluate(
-    (element: HTMLAudioElement, at) =>
-      new Promise<void>((done) => {
+  // Asked for here and waited for below, so a song WebKit froze is caught before the wait for an
+  // update that would never come.
+  await page
+    .locator('audio.library-audio[data-role="active"]')
+    .evaluate((element: HTMLAudioElement, at) => {
+      const seen = new Promise<void>((done) => {
         element.addEventListener(
           'seeked',
           () => element.addEventListener('timeupdate', () => done(), { once: true }),
           { once: true },
         )
-        element.currentTime = at
-      }),
-    seconds,
-  )
+      })
+      Object.assign(window, { seekSeen: seen })
+      element.currentTime = at
+    }, seconds)
+  await skipIfFrozen(page)
+  await page.evaluate(() => (window as unknown as { seekSeen: Promise<void> }).seekSeen)
 }
 
 test('the next Deezer song is prepared only in the last minute of the playing one', async ({
