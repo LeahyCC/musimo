@@ -15,6 +15,10 @@ class SealError(RuntimeError):
     """The held-out file is not the one that was sealed."""
 
 
+class MissingSplitError(RuntimeError):
+    """The split asked for has no file. Suite version 2 has no held-out set until one is sealed."""
+
+
 def read_json(path: Path) -> object:
     with path.open(encoding="utf-8") as handle:
         return cast(object, json.load(handle))
@@ -31,7 +35,18 @@ def digest(path: Path) -> str:
 def load_split(split: str, suite: Path = SUITE) -> dict[str, object]:
     """Load a split, checking the held-out seal before its cases are read into the report."""
     path = suite / f"{split}.json"
+    if not path.exists():
+        if split == "heldout":
+            # Version 1's held-out cases were opened on 8 December 2026 and folded into
+            # dev.json. A new set is written and sealed by a session that does no prompt work.
+            raise MissingSplitError(
+                "There is no held-out set: suite version 2 has none until a new one is written "
+                "and sealed. Nothing was run."
+            )
+        raise MissingSplitError(f"There is no {path.name} in {suite}. Nothing was run.")
     if split == "heldout":
+        if not (suite / "seal.json").exists():
+            raise SealError("heldout.json has no seal.json beside it. Nothing was run.")
         seal = cast(dict[str, object], read_json(suite / "seal.json"))
         if digest(path) != seal.get("sha256"):
             raise SealError("The held-out file does not match seal.json. Nothing was run.")

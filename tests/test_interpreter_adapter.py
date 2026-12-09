@@ -693,7 +693,9 @@ class PromptExampleTests(unittest.TestCase):
         # The held-out cases ask the same rules in other words, against the same invented
         # library. An example lifted from a development case or naming one of that library's
         # artists, songs or albums would score well there without the model having learned it.
-        # Only dev.json and library.json are read. The held-out file stays sealed.
+        # Only dev.json and library.json are read. Since suite version 2, dev.json holds version
+        # 1's opened held-out cases too (h001 to h056), so they are checked here. A new sealed
+        # heldout.json is never read by this test.
         suite = Path(__file__).resolve().parent.parent / "evals" / "interpreter"
         cases = json.loads((suite / "dev.json").read_text(encoding="utf-8"))["cases"]
         songs = json.loads((suite / "library.json").read_text(encoding="utf-8"))["songs"]

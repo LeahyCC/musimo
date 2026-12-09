@@ -114,7 +114,7 @@ The music bot tests use generated files, real SQLite and a mocked Ollama. The ma
 Evaluation suites, each with its own README:
 
 - [Actions](../evals/actions/README.md): what the server does with proposals, commits, edits and the queue. No model. `uv run python -m scripts.action_eval`; `tests/test_action_eval.py` runs it with the unit tests.
-- [Interpreter](../evals/interpreter/README.md): the 2A prompt suite, with the held-out part sealed. `tests/test_interpreter_suite.py` checks the labels; `scripts/interpreter_eval.py` runs a model against them.
+- [Interpreter](../evals/interpreter/README.md): the 2A prompt suite. Version 2 has development cases only, until a new held-out set is sealed. `tests/test_interpreter_suite.py` checks the labels; `tests/test_interpreter_replay.py` replays a perfect answer for every case through the eval's path, with no model; `scripts/interpreter_eval.py` runs a model against them.
 - [Audio labels](../evals/audio/README.md): the 4A blind label set.
 - The older 28-check benchmark: `uv run python -m scripts.music_bot_benchmark --model <model>`. Repeat `--model` to compare. It builds its own library of eight generated songs, so it measures the guarded workflow, not recommendation quality. See [the last results](history/music-bot-finish-review.md).
 

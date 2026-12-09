@@ -3,7 +3,8 @@
 The suite is labelled data, not code. This runner builds the invented 25-song library in a
 temporary folder and database, sends each case through `MusicBot.chat` (the same path the
 server uses), and scores the intent the engine received. It never opens the live database and
-never prints a case prompt. The held-out split is opened only after its seal matches.
+never prints a case prompt. The held-out split is opened only after its seal matches. Suite
+version 2 has no held-out split yet: asking for one stops with a message and runs nothing.
 
 Run it against an installed model on the Ollama host:
 
@@ -29,7 +30,7 @@ import sys
 
 from scripts.interpreter_eval_report import write_report
 from scripts.interpreter_eval_runner import ControlsError, ModelError, evaluate
-from scripts.interpreter_eval_suite import SealError
+from scripts.interpreter_eval_suite import MissingSplitError, SealError
 from scripts.interpreter_eval_summary import summarize
 
 
@@ -45,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--runs must be at least 1")
     try:
         report = asyncio.run(evaluate(args))
-    except SealError as exc:
+    except (MissingSplitError, SealError) as exc:
         print(f"Stopped: {exc}", file=sys.stderr)
         return 2
     except ModelError as exc:

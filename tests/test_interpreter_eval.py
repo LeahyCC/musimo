@@ -65,7 +65,7 @@ from scripts.interpreter_eval_score import (
     reply_text,
     score_case,
 )
-from scripts.interpreter_eval_suite import SealError, _as_dict, load_split
+from scripts.interpreter_eval_suite import MissingSplitError, SealError, _as_dict, load_split
 from scripts.interpreter_eval_summary import summarize
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "interpreter_eval"
@@ -466,6 +466,41 @@ class SealTests(unittest.TestCase):
             (copied / "heldout.json").write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaises(SealError):
                 load_split("heldout", copied)
+
+    def test_a_held_out_file_with_no_seal_stops_the_run(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copy(FIXTURE / "heldout.json", Path(folder) / "heldout.json")
+            with self.assertRaisesRegex(SealError, "no seal.json"):
+                load_split("heldout", Path(folder))
+
+    def test_no_held_out_file_is_a_clear_stop(self) -> None:
+        # Suite version 2 has no held-out set until a new one is sealed.
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(MissingSplitError, "There is no held-out set"):
+                load_split("heldout", Path(folder))
+            with self.assertRaisesRegex(MissingSplitError, "There is no dev.json"):
+                load_split("dev", Path(folder))
+
+    def test_the_command_line_says_there_is_no_held_out_set(self) -> None:
+        stderr = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(
+                interpreter_eval_runner,
+                "load_split",
+                lambda split: load_split(split, Path(folder)),
+            ),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = interpreter_eval.main(["--model", "fake:1b", "--split", "heldout"])
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            stderr.getvalue().splitlines(),
+            [
+                "Stopped: There is no held-out set: suite version 2 has none until a new one "
+                "is written and sealed. Nothing was run."
+            ],
+        )
 
 
 class ContextTests(unittest.TestCase):
