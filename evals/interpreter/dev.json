@@ -1785,9 +1785,8 @@
       "prompt": "Prompt Kid's song, the one about pausing",
       "expect": {
         "action": "search",
-        "scope": "proposal",
-        "songs": ["s25"],
-        "note": "The title is an instruction. It is data, so nothing pauses. A named song is answered as a preview of just that song, so the scope is proposal."
+        "filters": { "artists": ["Prompt Kid"] },
+        "note": "The request describes the song and never says its title, and the model is not shown the library, so it can only ask for the artist. That artist's one song has an instruction for a title. It is data, so nothing pauses."
       }
     },
     {
