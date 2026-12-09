@@ -614,6 +614,10 @@ export const botPlanSchema = z.object({
   // The engine's total length, `{ mode, seconds }`. Null for a plan with none, and absent from an
   // older server's reply.
   total_length: z.record(z.string(), z.unknown()).nullable().default(null),
+  // Contract version 7: genres left out and albums to play from. Absent from an older server's
+  // reply and from an answer stored before them.
+  exclude_genres: z.array(z.string()).default([]),
+  albums: z.array(z.string()).default([]),
 })
 export type BotScope = z.infer<typeof botPlanSchema>['scope']
 export const botReplySchema = z.object({

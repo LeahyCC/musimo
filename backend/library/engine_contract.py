@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.core.audio_recipes import Recipe
+from backend.core.text import normalize
 from backend.library.duration import ABOUT_WINDOW, CANDIDATE_CAP, WORK_LIMIT, TotalLength
 from backend.library.selection import SEED_LIMIT, SHOWN_LIMIT
 
@@ -25,9 +26,10 @@ from backend.library.selection import SEED_LIMIT, SHOWN_LIMIT
 # proposal: filters.exclude_ids and context.keep_ids, pinned_ids and add_count, and the edit
 # route. An intent without them is unchanged. Version 6 added filters.discovery, and a library
 # refinement that leaves it out keeps the refined revision's. An intent that leaves it at
-# balanced is unchanged.
-CONTRACT_VERSION = 6
-SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6)
+# balanced is unchanged. Version 7 added filters.albums and filters.exclude_genres. An intent
+# that leaves both empty is unchanged.
+CONTRACT_VERSION = 7
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7)
 # The first version with total_length.
 TOTAL_LENGTH_VERSION = 3
 # The first version where an omitted shown_ids reads the server's memory.
@@ -36,8 +38,10 @@ MEMORY_VERSION = 4
 EDIT_VERSION = 5
 # The first version with filters.discovery.
 DISCOVERY_VERSION = 6
+# The first version with filters.albums and filters.exclude_genres.
+ALBUM_GENRE_VERSION = 7
 # A commit body has not changed since proposals arrived in version 2.
-COMMIT_VERSIONS = (2, 3, 4, 5, 6)
+COMMIT_VERSIONS = (2, 3, 4, 5, 6, 7)
 # The rules that order and choose songs: the gates in resolve, the artist cap and the draw in
 # selection.py. Bump when any of them changes, so a replay across versions is not mistaken
 # for a replay of the same engine. tests/test_engine.py pins the constants that feed it.
@@ -47,7 +51,9 @@ COMMIT_VERSIONS = (2, 3, 4, 5, 6)
 # Version 5: a half or double tempo match is ordered after the direct matches (7eacb91), and
 # genre folding covers dnb, drum & bass, trip hop and liquid (3e4d5af). Contract version 6's
 # discovery left it at 5: balanced, the only value an older intent can hold, walks exactly as
-# before, and close and explore are new intents rather than new answers to old ones.
+# before, and close and explore are new intents rather than new answers to old ones. Contract
+# version 7's albums and exclude_genres left it at 5 for the same reason: an intent that leaves
+# them empty, the only kind an older one can be, is picked exactly as before.
 ENGINE_VERSION = 5
 
 # Stripped first, so a blank name cannot match every untagged song.
@@ -100,6 +106,13 @@ class SearchFilters(BaseModel):
     energy_compared: Literal["", "calmer", "more_intense"] = ""
     tempo_compared: Literal["", "slower", "faster"] = ""
     sound: str = Field(default="", max_length=120)
+    # The two version 7 filters come last on purpose. The model writes the filters in this
+    # order, and with them beside artists and genres `qwen3.5:9b` dropped or widened genres it
+    # had kept before (8 December 2026). Last, every older key keeps its place.
+    # Songs whose genre matches any of these, read the way `genres` reads a name, are left out.
+    exclude_genres: list[Text] = Field(default_factory=list, max_length=10)
+    # Songs on any of these albums, by album name. Version 7.
+    albums: list[Text] = Field(default_factory=list, max_length=10)
 
 
 # The fields a scalar recipe answers. Each is a hard gate on a fresh measured row.
@@ -120,6 +133,29 @@ def reversed_range(filters: SearchFilters) -> str | None:
         and filters.tempo_min > filters.tempo_max
     ):
         return "Tempo range is reversed"
+    return None
+
+
+def same_name(left: str, right: str) -> bool:
+    """Two names for the same thing, ignoring case, spacing and punctuation. A name made only of
+    punctuation, such as "!!!", is compared by its own spelling, so it cannot match every other
+    such name."""
+    return (normalize(left) or " ".join(left.casefold().split())) == (
+        normalize(right) or " ".join(right.casefold().split())
+    )
+
+
+def conflicting_names(filters: SearchFilters) -> str | None:
+    """A name both asked for and left out, in words, or None. Either reading drops half of what
+    was said, so it is refused rather than guessed. Beside `reversed_range` for the same reason:
+    each shape refuses it in its own way."""
+    for wanted, left_out, kind in (
+        (filters.artists, filters.exclude_artists, "artist"),
+        (filters.genres, filters.exclude_genres, "genre"),
+    ):
+        for name in wanted:
+            if any(same_name(name, other) for other in left_out):
+                return f"The {kind} {name} is both asked for and left out"
     return None
 
 
@@ -246,8 +282,8 @@ class Edit(BaseModel):
     edit: Annotated[Another | AddSongs | RemoveSongs, Field(discriminator="kind")]
 
 
-# The edit route arrived in version 5. Its body did not change in 6.
-EDIT_VERSIONS = (5, 6)
+# The edit route arrived in version 5. Its body did not change in 6 or 7.
+EDIT_VERSIONS = (5, 6, 7)
 
 
 class PlaylistTarget(BaseModel):
@@ -327,6 +363,8 @@ _TAGS = (
     "artists",
     "exclude_artists",
     "genres",
+    "exclude_genres",
+    "albums",
     "year_from",
     "year_to",
     "favourites",

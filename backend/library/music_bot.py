@@ -92,17 +92,20 @@ class MusicBot(OllamaMixin):
         self._models_cache: tuple[float, dict[str, object]] | None = None
         self._options_cache: dict[str, tuple[float, _ModelSetup]] = {}
 
-    def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, object]]:
-        """Up to 12 songs of context for the model: id, title, artist, genre and year.
+    def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, str]]:
+        """Up to 12 songs of context for the model: id, title, artist, album, genre and year.
 
         The raw library id goes to the model too. The model names songs by title and artist, so
-        it never hands an id back. File paths are never sent.
+        it never hands an id back. File paths are never sent. The album is there so "more from
+        this album" can name the playing song's album. It is the album tag the album filter
+        reads, not the card's album name, which falls back to the folder for an untagged song.
         """
         return [
             {
                 key: str(view.by_song[sid].get(key, ""))[:120]
-                for key in ("id", "title", "artist", "genre", "year")
+                for key in ("id", "title", "artist", "album", "genre", "year")
             }
+            | {"album": stored.album[:120] if (stored := view.stored.get(sid)) else ""}
             for sid in ids[:12]
             if sid in view.by_song
         ]

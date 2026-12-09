@@ -21,6 +21,10 @@ export const CONTRACT_VERSION = 5
  *  `balanced` that resets a lean the open proposal holds), so a request that leaves the setting
  *  alone is the same bytes as before. */
 export const DISCOVERY_VERSION = 6
+/** The first contract version with `filters.albums` and `filters.exclude_genres`. Sent only when
+ *  either holds a name: the server refuses them, filled, under an older version, and takes them
+ *  empty under any. */
+export const ALBUM_GENRE_VERSION = 7
 
 export type Discovery = 'close' | 'balanced' | 'explore'
 export const DISCOVERY_LABELS: Record<Discovery, string> = {
@@ -59,6 +63,9 @@ const filtersSchema = z.object({
   // Version 5: songs never picked, the ones a person removed. An intent an older build stored
   // has none, and says so.
   exclude_ids: idList.default([]),
+  // Version 7. An intent an older build stored has neither.
+  exclude_genres: idList.default([]),
+  albums: idList.default([]),
   // Version 6. A server's echo of `balanced` is dropped on reading, so the field is present only for
   // a lean, and a request built from it stays what it was for anyone who never set one.
   discovery: z
@@ -454,7 +461,7 @@ export function intentFromReply(
   let proposalIds: string[] = []
   if (frozen) proposalIds = [...freeze]
   else if (plan.scope === 'proposal') proposalIds = [...context.proposalIds]
-  return {
+  const intent: Intent = {
     contract_version: CONTRACT_VERSION,
     action: 'search',
     scope,
@@ -482,6 +489,8 @@ export function intentFromReply(
       tempo_compared: plan.tempo_compared,
       sound: plan.sound,
       exclude_ids: [...(carry?.excludeIds ?? [])],
+      exclude_genres: plan.exclude_genres,
+      albums: plan.albums,
     },
     // A seed repeats a library draw. A kept list was not drawn.
     seed: !frozen && plan.scope === 'library' ? reply.generation_seed : null,
@@ -498,6 +507,7 @@ export function intentFromReply(
     },
     explanation: '',
   }
+  return { ...intent, contract_version: versionOf(intent) }
 }
 
 /** What an open proposal keeps across a follow-up. */
@@ -595,9 +605,13 @@ export function storedRevision(reply: { stored: unknown }): ProposalReply | null
   return proposalReplySchema.parse(reply.stored)
 }
 
-/** The version an intent is sent with: the one the chat has always sent, unless it says discovery. */
-const versionOf = (intent: Intent) =>
-  intent.filters.discovery === undefined ? CONTRACT_VERSION : DISCOVERY_VERSION
+/** The version an intent is sent with: the one the chat has always sent, unless it uses a filter a
+ *  later version added. The newest such filter decides. */
+function versionOf(intent: Intent): number {
+  const { albums, exclude_genres: excludeGenres, discovery } = intent.filters
+  if (albums.length > 0 || excludeGenres.length > 0) return ALBUM_GENRE_VERSION
+  return discovery === undefined ? CONTRACT_VERSION : DISCOVERY_VERSION
+}
 
 /**
  * The intent with the person's discovery strength on it. Only a library search can carry a lean (the
@@ -618,7 +632,7 @@ export function withDiscovery(
     return { ...intent, filters, contract_version: versionOf({ ...intent, filters }) }
   }
   const filters = { ...intent.filters, discovery }
-  return { ...intent, filters, contract_version: DISCOVERY_VERSION }
+  return { ...intent, filters, contract_version: versionOf({ ...intent, filters }) }
 }
 
 /** A refinement of a stored revision uses that revision's songs, so the server refuses ids. */

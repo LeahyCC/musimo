@@ -8,7 +8,7 @@ from typing import cast
 
 SUITE = Path(__file__).resolve().parent.parent / "evals" / "interpreter"
 REPORTS = SUITE / "reports"
-SPELLED = {"artists", "exclude_artists", "genres"}
+SPELLED = {"artists", "exclude_artists", "albums", "genres", "exclude_genres"}
 
 
 class SealError(RuntimeError):

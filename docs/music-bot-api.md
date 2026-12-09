@@ -68,7 +68,7 @@ library/engine_contract.py    the intent, the filters, the errors, the registry
 
 ```json
 {
-  "contract_version": 6,
+  "contract_version": 7,
   "action": "search",
   "scope": "library",
   "filters": {
@@ -82,7 +82,10 @@ library/engine_contract.py    the intent, the filters, the errors, the registry
 
 - `action`: `search`, `pause`, `resume`, `skip`, `clarify` or `unsupported`. Pause, resume and skip are reported only. The browser applies them.
 - `scope`: `library` draws from the whole library. `proposal` and `queue` refine a list in the person's order, and nothing is drawn.
-- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`) and the soft `discovery`. They are [defined once](#one-definition-of-the-filters).
+- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`, and from version 7 `exclude_genres` and `albums`) and the soft `discovery`. They are [defined once](#one-definition-of-the-filters).
+- `exclude_genres`: genre names whose songs are left out. A name matches a song the way `genres` does, family and alias rules included, so `["hip hop"]` leaves out exactly what `genres: ["hip hop"]` would find.
+- `albums`: album names. A song on any of them matches, comparing the album tag without case, spacing or punctuation. With `artists` too it is that artist's album. An album search lifts the artist cap of two, since an album is mostly one artist; the rule that keeps one copy of a title stays.
+- A name both in `artists` and `exclude_artists`, or in `genres` and `exclude_genres`, is `invalid_intent`.
 - `seed`: 0 to `2**53 - 1`, library search only. Omitted, the server draws one.
 - `context`: `current_id`, `reference_id`, `proposal_ids`, `queue_ids`, `shown_ids`, and the edit fields `keep_ids`, `pinned_ids`, `add_count`.
 - `explanation`: the question or refusal, for `clarify` and `unsupported`.
@@ -124,7 +127,7 @@ A chat or intent reply carries a `plan`: the action, the scope, the explanation 
 
 ## Versions
 
-`CONTRACT_VERSION` is 6. Commit accepts 2 to 6, edits accept 5 or 6, every other route 1 to 6.
+`CONTRACT_VERSION` is 7. Commit accepts 2 to 7, edits accept 5 to 7, every other route 1 to 7.
 
 | Version | Adds                                                                             | An older intent means                       |
 | ------- | -------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -133,6 +136,7 @@ A chat or intent reply carries a `plan`: the action, the scope, the explanation 
 | 4       | An omitted `context.shown_ids` reads the server's memory                         | Omitted is an empty list                    |
 | 5       | `filters.exclude_ids`, `context.keep_ids`, `pinned_ids`, `add_count`, edit route | Those fields are `unknown_field`            |
 | 6       | `filters.discovery` (`close`, `balanced`, `explore`)                             | Only `balanced`. Any other value is refused |
+| 7       | `filters.exclude_genres` and `filters.albums`                                    | Both empty. A name in either is refused     |
 
 `ENGINE_VERSION` is 5. It changes with any rule that orders or chooses songs:
 
@@ -141,13 +145,13 @@ A chat or intent reply carries a `plan`: the action, the scope, the explanation 
 - 4: kept songs first as they are, excluded songs never picked, a set number of songs after the kept ones.
 - 5: half or double tempo matches after direct ones; `dnb`, `drum & bass`, `trip hop` and `liquid` fold onto their tags.
 
-Contract 6 left the engine at 5, because `balanced` walks the same way. `tests/test_engine.py` pins the constants beside `ENGINE_VERSION`.
+Contract 6 left the engine at 5, because `balanced` walks the same way. Contract 7 left it at 5 by the same rule: an intent with both new filters empty, the only kind an older one can be, picks exactly as before, so albums and left-out genres are new intents rather than new answers to old ones. That includes lifting the artist cap, which only an album search does. `tests/test_engine.py` pins the constants beside `ENGINE_VERSION`.
 
 ## Snapshot
 
 The same intent and the same snapshot give the same ordered ids. The snapshot has `engine_version`, `contract_version`, the seed, a digest of each input below, and an `id` over all of it:
 
-- the catalogue: revision, song count, and a digest of the tags, durations and file stamps the filters read
+- the catalogue: revision, song count, and a digest of the tags, durations and file stamps the filters read. The album tag joins it only when the intent filters by album, so other snapshots are as they were
 - play history and likes
 - each audio profile's recipe id and per-row state (vectors are not hashed; the recipe id and file stamps stand for them)
 - the reference and current song
@@ -246,7 +250,7 @@ A commit never runs selection again. In order:
 
 The receipt has `operation_id`, `proposal_id`, `revision`, `target`, `ids`, `status` (`saved` or `ready_for_player`, never `playing`), `playlist_id`, `playlist_name` and `created`. A client that drops after the write gets the receipt by retrying the same id.
 
-The checks a commit repeats are what the songs depend on: each song is still in the library with a file in an enabled folder, with the same file stamps, tags and length. Play count and last play only when `history` or `exclude_played_days` is set. Likes only when `favourites` is set. The audio profile row and recipe only when a tempo, energy, sound or similarity filter is used. The local day only with `exclude_played_days`. A song added elsewhere, or a like on another song, does not make it stale.
+The checks a commit repeats are what the songs depend on: each song is still in the library with a file in an enabled folder, with the same file stamps, tags and length. The album tag only when `albums` is set. Play count and last play only when `history` or `exclude_played_days` is set. Likes only when `favourites` is set. The audio profile row and recipe only when a tempo, energy, sound or similarity filter is used. The local day only with `exclude_played_days`. A song added elsewhere, or a like on another song, does not make it stale.
 
 ## Total length
 
@@ -306,7 +310,11 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 - No model chosen, model gone, bot busy and Ollama unreachable stay HTTP errors, because the page locks the composer on them. A timeout or a bad model answer is a chat reply.
 - The model cannot submit SQL, paths or song ids. Library tags are data, never instructions. Model output is untrusted even when it matches the schema.
 - A pause, resume or skip from the model takes no scope. One it sends anyway is dropped, not refused.
-- A song the model names with no artist, which is no song's title but is exactly an artist's name, is searched as that artist (`_artists_among` in `interpreter.py`). The model never sees the catalogue, so it cannot tell "play an artist" from "play a title". A title always wins, and a name that is neither still gets the "couldn't find" question. Not done when the request compares with a song.
+- A song the model names with no artist, which is no song's title, is searched as the artist of that name, and failing that as the one album of that name (`_names_among` in `interpreter.py`). The model never sees the catalogue, so it cannot tell "play an artist" or "play an album" from "play a title". A title always wins, then an artist, and a name that is none of these still gets the "couldn't find" question. Not done when the request compares with a song.
+- A name the model put in `artists` that matches no artist but is exactly one album is moved to `albums` (`_albums_in_artists`). The model is never told which names are albums, and "play the one from Low Tide" came back with Low Tide as an artist. A name that is an artist stays one. A name that is several albums (one each by two artists) gets "Which album?".
+- An album name with a leading "the" that is no album, where the name without it is one, loses the "the" (`_album_spellings`). Asked for "the Corner Store album", models kept the "the".
+- A name the answer both asks for and leaves out (an artist in `artists` and `exclude_artists`, or a genre in `genres` and `exclude_genres`) is a question: "Should it be in or out?". Before version 7 nothing caught the artist case; the search found nothing.
+- The songs the model is shown (playing, reference, upcoming, the open list) carry their album tag, so "more from this album" can name it. With nothing playing and no album named, the model asks which album.
 
 Limits on a chat request: prompt 2,000 characters, history 8 messages, tag context 12 songs per group, selections 500. One chat runs at a time, and a disconnect cancels its Ollama call.
 
@@ -325,6 +333,8 @@ model_schema(...)   what Ollama is sent as `format`: the same, with the changes 
 | Every filter key is required, and `scope`          | Ollama keeps the answer to the schema's key order. A model that may skip keys writes them in the order the request says them and cannot go back: "favourites from the 70s" wrote `favourites` and lost the years.       |
 | `limit` may be null                                | Its empty value is the engine's 500. A model made to write a number invents one. `FilterSet` reads null as no limit.                                                                                                    |
 | `song_length` replaces `min_seconds`/`max_seconds` | A list of up to two `{"mode", "seconds"}` bounds, modes `under`, `at_most`, `at_least`, `over`, with the round number as said. `FilterSet` does the sum: under 240 is `max_seconds` 239, over 360 is `min_seconds` 361. |
+
+`exclude_genres` and `albums` are the last two keys. Placed beside `artists` and `genres`, they cost `qwen3.5:9b` genres it had kept before on three development cases (8 December 2026); last, every older key keeps its place in the order.
 
 The contract still has only `min_seconds` and `max_seconds`: `song_length` is folded into them when the answer is read, so an intent, a stored proposal and the reply's `plan` never carry it. A bound given twice, or beside a `min_seconds` or `max_seconds` of its own, is refused. An answer in the old shape is still read. The `previous` filters a follow-up is shown go out in the same shape (`shown_filters`), so carrying a length over is a copy.
 
@@ -393,7 +403,8 @@ Play / Play next / Add to queue / Replace upcoming / Save as playlist
 
 - **What is stored.** When the reply has the engine `intent`, that is what gets stored, so a `total_length` is kept. An "add a song" answer with the same filters is an `add` edit of the open revision, so the server picks the songs. Changed filters store the chat's list as a new proposal, since an edit cannot change a filter.
 - **Follow-ups** carry the open revision's `exclude_ids`. Pins travel as `keep_ids` and `pinned_ids` only on a library search.
-- **Versions.** Requests send contract version 5. While Discovery is Stay close or Explore, library searches send `filters.discovery` with version 6. Choosing Balanced on a lean sends `balanced` once. Clear chat resets it.
+- **Versions.** Requests send contract version 5. While Discovery is Stay close or Explore, library searches send `filters.discovery` with version 6. Choosing Balanced on a lean sends `balanced` once. Clear chat resets it. An intent with an album or a left-out genre is sent as version 7, whatever the lean.
+- **Chips.** Each active filter is a chip on the card. A left-out genre reads "No podcast" and removing it sends "allow podcast again"; an album reads "Album Low Tide" and removing it sends "any album, not just Low Tide". The short-list note names left-out genres beside left-out artists.
 - **Total.** The card's Total is the length stored with the revision, which is what a commit approves. When the songs no longer add up to it, the card shows both.
 - **Gone songs** are left out and named, with Refresh preview. A kept song whose file cannot play stays and is named; only its Remove stays enabled.
 - **Measured facts.** Tempo and loudness show only with a recipe on, only for freshly measured songs, with their coverage. A genre never stands in for them.

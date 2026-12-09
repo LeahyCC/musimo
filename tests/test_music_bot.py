@@ -750,7 +750,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         extras: list[dict[str, object]] = [
             {"exclude_ids": []},
             {"discovery": "balanced"},
-            {"exclude_genres": []},
+            {"exclude_moods": []},
         ]
         for extra in extras:
             with self.subTest(extra=extra), self.assertRaises(ValidationError):

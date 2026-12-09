@@ -39,7 +39,7 @@ Order: prove missing-album suggestions on a fixture library, then the page and i
 - V2 2A model runs against the sealed suite, then 3A (persona) and 4A (audio evidence) ([V2 gates](v2-gates.md)).
 - A perceived-intensity measure, so energy words can turn on. 0.5.1 keeps energy off because loudness is not intensity.
 - An embedding recipe for "more like this" and phrase search.
-- Genre exclusion: the bot cannot do "no hip hop". `SearchFilters` (`engine_contract.py`) has `exclude_artists` but no `exclude_genres`. The places a new filter touches are listed in [Music bot API](music-bot-api.md#one-definition-of-the-filters).
+- The bot's filters: artists, excluded artists, genres, excluded genres, albums, years, favourites, play history, recent plays, song and list lengths, a count, "more like this", and tempo, energy and sound while their analysis is on. Excluded genres and albums arrived in contract version 7 (December 2026). There is no excluded album. A new filter touches the places listed in [Music bot API](music-bot-api.md#one-definition-of-the-filters).
 
 ## Library
 

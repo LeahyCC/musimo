@@ -14,6 +14,10 @@ import { requestBody } from './library-fixtures'
  *  reply, which is the case a retry with the same operation id has to reconcile. */
 export type CommitFault = 'drop-before' | 'drop-after' | 'stale'
 
+/** The versions the real create and refine routes take (`SUPPORTED_VERSIONS` in
+ *  backend/library/engine_contract.py). */
+const INTENT_VERSIONS = [1, 2, 3, 4, 5, 6, 7]
+
 export type ProposalMock = {
   /** Every create and refine request body, in order. */
   creates: Record<string, unknown>[]
@@ -374,7 +378,7 @@ export async function proposalFixtures(page: Page, start: LibraryTrack[]): Promi
     if (route.request().method() !== 'POST') return route.fallback()
     const intent = requestBody(route)
     mock.creates.push(intent)
-    if (!accepted(intent.contract_version, [1, 2, 3, 4, 5])) return refuseVersion(route)
+    if (!accepted(intent.contract_version, INTENT_VERSIONS)) return refuseVersion(route)
     const refused = refuseKept(intent)
     if (refused) return route.fulfill({ status: refused.status, json: refused.body })
     const ids = [...choose(intent, []).map((song) => song.id), ...mock.ghosts]
@@ -448,7 +452,7 @@ export async function proposalFixtures(page: Page, start: LibraryTrack[]): Promi
           { field: 'intent.context.proposal_ids', message: 'Not allowed' },
         ]),
       })
-    if (!accepted(intent.contract_version, [1, 2, 3, 4, 5])) return refuseVersion(route)
+    if (!accepted(intent.contract_version, INTENT_VERSIONS)) return refuseVersion(route)
     // The stored songs are the list, less any the library has lost since.
     const filled =
       intent.scope === 'proposal'

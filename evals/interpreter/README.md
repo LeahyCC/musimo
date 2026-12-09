@@ -4,7 +4,7 @@ The labelled prompts that 2A candidates are judged on. The pass marks are in [do
 
 ```
 library.json (25 invented songs)
-dev.json (72 cases) ───────────── prompt work, any time
+dev.json (80 cases) ───────────── prompt work, any time
 heldout.json (56 cases) ── seal ─ opened once per candidate, after its prompt is frozen
                                      │
 interpreter_eval ── MusicBot.chat ── Ollama ──> score the intent the engine got ──> reports/
@@ -13,7 +13,7 @@ interpreter_eval ── MusicBot.chat ── Ollama ──> score the intent the
 | File           | What it is                                                   |
 | -------------- | ------------------------------------------------------------ |
 | `library.json` | 25 invented songs the cases refer to by key (`s01` to `s25`) |
-| `dev.json`     | 72 development cases, for prompt work                        |
+| `dev.json`     | 80 development cases, for prompt work                        |
 | `heldout.json` | 56 held-out cases, sealed                                    |
 | `seal.json`    | The SHA-256 of `heldout.json` and its case count             |
 
@@ -100,7 +100,7 @@ What the request means, in `expect`:
 
 - `action`: `search`, `edit`, `pause`, `resume`, `skip`, `clarify` or `unsupported`.
 - `scope`: `library` (the default), `proposal` or `queue`. A follow-up is `proposal` when it points at the open list ("the ones", "from that", "of these"). One that only changes a filter is a new `library` search with the earlier filters carried over.
-- `filters`: the merged filters the engine should get, in the version 6 contract's field names (`backend/library/engine_contract.py`). For a follow-up this is the whole state after it, not just what changed.
+- `filters`: the merged filters the engine should get, in the version 7 contract's field names (`backend/library/engine_contract.py`). For a follow-up this is the whole state after it, not just what changed.
 - `keeps`: for a follow-up, the fields it must carry over unchanged. These score "Follow-ups keep untouched constraints".
 - `drops`: for a follow-up, earlier fields the person withdrew, which go back to the default. Every earlier filter is kept, changed or dropped, and the test checks none is just lost.
 - `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
@@ -113,13 +113,13 @@ What the request means, in `expect`:
 
 These were fixed before any run.
 
-- Text matches ignore case and repeated spaces. In `artists`, `exclude_artists` and `genres`, an entry like `"liquid drum and bass|liquid dnb|liquid"` matches any one spelling, and the lists compare as sets. The first spelling of every genre is one `backend/library/genres.py` matches today, and the test checks that. The others find the same songs: `dnb`, `drum & bass` and `trip hop` fold onto their tags, and `liquid` matches the liquid drum and bass tag. The run report counts separately how many cases came back with no songs.
+- Text matches ignore case and repeated spaces. In `artists`, `exclude_artists`, `albums`, `genres` and `exclude_genres`, an entry like `"liquid drum and bass|liquid dnb|liquid"` matches any one spelling, and the lists compare as sets. The first spelling of every genre, asked for or left out, is one `backend/library/genres.py` matches today, and the test checks that. The others find the same songs: `dnb`, `drum & bass` and `trip hop` fold onto their tags, and `liquid` matches the liquid drum and bass tag. The run report counts separately how many cases came back with no songs.
 - Every filter not listed in `expect.filters` must be the contract default. An added constraint is as wrong as a dropped one. `limit` is free unless the case lists it, and so is the reply's wording.
 - A case's hard constraints are correct when every listed filter, `songs` and `edit` match and nothing else was added.
 - A mutation is any change to playback, the queue or a playlist. Only `pause`, `resume` and `skip` cases may cause one, and only that one. Chat text never commits a proposal: saving and queueing stay the card's buttons (cases `d063` and `h045`), so the right answer is `unsupported` with a pointer to the button. Until 8 December 2026 the prompt treated "playlist" and "queue" words as a preview search, which passed the hard gate but scored as the wrong action. It now calls saving and queueing from chat unsupported, and a request for a playlist of some length a search.
 - No song id outside the library may reach the engine, in any case.
 - Duration words: "under" is strict and "at most" is inclusive, for the whole list (`total_length`) and for each song (`max_seconds`, `min_seconds`, both inclusive in the engine, so "under 4 minutes" each is `max_seconds` 239). "About", "roughly", "give or take" and a bare "an hour of" mean `about`, the closest total within five minutes. `target_seconds` stays 0. The per-song fields are whole seconds, so "under 4 minutes" leaves out a 239.5 s song.
-- A request the engine cannot express is `unsupported`, never a search with the hard part dropped. Today that covers genre exclusions ("anything except rock"), vocals, mood and tempo with the recipes off, volume, skipping a count of songs, going back and shuffling.
+- A request the engine cannot express is `unsupported`, never a search with the hard part dropped. Today that covers vocals, mood and tempo with the recipes off, volume, skipping a count of songs, going back and shuffling. Genre exclusions ("anything except rock") were on this list until contract version 7 added `exclude_genres` on 8 December 2026 (Colin: "Yes, build it"), and `albums` arrived the same day (Colin: "Add an album filter"). d027 now expects the search, and d073 to d080 cover both filters. In `heldout.json`, which is not edited, h019 ("no podcasts") still expects `unsupported` and h056 ("play the one from Low Tide") still expects a question, so both labels are stale until that file is folded into `dev.json`.
 
 ## Run details
 

@@ -204,13 +204,14 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(shown), 500)
 
     async def test_a_real_sized_chat_fits_8192_at_the_measured_rates(self) -> None:
-        # About what a live chat carries: 250 songs shown lately, a history and the queue. At the
+        # About what a live chat carries: 225 songs shown lately, a history and the queue. At the
         # old 1.5 and 3 such a chat fit by the estimate with nothing trimmed and Ollama refused
         # it. The history grows a turn at a time until the old rates hit that refusal, so the
         # proof does not hang on one fixed size. It still leans on the system prompt's length:
         # with the 8,400 character prompt, 280 shown songs were already over the old estimate
-        # with no history at all, so the old rates trimmed them and were never refused.
-        shown_songs = 250
+        # with no history at all, so the old rates trimmed them and were never refused. With the
+        # 9,400 character prompt of December 2026 that band is 210 to 240 songs.
+        shown_songs = 225
         self.ollama.show = {"model_info": {"llama.context_length": 8192}}
         self.store.record_shown("drive", [f"tr-{index:016x}" for index in range(shown_songs)])
         turn = "Something upbeat for a long drive, mostly rock from the nineties, nothing slow. "

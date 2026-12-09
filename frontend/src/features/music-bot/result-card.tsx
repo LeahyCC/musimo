@@ -48,7 +48,8 @@ export function ResultCard({
   const chips = filterChips(reply.plan)
   const filters = chips.map((chip) => chip.value)
   const short = shortMinutes(reply)
-  const excluded = reply.plan.exclude_artists
+  // Everything a shortfall left out on purpose, artists and genres alike.
+  const excluded = [...reply.plan.exclude_artists, ...reply.plan.exclude_genres]
   const { preview, problem } = chat
   const opening = openingSongs(reply.tracks, preview)
   const foldable = opening.length > 0 && opening.length < reply.tracks.length

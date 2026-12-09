@@ -19,6 +19,7 @@ from backend.library.bot_error import BotError
 from backend.library.bot_plan import BotRequest, Kept, Search, SearchPlan, negation_only
 from backend.library.bot_select import Selector
 from backend.library.engine_contract import (
+    ALBUM_GENRE_VERSION,
     CONTRACT_VERSION,
     DISCOVERY_VERSION,
     EDIT_VERSION,
@@ -31,6 +32,7 @@ from backend.library.engine_contract import (
     EngineError,
     ErrorField,
     Intent,
+    conflicting_names,
     registry,
     reversed_range,
 )
@@ -135,9 +137,12 @@ def _digest(parts: Iterable[str]) -> str:
     return hasher.hexdigest()
 
 
-def _catalogue(view: LibraryView) -> tuple[str, str]:
+def _catalogue(view: LibraryView, albums: bool = False) -> tuple[str, str]:
     """Digests of what a song is (what the filters and the duplicate rule read, and the file
-    it was measured from) and of its play history, both independent of the order read."""
+    it was measured from) and of its play history, both independent of the order read.
+
+    The album tag is read only by an album filter, so it joins the rows only then, and a
+    snapshot without one is the same as before albums could be asked for."""
     songs = sorted(view.stored.values(), key=lambda song: song.song_id)
     what = _digest(
         _row(
@@ -150,6 +155,7 @@ def _catalogue(view: LibraryView) -> tuple[str, str]:
             list(s.genres),
             s.year,
             repr(s.duration),
+            *((s.album,) if albums else ()),
         )
         for s in songs
     )
@@ -286,6 +292,14 @@ class Engine:
                 f"discovery needs contract version {DISCOVERY_VERSION}.",
                 422,
                 [ErrorField(field="filters.discovery", message="Unknown field")],
+            )
+        named = [name for name in ("albums", "exclude_genres") if getattr(filters, name)]
+        if named and intent.contract_version < ALBUM_GENRE_VERSION:
+            raise EngineError(
+                "unknown_field",
+                f"albums and exclude_genres need contract version {ALBUM_GENRE_VERSION}.",
+                422,
+                [ErrorField(field=f"filters.{name}", message="Unknown field") for name in named],
             )
         if filters.total_length is not None:
             if intent.contract_version < TOTAL_LENGTH_VERSION:
@@ -526,10 +540,11 @@ class Engine:
             )
 
     def _check_ranges(self, intent: Intent) -> None:
-        """A range given back to front matches nothing, so it is refused before anything else
-        is read. The message keeps the "Value error" lead it had when a pydantic model made
-        it, since the field text is what a client sees."""
-        conflict = reversed_range(intent.filters)
+        """A range given back to front matches nothing, and a name both asked for and left out
+        cannot be both, so each is refused before anything else is read. The message keeps the
+        "Value error" lead it had when a pydantic model made it, since the field text is what a
+        client sees."""
+        conflict = reversed_range(intent.filters) or conflicting_names(intent.filters)
         if conflict is not None:
             raise EngineError(
                 "invalid_intent",
@@ -548,7 +563,7 @@ class Engine:
         selector = self.selector
         view = selector.player.view()
         scalar, embedding = selector.active_recipes()
-        what, played = _catalogue(view)
+        what, played = _catalogue(view, albums=bool(intent.filters.albums))
         liked = sorted(selector.liked())
         memory, shown = self._shown(intent)
         body: dict[str, object] = {

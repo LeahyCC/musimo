@@ -756,7 +756,7 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
     def test_prompt_states_the_rules_the_cases_stand_for(self) -> None:
         text = " ".join(interpretation_prompt(None, None).split())
         self.assertIn('{"mode": "about", "seconds": 3000}', text)
-        self.assertIn("leaving out a genre", text)
+        self.assertIn('"everything apart from country" -> search, exclude_genres', text)
         self.assertIn('"stop" means pause', text)
         self.assertIn("carry on", text)
         self.assertIn("Never ask what kind of music the person wants", text)
