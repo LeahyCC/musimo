@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import io
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -473,8 +474,27 @@ class SealTests(unittest.TestCase):
             with self.assertRaisesRegex(SealError, "no seal.json"):
                 load_split("heldout", Path(folder))
 
+    def test_a_held_out_run_logs_nothing(self) -> None:
+        # An Ollama error body is logged as a warning, and it can echo a sealed request.
+        async def logs_then_stops(_args: argparse.Namespace) -> dict[str, object]:
+            logging.getLogger("uvicorn.error").warning("an Ollama error body")
+            raise SealError("stopped")
+
+        with (
+            mock.patch.object(interpreter_eval, "evaluate", logs_then_stops),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            # The dev split logs it, so the held-out check below is not passing by accident.
+            with self.assertLogs("uvicorn.error", "WARNING"):
+                interpreter_eval.main(["--model", "fake:1b", "--split", "dev"])
+            with self.assertNoLogs("uvicorn.error"):
+                code = interpreter_eval.main(["--model", "fake:1b", "--split", "heldout"])
+        self.assertEqual(code, 2)
+        # Logging is back on for whatever runs next.
+        self.assertEqual(logging.root.manager.disable, logging.NOTSET)
+
     def test_no_held_out_file_is_a_clear_stop(self) -> None:
-        # Suite version 2 has no held-out set until a new one is sealed.
+        # A folder with no heldout.json, as the suite was between 8 December 2026 sets.
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(MissingSplitError, "There is no held-out set"):
                 load_split("heldout", Path(folder))
@@ -496,10 +516,7 @@ class SealTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(
             stderr.getvalue().splitlines(),
-            [
-                "Stopped: There is no held-out set: suite version 2 has none until a new one "
-                "is written and sealed. Nothing was run."
-            ],
+            ["Stopped: There is no held-out set: heldout.json is missing. Nothing was run."],
         )
 
 
