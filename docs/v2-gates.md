@@ -23,6 +23,7 @@ Owner answers are marked **Colin**. The rest are recommendations Colin signed of
 - Each model runs with temperature 0 and a fixed seed. Each case runs three times so the report shows whether answers change between runs.
 - Note, 7 December 2026: the runner now gives the eval library fixed song and proposal ids. They were random on every run and the model reads them, so one case in 68 could move between two runs of the same commit. Runs from before this date can differ by a case for that reason. No pass mark changes.
 - Note, 8 December 2026: the runner now gives every song in the eval library a fixed, made-up tempo, energy and sound row. The library had none, so with a recipe on the engine refused a correct comparison with the playing song, and such a case (d034 on the development split) failed for every model. Runs from before this date score recipe cases as refused. No pass mark changes.
+- Note, 8 December 2026: the `truncated_history` fault used to set the stored `previous` proposal to null in the model's context, which the app never does (it only trims chat history). h052 asked the model to keep filters it was never shown, so it failed for every model before this date. The fault now cuts the chat history and leaves `previous` alone. The runner sends no history, so h052 is now a plain follow-up. No pass mark changes.
 
 ### The prompt suite
 
