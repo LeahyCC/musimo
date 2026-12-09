@@ -14,8 +14,9 @@ It cannot catch a label that is wrong about what the person meant. A label that 
 or a refusal is passed by a question or a refusal, so h053, h054, h056 and h019 replayed clean
 under their version 1 labels.
 
-A held-out file is replayed too when there is one. A failure then names only the case id and the
-check, and logging is off while it runs, so no case text reaches the output.
+The held-out file is replayed too. A failure then names only the case id and the check, an error
+names only the case id and the error's type, and logging is off while it runs, so no case text
+reaches the output.
 """
 
 import asyncio
@@ -172,35 +173,51 @@ def _list(value: object) -> list[object]:
 
 
 async def replay_in(
-    session: Session, model: PerfectModel, cases: list[dict[str, object]]
+    session: Session, model: PerfectModel, cases: list[dict[str, object]], sealed: bool = False
 ) -> dict[str, list[str]]:
-    """Each case's failed checks after its perfect answer, by case id. Empty when it passed."""
-    library = cast(dict[str, list[dict[str, object]]], read_json(SUITE / "library.json"))
-    songs = {str(song["key"]): song for song in library["songs"]}
+    """Each case's failed checks after its perfect answer, by case id. Empty when it passed.
+
+    `sealed` is for held-out cases: an error in one becomes a failed check naming only the
+    error's type, since its message or traceback could quote the case."""
     failures: dict[str, list[str]] = {}
     for case in cases:
-        model.answer = perfect_answer(case, songs)
-        model.shown = []
-        run = await run_case(session, case)
-        score = score_run(case, run, session.ids)
-        failed = list(score.failures)
-        if score.clear_question:
-            failed.append("clear_question")
-        expect = _as_dict(case.get("expect"))
-        if "action" in expect and session.transport.primary() and model.shown:
-            # The first chat call is the interpreter's own; a repair would come after it.
-            failed.extend(unseen_state(case, model.shown[0], session.ids))
-        failures[str(case.get("id"))] = failed
+        if not sealed:
+            failures |= await replay_case(session, model, case)
+            continue
+        try:
+            failures |= await replay_case(session, model, case)
+        except Exception as exc:
+            failures[str(case.get("id"))] = [f"raised {type(exc).__name__}"]
     return failures
 
 
-async def replay(cases: list[dict[str, object]]) -> dict[str, list[str]]:
+async def replay_case(
+    session: Session, model: PerfectModel, case: dict[str, object]
+) -> dict[str, list[str]]:
+    """One case's failed checks after its perfect answer, under its id."""
+    library = cast(dict[str, list[dict[str, object]]], read_json(SUITE / "library.json"))
+    songs = {str(song["key"]): song for song in library["songs"]}
+    model.answer = perfect_answer(case, songs)
+    model.shown = []
+    run = await run_case(session, case)
+    score = score_run(case, run, session.ids)
+    failed = list(score.failures)
+    if score.clear_question:
+        failed.append("clear_question")
+    expect = _as_dict(case.get("expect"))
+    if "action" in expect and session.transport.primary() and model.shown:
+        # The first chat call is the interpreter's own; a repair would come after it.
+        failed.extend(unseen_state(case, model.shown[0], session.ids))
+    return {str(case.get("id")): failed}
+
+
+async def replay(cases: list[dict[str, object]], sealed: bool = False) -> dict[str, list[str]]:
     model = PerfectModel()
     with tempfile.TemporaryDirectory(prefix="musimo-replay-") as folder:
         async with eval_session(
             Path(folder), "http://ollama.test", MODEL, httpx.MockTransport(model)
         ) as session:
-            return await replay_in(session, model, cases)
+            return await replay_in(session, model, cases, sealed)
 
 
 @contextmanager
@@ -242,9 +259,9 @@ class ReplayTests(unittest.TestCase):
 
     def test_every_held_out_case_can_be_passed(self) -> None:
         if not (SUITE / "heldout.json").exists():
-            self.skipTest("Suite version 2 has no held-out set until a new one is sealed.")
+            self.skipTest("There is no heldout.json.")
         with quiet():
-            failures = asyncio.run(replay(split_cases("heldout")))
+            failures = asyncio.run(replay(split_cases("heldout"), sealed=True))
         # Only ids and check names: a held-out case's words must not reach the output.
         self.assertEqual(unexpected(failures), {})
 
@@ -280,6 +297,13 @@ class ReplayCatchesTests(unittest.TestCase):
         with quiet(), mock.patch.object(FaultTransport, "_truncate_history", hide_previous):
             failures = asyncio.run(replay([case_by_id("h052")]))
         self.assertEqual(failures, {"h052": ["shown:previous"]})
+
+    def test_an_error_in_a_sealed_case_names_only_its_type(self) -> None:
+        # The KeyError's message would quote the song key, and its traceback the case.
+        expect = {"action": "edit", "edit": {"kind": "remove", "ids": ["s99"]}}
+        with quiet():
+            failures = asyncio.run(replay([case_by_id("d057") | {"expect": expect}], sealed=True))
+        self.assertEqual(failures, {"d057": ["raised KeyError"]})
 
 
 if __name__ == "__main__":

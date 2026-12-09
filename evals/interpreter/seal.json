@@ -1,0 +1,7 @@
+{
+  "file": "heldout.json",
+  "sha256": "f026b4b42d89a3b3f468bd7e22b7f63ba6310837b09d8e13d848bcb4eccb7b88",
+  "cases": 56,
+  "sealed": "2026-12-08",
+  "note": "Suite version 2. Written and labelled on 8 December 2026 by a session that did no prompt work, before any candidate ran. The digest is of the parsed file (sorted keys, no spaces), so formatting cannot change it. Prompt work reads dev.json only. The evaluator opens heldout.json once per candidate, after that candidate's prompt is frozen, and checks this digest first."
+}
