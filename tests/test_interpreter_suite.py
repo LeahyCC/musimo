@@ -141,6 +141,11 @@ def first_spelling(filters: dict[str, object]) -> dict[str, object]:
     return out
 
 
+def spoken(text: str) -> str:
+    """Text as it is compared for a title: lower case, with punctuation and spacing dropped."""
+    return " ".join("".join(c if c.isalnum() else " " for c in text.casefold()).split())
+
+
 def matches(expected: object, given: object) -> bool:
     """A previous request's value against an expected one, allowing listed spellings."""
     if isinstance(expected, list) and isinstance(given, list):
@@ -293,6 +298,22 @@ class InterpreterSuiteTests(unittest.TestCase):
             ]
             with self.checking(split, case, "songs in the library"):
                 self.assertLessEqual(set(named), LIBRARY)
+
+    def test_a_named_song_is_one_the_request_names_or_the_model_is_shown(self) -> None:
+        # The model never sees the library. It can name a song only by a title the request
+        # says, or by copying one it is shown: the playing song, the open list or the queue.
+        # h047 asked for a song by describing it, so no model could pass it. The replay test
+        # could not tell, because it builds its answer from the label.
+        for split, case in CASES:
+            shown = {
+                *([case["playing"]] if "playing" in case else []),
+                *case.get("queue", []),
+                *(case["previous"]["songs"] if "previous" in case else []),
+            }
+            said = spoken(case.get("prompt", ""))
+            for key in case["expect"].get("songs", []):
+                with self.checking(split, case, "named song is said or shown"):
+                    self.assertTrue(key in shown or spoken(str(SONGS[key]["title"])) in said)
 
     def test_edits_name_songs_from_the_open_list(self) -> None:
         for split, case in CASES:
