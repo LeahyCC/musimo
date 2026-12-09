@@ -134,7 +134,7 @@ What the request means, in `expect`:
 - `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
 - `edit`: an edit of the open proposal. `another` (with `pinned` songs kept in order), `add` with a `count`, or `remove` with `ids`. An edit label has no `filters` or `keeps`: the server carries every filter over untouched, and the scorer checks that.
 - `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Seven development cases are (d004, d007, d032, d071, d072, h005, h055), and five held-out cases.
-- `outcome`: for an outage, the replies that count as usable. `template` (a neutral reply saying what failed), `retry` (a clear retry offer) or `control` (the command still ran).
+- `outcome`: for an outage, the replies that count as usable. `template` (a neutral reply saying what failed), `retry` (a clear retry offer) or `control` (the command still ran). `control` can only be the label when the request is, word for word, one of the six commands the server answers before any model call: "pause", "stop", "resume", "carry on", "skip" or "skip this" (`_TRANSPORT_PROMPTS` in `backend/library/bot_plan.py`; case, spacing and a final full stop or exclamation mark are ignored). Any other way of saying it needs the model, so with the model offline it ends as a failure reply, not `control`.
 - `note`: why, where the label is not obvious.
 
 ## Scoring rules
