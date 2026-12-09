@@ -1,7 +1,12 @@
 """The 2A interpreter suite in evals/interpreter is labelled data, not code, so these checks keep
 the labels honest: every expected filter is one the engine contract accepts, every song a case
 names is in the generated library, a follow-up's kept fields really are the previous request's,
-and the held-out file still matches its seal. They never read a model or score one."""
+and a held-out file, when there is one, still matches its seal. They never read a model or score
+one. tests/test_interpreter_replay.py checks that every case can be passed at all.
+
+Suite version 2 has only dev.json: version 1's held-out cases were opened on 8 December 2026 and
+folded in. The checks on the held-out split apply again by themselves once a heldout.json exists.
+"""
 
 import hashlib
 import json
@@ -147,7 +152,14 @@ def matches(expected: object, given: object) -> bool:
     return expected == given
 
 
-SPLITS: dict[str, Split] = {name: cast(Split, read(f"{name}.json")) for name in ("dev", "heldout")}
+HELDOUT = SUITE / "heldout.json"
+SEAL = SUITE / "seal.json"
+# Only the splits that exist. Version 2 has no held-out file until a new set is sealed.
+SPLITS: dict[str, Split] = {
+    name: cast(Split, read(f"{name}.json"))
+    for name in ("dev", "heldout")
+    if (SUITE / f"{name}.json").exists()
+}
 SONGS = {
     str(song["key"]): song
     for song in cast(dict[str, list[dict[str, object]]], read("library.json"))["songs"]
@@ -159,21 +171,23 @@ CASES = [(split, case) for split, data in SPLITS.items() for case in data["cases
 class InterpreterSuiteTests(unittest.TestCase):
     def test_the_split_sizes_are_the_ones_signed_off(self) -> None:
         dev = len(SPLITS["dev"]["cases"])
-        held = len(SPLITS["heldout"]["cases"])
-        # docs/v2-gates.md: about 120 cases, about 70 development and about 50 held out. The
-        # held-out set was opened on 8 December 2026 and is development data since, and eight
-        # development cases were added that day for albums and left-out genres, so the total
-        # may now pass 130.
-        self.assertTrue(110 <= dev + held <= 140, dev + held)
-        self.assertTrue(60 <= dev <= 80, dev)
-        self.assertTrue(45 <= held <= 60, held)
+        # docs/v2-gates.md signed off about 70 development and about 50 held-out cases. Version 2
+        # is version 1's 72 development and 56 opened held-out cases in one file, plus the eight
+        # added on 8 December 2026 for albums and left-out genres.
+        self.assertTrue(120 <= dev <= 150, dev)
+        if "heldout" in SPLITS:
+            held = len(SPLITS["heldout"]["cases"])
+            self.assertTrue(45 <= held <= 60, held)
 
     def test_ids_are_unique_and_name_their_split(self) -> None:
         seen: set[str] = set()
         for split, case in CASES:
             self.assertNotIn(case["id"], seen)
             seen.add(case["id"])
-            self.assertTrue(case["id"].startswith("d" if split == "dev" else "h"), case["id"])
+            # The development split keeps version 1's held-out ids (h001 to h056), so a run
+            # can still be read against the 8 December 2026 results.
+            prefixes = ("d", "h") if split == "dev" else ("h",)
+            self.assertTrue(case["id"].startswith(prefixes), case["id"])
 
     def test_every_case_uses_only_the_documented_fields(self) -> None:
         for _, case in CASES:
@@ -215,7 +229,9 @@ class InterpreterSuiteTests(unittest.TestCase):
                 # the only right answer.
                 self.assertEqual(expect["action"] == "clarify", expect.get("ambiguous", False))
                 if expect.get("scope") == "proposal":
-                    self.assertIn("previous", case)
+                    # A list to narrow, or named songs: `to_intent` answers those as a preview
+                    # of just them, in scope proposal.
+                    self.assertTrue("previous" in case or expect.get("songs"))
                 if expect.get("scope") == "queue":
                     self.assertTrue(case.get("queue"))
                 if expect["action"] in {"pause", "resume", "skip"}:
@@ -292,13 +308,19 @@ class InterpreterSuiteTests(unittest.TestCase):
                     self.assertIn(name, after)
                     self.assertTrue(matches(after[name], before[name]), name)
 
-    def test_every_area_is_in_both_splits(self) -> None:
+    def test_every_area_is_in_every_split(self) -> None:
+        # With a heldout.json beside dev.json this checks both, as version 1 did.
         for split, data in SPLITS.items():
             covered = {tag for case in data["cases"] for tag in case["covers"]}
             with self.subTest(split=split):
                 self.assertEqual(covered, COVERS)
 
-    def test_the_held_out_file_matches_its_seal(self) -> None:
+    def test_a_held_out_file_matches_its_seal(self) -> None:
+        if not HELDOUT.exists():
+            # A seal left behind with no file to match would read as a sealed set.
+            self.assertFalse(SEAL.exists(), "seal.json is there but heldout.json is not")
+            self.skipTest("Suite version 2 has no held-out set until a new one is sealed.")
+        self.assertTrue(SEAL.exists(), "heldout.json has no seal.json beside it")
         seal = cast(Seal, read("seal.json"))
         self.assertEqual(digest(seal["file"]), seal["sha256"])
         self.assertEqual(len(SPLITS["heldout"]["cases"]), seal["cases"])

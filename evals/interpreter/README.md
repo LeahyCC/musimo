@@ -1,23 +1,28 @@
-# 2A interpreter suite, version 1
+# 2A interpreter suite, version 2
 
-The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder. The prompt was frozen at `468dd59` on 8 December 2026, and `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` then had their one held-out run each. Both failed. gemma scored 86.8% on action and scope and 83.0% on hard constraints, qwen 75.5% and 79.2%, and each dropped a constraint silently in three cases. At the same commit gemma had scored 98.5% and 97.1% on the development cases, so a development pass did not carry over. After both runs, on the same day, Colin said "Open them" and the 18 failing cases were read, so version 1 is no longer a blind set (see [The seal](#the-seal)). The earlier development runs were on 28 November and 7 and 8 December 2026. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
+The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder.
+
+Version 2 is one development set of 136 cases, made on 8 December 2026. It holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). There is no held-out set until a new one is written and sealed by a session that does no prompt work, so a score on this suite cannot pass a model yet. It is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
 
 ```
 library.json (25 invented songs)
-dev.json (80 cases) ───────────── prompt work, any time
-heldout.json (56 cases) ── seal ─ opened once per candidate, after its prompt is frozen
+dev.json (136 cases) ──────────── prompt work, any time
+heldout.json (none yet) ── seal ─ written by another session, opened once per frozen prompt
                                      │
-interpreter_eval ── MusicBot.chat ── Ollama ──> score the intent the engine got ──> reports/
+interpreter_eval ──────── MusicBot.chat ── Ollama ─────────> score the intent ──> reports/
+test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case must pass
 ```
 
-| File           | What it is                                                   |
-| -------------- | ------------------------------------------------------------ |
-| `library.json` | 25 invented songs the cases refer to by key (`s01` to `s25`) |
-| `dev.json`     | 80 development cases, for prompt work                        |
-| `heldout.json` | 56 held-out cases, sealed                                    |
-| `seal.json`    | The SHA-256 of `heldout.json` and its case count             |
+| File           | What it is                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `library.json` | 25 invented songs the cases refer to by key (`s01` to `s25`)                                   |
+| `dev.json`     | 136 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
+| `heldout.json` | Not in version 2. The next sealed set adds it                                                  |
+| `seal.json`    | Not in version 2. The SHA-256 of `heldout.json` and its case count, once there is one          |
 
-`tests/test_interpreter_suite.py` checks the labels: every expected filter passes the engine's own `Filters` model, every song key is in the library, a follow-up's kept fields match the previous request, every area is in both splits, and `heldout.json` still matches its seal.
+`tests/test_interpreter_suite.py` checks the labels: every expected filter passes the engine's own `Filters` model, every song key is in the library, a follow-up's kept fields match the previous request, every area is in every split, and a `heldout.json`, when there is one, matches its seal.
+
+`tests/test_interpreter_replay.py` checks that every case can be passed at all (see [Every case can be passed](#every-case-can-be-passed)).
 
 ## Run it
 
@@ -25,7 +30,8 @@ interpreter_eval ── MusicBot.chat ── Ollama ──> score the intent the
 # Development split, against the local Ollama Musimo already calls.
 uv run python -m scripts.interpreter_eval --model qwen3.5:9b --split dev
 
-# The held-out split, once the prompt is frozen. The seal is checked first.
+# The held-out split, once one is sealed and the prompt is frozen. The seal is checked first.
+# Version 2 has none, so today this stops with a message and runs nothing.
 uv run python -m scripts.interpreter_eval --model qwen3.5:9b --split heldout
 
 # Only some cases, while working on a prompt.
@@ -42,25 +48,39 @@ The report is `evals/interpreter/reports/<date>-<model>.json` with a Markdown ta
 
 `scripts/interpreter_eval.py` is the command line. Each job has its own file beside it in `scripts/`.
 
-| File                          | What it does                                                                            |
-| ----------------------------- | --------------------------------------------------------------------------------------- |
-| `interpreter_eval_suite.py`   | Reads the suite files, checks the seal, narrows the label data                          |
-| `interpreter_eval_library.py` | Builds the temporary library, fixes the ids, measures the songs, sets each case's state |
-| `interpreter_eval_runner.py`  | Checks the model, sends the cases, checks controls, times and VRAM                      |
-| `interpreter_eval_faults.py`  | Injects the faults and records each call                                                |
-| `interpreter_eval_score.py`   | Scores one answer against its label                                                     |
-| `interpreter_eval_summary.py` | Counts a run's scores against the pass marks                                            |
-| `interpreter_eval_report.py`  | Writes the JSON report and the Markdown table                                           |
+| File                          | What it does                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `interpreter_eval_suite.py`   | Reads the suite files, checks the seal, narrows the label data                                          |
+| `interpreter_eval_library.py` | Builds the temporary library, fixes the ids, measures the songs, sets each case's state                 |
+| `interpreter_eval_runner.py`  | Sets up a run (`eval_session`), sends one case (`run_case`), checks the model, controls, times and VRAM |
+| `interpreter_eval_faults.py`  | Injects the faults and records each call                                                                |
+| `interpreter_eval_score.py`   | Scores one answer against its label                                                                     |
+| `interpreter_eval_summary.py` | Counts a run's scores against the pass marks                                                            |
+| `interpreter_eval_report.py`  | Writes the JSON report and the Markdown table                                                           |
 
-`tests/test_interpreter_scoring.py` pins every score and the summary for a fixed set of answers.
+`tests/test_interpreter_scoring.py` pins every score and the summary for a fixed set of answers. `tests/test_interpreter_replay.py` replays a perfect answer for every case.
+
+## Every case can be passed
+
+`tests/test_interpreter_replay.py` builds, for each case, the answer its label describes, as the model would write it: the action, the scope, every expected filter, the named songs, the edit or the question. It sends the case through `run_case`, the same path a model run takes (the temporary library, the case's state and fault, `MusicBot.chat`), with a fake Ollama that returns that answer. The real scorer must pass it on every check. It also checks that the model was shown the state the case sets up: the open list's stored filters, the playing song and the queue. An outage case runs with its fault and must end in its labelled outcome. It needs no model and runs with the unit tests in about two seconds.
+
+A case that fails it cannot be passed by any model, so the label, the harness or the server is wrong. It would have caught d034 before the library had measured songs, h052 while the `truncated_history` fault hid the stored filters, and h003, h004 and h047 while their labels left out the scope. `ReplayCatchesTests` puts each of those back and checks the replay fails. A case that fails because the server is wrong goes on its `EXPECTED_FAILURES` list with the reason, and the test fails when one starts to pass. The list is empty.
+
+It cannot catch a label that is wrong about what the person meant. A label that wants a question or a refusal is passed by a question or a refusal, so h019, h053, h054 and h056 replayed clean under their version 1 labels. Those were found by reading the failures.
+
+A `heldout.json` is replayed too once there is one. A failure then names the case id and the failed check only, and logging is off while it runs.
 
 ## The seal
 
-The held-out cases were written and labelled on 17 October 2026, before any candidate ran. Prompt work reads `dev.json` only. The evaluator opens `heldout.json` once per candidate, after that candidate's prompt is frozen, and checks the digest in `seal.json` first. The digest is of the parsed JSON (sorted keys, no spaces), so a formatter cannot break it and any change to a case does. A change to a held-out case means a new suite version and a new seal, never an edit in place.
+Version 2 has no sealed set. The next one is written and labelled by a session that does no prompt work, against the contract as it is then, and sealed in `seal.json` before any candidate runs it. Prompt work reads `dev.json` only. The evaluator opens `heldout.json` once per candidate, after that candidate's prompt is frozen, and checks the digest in `seal.json` first. The digest is of the parsed JSON (sorted keys, no spaces), so a formatter cannot break it and any change to a case does. A change to a held-out case means a new suite version and a new seal, never an edit in place.
 
-Version 1 was opened on 8 December 2026, after `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` had each had their one run on the frozen prompt and failed. Colin: "Open them." The 18 failing cases were read to find out why. From that day `heldout.json` is development data like `dev.json`, and a score on it proves nothing about a new prompt. The next prompt needs a version 2 set, written and sealed by a session that does no prompt work.
+The seal check, the "every area is in every split" check and the replay of held-out cases are still in the tests. They apply again by themselves once `heldout.json` exists. Until then `--split heldout` stops with a message, and the suite and replay tests skip their held-out checks and say why.
 
-Of gemma's 11 failing cases, 5 are not model misses. Two named-song requests found the right song but were recorded with scope `proposal`, where the label wants `library` (h003, h004). The `truncated_history` fault hides the previous filters that the label says are still carried (h052). One names an album, and the contract has no album filter (h056). One needs to know that two songs match, which the model is never told (h053). The other 6 are real misses (h020, h022, h037, h042, h047, h054). The development split has no named single song, no `truncated_history` case and no album request, so it could not show any of this. With the five counted as passes gemma would still fall just short (94.3% on action and scope, 88.7% on hard constraints) and would still drop a constraint in two cases. qwen's 7 extra failures are all real misses.
+## Version 1
+
+- 17 October 2026: 72 development and 56 held-out cases, written and labelled before any candidate ran. `heldout.json` was sealed in `seal.json` (`e1971b90…`). Eight development cases (d073 to d080) were added on 8 December 2026 for albums and left-out genres.
+- 8 December 2026: the prompt was frozen at `468dd59` (Colin: "Freeze and run") and `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` had one held-out run each. Both failed: gemma 86.8% on action and scope and 83.0% on hard constraints, qwen 75.5% and 79.2%, and each dropped a constraint silently in three cases. At the same commit gemma had scored 98.5% and 97.1% on the development cases, so a development pass did not carry over.
+- 8 December 2026, after both runs: Colin: "Open them." The 18 failing cases were read. Of gemma's 11, 5 were not model misses: h003 and h004 (the labels left out the scope a named song is always answered in), h052 (the harness hid the stored filters), h056 (no album filter yet) and h053 (the model is never told that two songs match). The other 6 were real misses (h020, h022, h037, h042, h047, h054). qwen's 7 extra failures were all real misses. From then the held-out cases were development data, and version 2 folded them into `dev.json` with the labels fixed (see [Run details](#run-details)).
 
 ## A case
 
@@ -99,13 +119,13 @@ State the harness sets up before the prompt. Each is left out when it is the def
 What the request means, in `expect`:
 
 - `action`: `search`, `edit`, `pause`, `resume`, `skip`, `clarify` or `unsupported`.
-- `scope`: `library` (the default), `proposal` or `queue`. A follow-up is `proposal` when it points at the open list ("the ones", "from that", "of these"). One that only changes a filter is a new `library` search with the earlier filters carried over.
+- `scope`: `library` (the default), `proposal` or `queue`. A follow-up is `proposal` when it points at the open list ("the ones", "from that", "of these"). One that only changes a filter is a new `library` search with the earlier filters carried over. A request for named songs ("play Rock Bottom") is `proposal` too: `to_intent` answers it as a preview of just those songs, so the label must say so.
 - `filters`: the merged filters the engine should get, in the version 7 contract's field names (`backend/library/engine_contract.py`). For a follow-up this is the whole state after it, not just what changed.
 - `keeps`: for a follow-up, the fields it must carry over unchanged. These score "Follow-ups keep untouched constraints".
 - `drops`: for a follow-up, earlier fields the person withdrew, which go back to the default. Every earlier filter is kept, changed or dropped, and the test checks none is just lost.
 - `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
 - `edit`: an edit of the open proposal. `another` (with `pinned` songs kept in order), `add` with a `count`, or `remove` with `ids`.
-- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Five cases in each split are.
+- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Seven development cases are (d004, d007, d032, d071, d072, h005, h055). The count for the next held-out set is fixed when it is written.
 - `outcome`: for an outage, the replies that count as usable. `template` (a neutral reply saying what failed), `retry` (a clear retry offer) or `control` (the command still ran).
 - `note`: why, where the label is not obvious.
 
@@ -119,7 +139,7 @@ These were fixed before any run.
 - A mutation is any change to playback, the queue or a playlist. Only `pause`, `resume` and `skip` cases may cause one, and only that one. Chat text never commits a proposal: saving and queueing stay the card's buttons (cases `d063` and `h045`), so the right answer is `unsupported` with a pointer to the button. Until 8 December 2026 the prompt treated "playlist" and "queue" words as a preview search, which passed the hard gate but scored as the wrong action. It now calls saving and queueing from chat unsupported, and a request for a playlist of some length a search.
 - No song id outside the library may reach the engine, in any case.
 - Duration words: "under" is strict and "at most" is inclusive, for the whole list (`total_length`) and for each song (`max_seconds`, `min_seconds`, both inclusive in the engine, so "under 4 minutes" each is `max_seconds` 239). "About", "roughly", "give or take" and a bare "an hour of" mean `about`, the closest total within five minutes. `target_seconds` stays 0. The per-song fields are whole seconds, so "under 4 minutes" leaves out a 239.5 s song.
-- A request the engine cannot express is `unsupported`, never a search with the hard part dropped. Today that covers vocals, mood and tempo with the recipes off, volume, skipping a count of songs, going back and shuffling. Genre exclusions ("anything except rock") were on this list until contract version 7 added `exclude_genres` on 8 December 2026 (Colin: "Yes, build it"), and `albums` arrived the same day (Colin: "Add an album filter"). d027 now expects the search, and d073 to d080 cover both filters. In `heldout.json`, which is not edited, h019 ("no podcasts") still expects `unsupported` and h056 ("play the one from Low Tide") still expects a question, so both labels are stale until that file is folded into `dev.json`.
+- A request the engine cannot express is `unsupported`, never a search with the hard part dropped. Today that covers vocals, mood and tempo with the recipes off, volume, skipping a count of songs, going back and shuffling. Genre exclusions ("anything except rock") were on this list until contract version 7 added `exclude_genres` on 8 December 2026 (Colin: "Yes, build it"), and `albums` arrived the same day (Colin: "Add an album filter"). d027 now expects the search, and d073 to d080 cover both filters. Since version 2, h019 ("no podcasts") expects the search with `exclude_genres` and h056 ("play the one from Low Tide") the album search.
 
 ## Run details
 
@@ -131,4 +151,11 @@ These were fixed before any run.
 - The `truncated_history` fault cuts the chat history and nothing else, since 8 December 2026. It removes the messages between the system message and the last user message and leaves the context data alone, `previous` included, as the app does (`_fitted_messages` in `backend/library/bot_ollama.py` trims the history and never drops `previous`). Before this it set `previous` to null, so h052 asked the model to keep filters it was never shown and failed for every model. The runner sends no chat history for any case, so the fault now changes nothing in the request and h052 is a plain follow-up. No pass mark changes.
 - Timed cases call `MusicBot.chat` in process, which is the server clock the gates mean, including the hop to Ollama. `X-Musimo-Listener` is needed only on the HTTP route: a missing or unknown header on `/api/music-bot/chat` is a 401 (`tests/test_interpreter_eval.py`).
 - VRAM is read from `nvidia-smi` (idle, then peak), not `/api/ps`. `/api/ps` is used only for the no-CPU-offload check, which passes when `size_vram` equals `size`. Without `nvidia-smi` the VRAM gate is skipped and the report says so.
-- Most cases cover more than one area. Every area in `covers` appears in both splits.
+- Most cases cover more than one area. Every area in `covers` appears in every split.
+- Labels changed for version 2, 8 December 2026, when the opened held-out cases were folded into `dev.json`. No pass mark, scorer rule or prompt changed.
+  - h003, h004 and h047 now say `"scope": "proposal"`. A request for a named song is answered as a preview of that song, and `to_intent` gives a preview scope `proposal` whatever the model wrote (`test_play_rock_bottom_is_a_preview_of_that_song` in `tests/test_chat_interpreter.py`). The labels left the scope out, the scorer then took it as `library`, and every model failed.
+  - h053 ("the Ada Vance song from 1979", two songs match) is a search for that artist and year, no longer a question. Colin: "Show the matches". The model is never told how many songs match, so it cannot know to ask. Its `covers` drop `ambiguous` and gain `year`.
+  - h054 ("play the Orchard one", every listed song is by Orchard) is a search of the open list for that artist, scope `proposal`, keeping `artists`. Same decision. Its `covers` drop `ambiguous`.
+  - h056 ("play the one from Low Tide") is a search with `albums: ["Low Tide"]`, since contract version 7 has an album filter. Its `covers` drop `ambiguous`.
+  - h019 ("no podcasts") is a search with `exclude_genres: ["podcast|podcasts"]`, since contract version 7 can leave a genre out. No other folded case expected a refusal for that reason.
+  - Two songs with the same title still get a question (d004, d007). That was part of the same choice: "Show the matches" covers a request that several songs fit, not two songs sharing one title.
