@@ -113,7 +113,7 @@ class AlbumAndGenreFilterTests(unittest.IsolatedAsyncioTestCase):
                 self.engine.run(parse_intent(body))
             self.assertEqual(caught.exception.code, "unknown_field")
         # Left empty, an older intent may name the keys and runs as before.
-        empty = {"albums": [], "exclude_genres": []}
+        empty: dict[str, object] = {"albums": [], "exclude_genres": []}
         old = parse_intent({"contract_version": 6, "action": "search", "filters": empty})
         self.assertEqual(len(self.titles(old)), len(self.titles(search())))
 

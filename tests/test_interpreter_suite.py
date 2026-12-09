@@ -230,7 +230,10 @@ class InterpreterSuiteTests(unittest.TestCase):
         tags = [(str(song["genre"]),) for song in SONGS.values()]
         for _, case in CASES:
             filters = case["expect"].get("filters", {})
-            named = [*filters.get("genres", []), *filters.get("exclude_genres", [])]  # type: ignore[attr-defined]
+            named = [
+                *cast(list[str], filters.get("genres", [])),
+                *cast(list[str], filters.get("exclude_genres", [])),
+            ]
             for genre in named:
                 first = str(genre).split("|")[0]
                 with self.subTest(case=case["id"], genre=first):

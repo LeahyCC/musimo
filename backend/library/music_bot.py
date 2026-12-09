@@ -92,7 +92,7 @@ class MusicBot(OllamaMixin):
         self._models_cache: tuple[float, dict[str, object]] | None = None
         self._options_cache: dict[str, tuple[float, _ModelSetup]] = {}
 
-    def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, object]]:
+    def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, str]]:
         """Up to 12 songs of context for the model: id, title, artist, album, genre and year.
 
         The raw library id goes to the model too. The model names songs by title and artist, so
