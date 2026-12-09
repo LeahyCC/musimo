@@ -6,7 +6,7 @@ Version 2 is one development set of 136 cases, made on 8 December 2026. It holds
 
 ```
 library.json (25 invented songs)
-dev.json (136 cases) ──────────── prompt work, any time
+dev.json (150 cases) ──────────── prompt work, any time
 heldout.json (none yet) ── seal ─ written by another session, opened once per frozen prompt
                                      │
 interpreter_eval ──────── MusicBot.chat ── Ollama ─────────> score the intent ──> reports/
@@ -16,7 +16,7 @@ test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case 
 | File           | What it is                                                                                     |
 | -------------- | ---------------------------------------------------------------------------------------------- |
 | `library.json` | 25 invented songs the cases refer to by key (`s01` to `s25`)                                   |
-| `dev.json`     | 136 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
+| `dev.json`     | 150 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
 | `heldout.json` | Not in version 2. The next sealed set adds it                                                  |
 | `seal.json`    | Not in version 2. The SHA-256 of `heldout.json` and its case count, once there is one          |
 
@@ -125,7 +125,7 @@ What the request means, in `expect`:
 - `drops`: for a follow-up, earlier fields the person withdrew, which go back to the default. Every earlier filter is kept, changed or dropped, and the test checks none is just lost.
 - `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
 - `edit`: an edit of the open proposal. `another` (with `pinned` songs kept in order), `add` with a `count`, or `remove` with `ids`.
-- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Seven development cases are (d004, d007, d032, d071, d072, h005, h055). The count for the next held-out set is fixed when it is written.
+- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Eight development cases are (d004, d007, d032, d071, d072, d093, h005, h055). The count for the next held-out set is fixed when it is written.
 - `outcome`: for an outage, the replies that count as usable. `template` (a neutral reply saying what failed), `retry` (a clear retry offer) or `control` (the command still ran).
 - `note`: why, where the label is not obvious.
 
