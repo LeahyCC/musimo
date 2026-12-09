@@ -2,11 +2,11 @@
 
 The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder.
 
-Version 2 is a development set of 136 cases and a sealed held-out set of 56, both made on 8 December 2026. The development set holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). The new held-out set was written and sealed the same day by a session that did no prompt work (see [The seal](#the-seal)). Only a run on it can pass a model. The development set is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
+Version 2 is a development set of 150 cases and a sealed held-out set of 56. 136 development cases and the held-out set were made on 8 December 2026, and d081 to d094 on 9 December 2026 (see [Prompt round 3](#prompt-round-3-9-december-2026)). The development set holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). The new held-out set was written and sealed the same day by a session that did no prompt work (see [The seal](#the-seal)). Only a run on it can pass a model. The development set is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
 
 ```
 library.json (25 invented songs)
-dev.json (136 cases) ─────── prompt work, any time
+dev.json (150 cases) ─────── prompt work, any time
 heldout.json (56 cases) ── seal.json ── never read by prompt work, run once per frozen prompt
                                      │
 interpreter_eval ──────── MusicBot.chat ── Ollama ─────────> score the intent ──> reports/
@@ -16,7 +16,7 @@ test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case 
 | File           | What it is                                                                                     |
 | -------------- | ---------------------------------------------------------------------------------------------- |
 | `library.json` | 25 invented songs the cases refer to by key (`s01` to `s25`)                                   |
-| `dev.json`     | 136 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
+| `dev.json`     | 150 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
 | `heldout.json` | 56 sealed held-out cases, `h101` to `h156`. Not read by prompt work                            |
 | `seal.json`    | The SHA-256 of `heldout.json`, its case count and the date it was sealed                       |
 
@@ -90,6 +90,39 @@ Without `heldout.json`, `--split heldout` stops with a message, and the suite an
 - 8 December 2026: the prompt was frozen at `468dd59` (Colin: "Freeze and run") and `gemma4:12b-it-q4_K_M` and `qwen3.5:9b` had one held-out run each. Both failed: gemma 86.8% on action and scope and 83.0% on hard constraints, qwen 75.5% and 79.2%, and each dropped a constraint silently in three cases. At the same commit gemma had scored 98.5% and 97.1% on the development cases, so a development pass did not carry over.
 - 8 December 2026, after both runs: Colin: "Open them." The 18 failing cases were read. Of gemma's 11, 5 were not model misses: h003 and h004 (the labels left out the scope a named song is always answered in), h052 (the harness hid the stored filters), h056 (no album filter yet) and h053 (the model is never told that two songs match). The other 6 were real misses (h020, h022, h037, h042, h047, h054). qwen's 7 extra failures were all real misses. From then the held-out cases were development data, and version 2 folded them into `dev.json` with the labels fixed (see [Run details](#run-details)).
 
+## Prompt round 3, 9 December 2026
+
+Prompt work on the development set only, from `gemma4:12b-it-q4_K_M`'s misses on main at `16b82e4`. Each miss was traced to the rule behind it, and that rule was reworded or given one line or example. The prompt went from 9,571 to 10,187 characters with the recipes off (10,071 to 10,741 with tempo and energy on). No label, scorer rule or pass mark changed.
+
+| Rule                                                                                                          | From       |
+| ------------------------------------------------------------------------------------------------------------- | ---------- |
+| A decade sets both years, and "70s" is never a length                                                         | h030, h037 |
+| A follow-up's new decade replaces both years, also when the same message takes an exclusion back (an example) | h030, h037 |
+| Not played within a time, or "skip" what was played in it, is `exclude_played_days` alone                     | h020, h042 |
+| Like the playing song but from other years is `similar_to_current` and the years, nothing copied (an example) | h022       |
+| "calmer" sets only `energy_compared`                                                                          | d034       |
+| "the X one" picks from the open list (`proposal`); "queued" or "up next" from the queue (`queue`)             | h054, h027 |
+| A song dropped by its place in the list is a `remove` of that song only                                       | h041       |
+| A named song with its artist keeps the artist in the named song (an example)                                  | h004       |
+| Server: a name that is only part of an artist's name or a title gets a question (`_partial_question`)         | h005       |
+
+Why cases changed between runs: the scorer counts run 1 of 3. Run 1 follows a different request, while runs 2 and 3 repeat the same one, and Ollama reuses its cached work on the prompt differently in each. A case that sits near a tie answers differently in run 1. Every flip seen this round had that shape (run 1 differs, runs 2 and 3 agree), and a case's run 1 could change when only the case before it changed. d051 and h004 were such cases; on the final prompt both give the same answer in all three runs. A one-line wording change could move such a case either way (h037 went from years to 90 seconds to 90 minutes on line wraps alone), so every change was checked with a full development run.
+
+d081 to d094 ask the changed rules in new words, two for most rules, and were added after the prompt was settled. Their first run, before any change made with them in view: gemma 13 of 14 (d082, "skip the Velvet Delta tracks", asked for the artist instead of leaving it out), qwen 8 of 14. The skip wording then moved for qwen's sake (below), and d082 still fails for both models, now as a refusal.
+
+Development runs, first run of three per case. Before is main at `16b82e4` (136 cases); after is this round's final commit (150 cases, and the same 136 alone).
+
+| Model, measure             | Before (136) | After (136) | After (150) | Pass mark |
+| -------------------------- | ------------ | ----------- | ----------- | --------- |
+| gemma, action and scope    | 95.3%        | 99.2%       | 98.6%       | 95%       |
+| gemma, hard constraints    | 92.2%        | 99.2%       | 98.6%       | 90%       |
+| gemma, constraints dropped | 3            | 0           | 0           | 0         |
+| qwen, action and scope     | 89.1%        | 89.1%       | 88.1%       | 95%       |
+| qwen, hard constraints     | 85.3%        | 85.3%       | 82.5%       | 90%       |
+| qwen, constraints dropped  | 7            | 8           | 9           | 0         |
+
+qwen fixed d005, d031 and h022 and lost d002, d074 (a dropped genre exclusion), h033 and h047, so it is level on the old cases and drops one more constraint. gemma's one development miss on the old cases is h047: it answers with the words "the one about pausing" as a song title, through four wordings of a rule against it. A skip line beside the transport rules fixed h020 for gemma and made `qwen3.5:9b` press skip on "skip three songs" (d041), so the skip wording sits on the history line only.
+
 ## A case
 
 ```json
@@ -133,7 +166,7 @@ What the request means, in `expect`:
 - `drops`: for a follow-up, earlier fields the person withdrew, which go back to the default. Every earlier filter is kept, changed or dropped, and the test checks none is just lost.
 - `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
 - `edit`: an edit of the open proposal. `another` (with `pinned` songs kept in order), `add` with a `count`, or `remove` with `ids`. An edit label has no `filters` or `keeps`: the server carries every filter over untouched, and the scorer checks that.
-- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Seven development cases are (d004, d007, d032, d071, d072, h005, h055), and five held-out cases.
+- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Eight development cases are (d004, d007, d032, d071, d072, d093, h005, h055), and five held-out cases.
 - `outcome`: for an outage, the replies that count as usable. `template` (a neutral reply saying what failed), `retry` (a clear retry offer) or `control` (the command still ran). `control` can only be the label when the request is, word for word, one of the six commands the server answers before any model call: "pause", "stop", "resume", "carry on", "skip" or "skip this" (`_TRANSPORT_PROMPTS` in `backend/library/bot_plan.py`; case, spacing and a final full stop or exclamation mark are ignored). Any other way of saying it needs the model, so with the model offline it ends as a failure reply, not `control`.
 - `note`: why, where the label is not obvious.
 

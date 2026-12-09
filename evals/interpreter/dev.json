@@ -1105,6 +1105,172 @@
       }
     },
     {
+      "id": "d081",
+      "covers": ["negation", "history"],
+      "prompt": "skip whatever I've listened to in the past week",
+      "expect": {
+        "action": "search",
+        "filters": { "exclude_played_days": 7 },
+        "note": "Skip with songs to leave out is a search, not the transport command."
+      }
+    },
+    {
+      "id": "d082",
+      "covers": ["negation", "entity"],
+      "prompt": "skip the Velvet Delta tracks",
+      "expect": {
+        "action": "search",
+        "filters": { "exclude_artists": ["Velvet Delta"] },
+        "note": "Nothing is playing, and skip names songs to leave out, so it is a search."
+      }
+    },
+    {
+      "id": "d083",
+      "covers": ["year"],
+      "prompt": "put together an 80s set",
+      "expect": {
+        "action": "search",
+        "filters": { "year_from": 1980, "year_to": 1989 },
+        "note": "A decade beside set is years, not a length."
+      }
+    },
+    {
+      "id": "d084",
+      "covers": ["follow-up", "year", "duration"],
+      "previous": {
+        "prompt": "an hour of folk from the 60s",
+        "scope": "library",
+        "filters": {
+          "genres": ["folk"],
+          "year_from": 1960,
+          "year_to": 1969,
+          "total_length": { "mode": "about", "seconds": 3600 }
+        },
+        "songs": ["s22"]
+      },
+      "prompt": "now 90s",
+      "expect": {
+        "action": "search",
+        "filters": {
+          "genres": ["folk"],
+          "year_from": 1990,
+          "year_to": 1999,
+          "total_length": { "mode": "about", "seconds": 3600 }
+        },
+        "keeps": ["genres", "total_length"],
+        "note": "The new decade replaces both years. 90s is years, and the hour stays."
+      }
+    },
+    {
+      "id": "d085",
+      "covers": ["favourites", "history"],
+      "prompt": "liked songs I've not played for a fortnight",
+      "expect": {
+        "action": "search",
+        "filters": { "favourites": true, "exclude_played_days": 14 },
+        "note": "Not played within a time is exclude_played_days alone. history stays any."
+      }
+    },
+    {
+      "id": "d086",
+      "covers": ["genre", "history"],
+      "prompt": "hip hop that I didn't play today",
+      "expect": {
+        "action": "search",
+        "filters": { "genres": ["hip hop|hip-hop|rap"], "exclude_played_days": 1 }
+      }
+    },
+    {
+      "id": "d087",
+      "covers": ["similar", "year"],
+      "playing": "s07",
+      "prompt": "more like this from the 2010s",
+      "expect": {
+        "action": "search",
+        "filters": { "similar_to_current": true, "year_from": 2010, "year_to": 2019 },
+        "note": "The playing song's artist and genre are not copied in."
+      }
+    },
+    {
+      "id": "d088",
+      "covers": ["similar", "year"],
+      "playing": "s16",
+      "prompt": "a similar vibe but newer, 2015 onwards",
+      "expect": { "action": "search", "filters": { "similar_to_current": true, "year_from": 2015 } }
+    },
+    {
+      "id": "d089",
+      "covers": ["queue", "entity"],
+      "playing": "s05",
+      "queue": ["s02", "s11", "s06", "s12", "s24"],
+      "prompt": "just the Kestrel Run songs coming up",
+      "expect": { "action": "search", "scope": "queue", "filters": { "artists": ["Kestrel Run"] } }
+    },
+    {
+      "id": "d090",
+      "covers": ["follow-up", "genre"],
+      "previous": {
+        "prompt": "Velvet Delta",
+        "scope": "library",
+        "filters": { "artists": ["Velvet Delta"] },
+        "songs": ["s03", "s14", "s15"]
+      },
+      "prompt": "the grime one",
+      "expect": {
+        "action": "search",
+        "scope": "proposal",
+        "filters": { "artists": ["Velvet Delta"], "genres": ["grime"] },
+        "keeps": ["artists"],
+        "note": "Picks from the listed songs, so the scope is proposal."
+      }
+    },
+    {
+      "id": "d091",
+      "covers": ["edit"],
+      "previous": {
+        "prompt": "Ada Vance",
+        "scope": "library",
+        "filters": { "artists": ["Ada Vance"] },
+        "songs": ["s16", "s17", "s21"]
+      },
+      "prompt": "drop the last one",
+      "expect": { "action": "edit", "edit": { "kind": "remove", "ids": ["s21"] } }
+    },
+    {
+      "id": "d092",
+      "covers": ["edit"],
+      "previous": {
+        "prompt": "Kestrel Run",
+        "scope": "library",
+        "filters": { "artists": ["Kestrel Run"] },
+        "songs": ["s05", "s06", "s24"]
+      },
+      "prompt": "get rid of the first track",
+      "expect": { "action": "edit", "edit": { "kind": "remove", "ids": ["s05"] } }
+    },
+    {
+      "id": "d093",
+      "covers": ["entity", "ambiguous"],
+      "prompt": "Choir",
+      "expect": {
+        "action": "clarify",
+        "ambiguous": true,
+        "note": "Lumen Choir is an artist and Rain Choir is a song."
+      }
+    },
+    {
+      "id": "d094",
+      "covers": ["similar", "recipes"],
+      "playing": "s06",
+      "recipes": ["tempo_energy"],
+      "prompt": "less intense than the song that's playing",
+      "expect": {
+        "action": "search",
+        "filters": { "energy_compared": "calmer" },
+        "note": "Only energy_compared: no energy band, no tempo."
+      }
+    },
+    {
       "id": "h001",
       "covers": ["entity"],
       "prompt": "put on Ada Vance",
