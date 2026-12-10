@@ -229,13 +229,13 @@ class MusicBot(OllamaMixin):
         """Ask the model to check its own valid answer against the request, one asked-for
         thing at a time, and return the whole corrected answer.
 
-        Prompt wording tuned on the development cases had stopped helping: gemma scored 98.6%
-        on them and about 82% on hard constraints on requests nobody tuned on. On the sealed
-        practice set (10 December 2026) this call took gemma from 72 and 73 of 89 to 77 and 77
-        on hard constraints in two paired runs, with nothing lost on the development set, for
-        about 0.5 s more. It continues the first call's messages, so Ollama reuses the cached
-        prefix. The first answer stands when the check fails, runs to its limit or comes back
-        unusable, so a check never makes a chat fail.
+        Prompt wording tuned on the development cases had stopped helping: gemma scored 98.6% on
+        them and about 82% on hard constraints on requests nobody tuned on. On the sealed
+        practice set (10 December 2026) this call took gemma from 76 to 80 of 89 on hard
+        constraints and 82 to 85 on action and scope, with no case lost there or on the
+        development set, for about 0.5 s more. It continues the first call's messages, so Ollama
+        reuses the cached prefix. The first answer stands when the check fails, runs to its
+        limit or comes back unusable, so a check never makes a chat fail.
         """
         checked = await self._extra_call(
             [

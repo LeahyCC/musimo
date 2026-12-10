@@ -349,7 +349,7 @@ Rules added on 9 December 2026, each from a development miss: a decade sets both
 
 ### The check call
 
-**What it does:** a valid first answer gets one more call that checks it against the request, one asked-for thing at a time, and returns the whole corrected answer, or the same one. **What it costs:** about 0.5 s on every chat that reaches the model. On `gemma4:12b-it-q4_K_M` with the GPUs quiet, warm p50 went from 0.59 s to 1.08 s and p95 from 0.83 s to 1.33 s (marks: 2.5 s and 5 s).
+**What it does:** a valid first answer gets one more call that checks it against the request, one asked-for thing at a time, and returns the whole corrected answer, or the same one. **What it costs:** about 0.5 s on every chat that reaches the model. On `gemma4:12b-it-q4_K_M` with the GPUs quiet, warm p50 went from 0.58 s to 1.13 s and p95 from 0.68 s to 1.39 s on the development cases (marks: 2.5 s and 5 s).
 
 ```text
 first answer valid ──> check call ──> valid: to_intent with the checked answer
@@ -360,7 +360,7 @@ first answer valid ──> check call ──> valid: to_intent with the checked 
 
 - Every valid first answer is checked, whatever its action. A repaired answer is not checked, so a chat makes at most two model calls.
 - The first answer stands whenever the check fails, times out, stops at its token limit or comes back invalid. A check never makes a chat fail.
-- Why: on 10 December 2026 prompt wording tuned on the development cases had stopped helping. On the sealed practice set it took gemma from 72 and 73 of 89 to 77 and 77 on hard constraints in two paired runs, with no loss on action and scope and none on the 150 development cases. `qwen3.5:9b` almost always hands its answer back unchanged: no gain, about 0.85 s more. The runs are in the [eval README](../evals/interpreter/README.md#check-call-10-december-2026).
+- Why: on 10 December 2026 prompt wording tuned on the development cases had stopped helping. On the sealed practice set it took gemma from 76 to 80 of 89 on hard constraints and from 82 to 85 on action and scope, the same in two paired runs, with no case lost there or on the 150 development cases. `qwen3.5:9b` almost always hands its answer back unchanged: no gain, about 0.85 s more. The runs are in the [eval README](../evals/interpreter/README.md#check-call-10-december-2026).
 - `MusicBot.check_pass` turns it off. The 2A eval's `--no-check` uses that to measure the bot without it.
 
 ### The repair call

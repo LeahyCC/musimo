@@ -165,7 +165,7 @@ At the same commit gemma scored 98.6% on both marks on the 150 development cases
 
 ## Check call, 10 December 2026
 
-Prompt wording tuned on the development cases had stopped helping, so Colin agreed to try designs that are not wording, measured on the practice set ("Yes, do that", 9 December 2026). All runs are on main at `95cf1b7` with the same `practice.json`, and the first prompt's wording did not change. Five variants were built behind one switch, so the same code ran with and without each:
+Prompt wording tuned on the development cases had stopped helping, so Colin agreed to try designs that are not wording, measured on the practice set ("Yes, do that", 9 December 2026). Runs 1 to 13 are on main at `95cf1b7`. Main then took a reworded practice case and server fixes (#409), so runs 14 to 17 measured the baseline and the check again on that copy, merged in at `8ce041d`. The first prompt's wording did not change. Five variants were built behind one switch, so the same code ran with and without each:
 
 | Variant     | How it works                                                                                                                                                                                                                   |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -192,10 +192,14 @@ Every practice run, in order. Baseline is the bot as on main. Run 1 used 3 runs 
 | 11  | gemma | check, then crosscheck          | 81 (91.0%)       | 77 (86.5%)       | 6 of 9              | 7         | 1.12 / 1.60 s  |
 | 12  | qwen  | check                           | 71 (79.8%)       | 65 (73.0%)       | 5 of 9              | 12        | 1.77 / 2.32 s  |
 | 13  | qwen  | baseline                        | 71 (79.8%)       | 65 (73.0%)       | 5 of 9              | 12        | 0.92 / 1.13 s  |
+| 14  | gemma | baseline, new practice copy     | 82 (92.1%)       | 76 (85.4%)       | 7 of 9              | 7         | 0.58 / 0.83 s  |
+| 15  | gemma | check, new practice copy        | 85 (95.5%)       | 80 (89.9%)       | 7 of 9              | 6         | 1.12 / 1.60 s  |
+| 16  | gemma | baseline, new practice copy     | 82 (92.1%)       | 76 (85.4%)       | 7 of 9              | 7         | 0.58 / 0.82 s  |
+| 17  | gemma | check, new practice copy        | 85 (95.5%)       | 80 (89.9%)       | 7 of 9              | 6         | 1.11 / 1.58 s  |
 
 Note on run 2: it ran before the `truncated_history` fix (see [Run details](#run-details)), and lost one follow-up to it.
 
-The three baselines spread over 72 to 74 on hard constraints and 78 to 81 on action and scope, so two cases is noise. Paired with the baseline run just before it (4 and 5, 9 and 10), the check pass won by 5 and by 4 on hard constraints and did not lose on action and scope: better by the rule set for this work. It fixed p032, p063 and p073 in both clean runs. It asked on 6 of 9 ambiguous cases in both (baselines 6 and 7) and asked on 3 of 80 clear cases (baselines 2 and 3), still inside 5%. The other variants:
+The three baselines spread over 72 to 74 on hard constraints and 78 to 81 on action and scope, so two cases is noise. Paired with the baseline run just before it (4 and 5, 9 and 10), the check pass won by 5 and by 4 on hard constraints and did not lose on action and scope: better by the rule set for this work. It fixed p032, p063 and p073 in both clean runs. It asked on 6 of 9 ambiguous cases in both (baselines 6 and 7) and asked on 3 of 80 clear cases (baselines 2 and 3), still inside 5%. On the new practice copy, with the GPUs quiet, both pairs came out the same case for case: the check won by 4 on hard constraints and 3 on action and scope, fixed p012, p032, p063 and p073 and part of p056, broke none, and asked the same questions as the baseline. The other variants:
 
 - two_step matched the check on practice and had the fewest hard gate cases, but lost six development cases it had passed, all for one reason: being told every listed thing must be in the answer pushed it to a search with filters. "unpause" became unsupported, "write me a song" a search, the bare name "Choir" a genre, and "calmer" picked up an energy band or `similar_to_current` (d034, d051, d093, d094, h026, h046). It also costs a third more time than the check.
 - crosscheck rarely fires: no development case changed, and on practice it was level with the baseline. Added after the check (run 11) it changed no case.
@@ -203,21 +207,21 @@ The three baselines spread over 72 to 74 on hard constraints and 78 to 81 on act
 - check_items was slower and no better. Two fault cases failed because the eval's fault injection writes into the outer object, not the answer (a harness limit, not a model miss).
 - qwen gets nothing from the check: it hands back the same answer on every practice case and fixes one development case (h048), for about 0.85 s more.
 
-Before and after, the bot as on main against the check pass on (practice: runs 4 and 9 against 5 and 10; development: 150 cases, first run):
+Before and after on the merged main (`8ce041d`), the bot with `--no-check` against the check on. Practice is runs 14 and 16 against 15 and 17 (they agreed exactly); development is 150 cases, first run. qwen ran on the old copy only (runs 13 and 12, and its development runs at `95cf1b7`).
 
 | Measure                | gemma before  | gemma after   | qwen before   | qwen after    | Pass mark |
 | ---------------------- | ------------- | ------------- | ------------- | ------------- | --------- |
-| Practice, action/scope | 78 and 81     | 81 and 81     | 71            | 71            | 95%       |
-| Practice, constraints  | 72 and 73     | 77 and 77     | 65            | 65            | 90%       |
-| Practice, hard gate    | 8 and 7       | 7 and 7       | 12            | 12            | 0         |
+| Practice, action/scope | 82 (92.1%)    | 85 (95.5%)    | 71 (79.8%)    | 71 (79.8%)    | 95%       |
+| Practice, constraints  | 76 (85.4%)    | 80 (89.9%)    | 65 (73.0%)    | 65 (73.0%)    | 90%       |
+| Practice, hard gate    | 7             | 6             | 12            | 12            | 0         |
 | Dev, action/scope      | 98.6%         | 98.6%         | 88.1%         | 88.8%         | 95%       |
 | Dev, constraints       | 98.6%         | 98.6%         | 82.5%         | 82.5%         | 90%       |
 | Dev, hard gate         | 0             | 0             | 9             | 9             | 0         |
-| Warm p50 / p95, quiet  | 0.59 / 0.83 s | 1.08 / 1.33 s | 0.92 / 1.13 s | 1.77 / 2.32 s | 2.5 / 5 s |
+| Warm p50 / p95         | 0.58 / 0.68 s | 1.13 / 1.39 s | 0.92 / 1.13 s | 1.77 / 2.32 s | 2.5 / 5 s |
 
-No development case gemma passed fails with the check on. In one earlier run with the old fault cut, d093 ("Choir") came back as a genre after the check, and in the next it passed: it sits on a tie. The gemma after times are a two-run development pass with the check on, started with both GPUs at 0% and no other model loaded (a game was open but idle). The before times are run 4, which match the card's quiet baseline (0.58 / 0.84 s). The qwen times are its practice runs 13 and 12, taken without checking the GPUs first.
+No development case gemma passed fails with the check on. In one earlier run with the old fault cut, d093 ("Choir") came back as a genre after the check, and in the next it passed: it sits on a tie. The gemma times are its development runs on the merged main, started with both GPUs at 0% and no other model loaded (a game was open but idle). The qwen times are its practice runs 13 and 12, taken without checking the GPUs first.
 
-What ships: the check call, switched on for every chat (`MusicBot.check_pass`, `--no-check` in the eval). It still leaves gemma short of 90% on hard constraints on practice (86.5%), with 7 hard gate cases. The held-out set was not run: that is Colin's call.
+What ships: the check call, switched on for every chat (`MusicBot.check_pass`, `--no-check` in the eval). It still leaves gemma one case short of 90% on hard constraints on practice (80 of 89, 89.9%), with 6 hard gate cases. The held-out set was not run: that is Colin's call.
 
 ## A case
 
