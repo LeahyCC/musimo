@@ -2,7 +2,7 @@
 
 The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder.
 
-Version 2 is a development set of 150 cases and a sealed held-out set of 56. 136 development cases and the held-out set were made on 8 December 2026, and d081 to d094 on 9 December 2026 (see [Prompt round 3](#prompt-round-3-9-december-2026)). The development set holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). The new held-out set was written and sealed the same day by a session that did no prompt work (see [The seal](#the-seal)). Only a run on it can pass a model. The development set is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored.
+Version 2 is a development set of 150 cases and a sealed held-out set of 56. 136 development cases and the held-out set were made on 8 December 2026, and d081 to d094 on 9 December 2026 (see [Prompt round 3](#prompt-round-3-9-december-2026)). The development set holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). The new held-out set was written and sealed the same day by a session that did no prompt work (see [The seal](#the-seal)). Only a run on it can pass a model. The development set is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored. The prompt was frozen again at `f488a05` on 9 December 2026 and both candidates had their one run on the version 2 held-out set. Both failed (see [Held-out run on version 2](#held-out-run-on-version-2-9-december-2026)). The cases are still sealed.
 
 ```
 library.json (25 invented songs)
@@ -122,6 +122,26 @@ Development runs, first run of three per case. Before is main at `16b82e4` (136 
 | qwen, constraints dropped  | 7            | 8           | 9           | 0         |
 
 qwen fixed d005, d031 and h022 and lost d002, d074 (a dropped genre exclusion), h033 and h047, so it is level on the old cases and drops one more constraint. gemma's one development miss on the old cases is h047: it answers with the words "the one about pausing" as a song title, through four wordings of a rule against it. A skip line beside the transport rules fixed h020 for gemma and made `qwen3.5:9b` press skip on "skip three songs" (d041), so the skip wording sits on the history line only.
+
+## Held-out run on version 2, 9 December 2026
+
+Colin: "Freeze and run". The prompt was frozen at `f488a05` (prompt and schema hash `9249fc83…` over the 15 recipe combinations) and each candidate had one run on the 56 sealed cases, with the GPUs free when the run started. Both failed.
+
+| Mark                 | Pass          | gemma4:12b-it-q4_K_M | qwen3.5:9b            |
+| -------------------- | ------------- | -------------------- | --------------------- |
+| Action and scope     | 95%           | 96.0% (48/50) PASS   | 86.0% (43/50) FAIL    |
+| Hard constraints     | 90%           | 82.0% (41/50) FAIL   | 74.0% (37/50) FAIL    |
+| Follow-ups keep      | 95%           | 8 of 8 PASS          | 8 of 8 PASS           |
+| Asks when ambiguous  | 80%           | 5 of 5 PASS          | 3 of 5 FAIL           |
+| Asks on a clear case | 5% or less    | 2.2% PASS            | 4.4% PASS             |
+| Warm p50 / p95       | 2.5 s / 5 s   | 0.61 s / 0.83 s PASS | 0.97 s / 1.19 s PASS  |
+| Cold load            | 30 s          | 7.75 s PASS          | 3.53 s PASS           |
+| Peak VRAM            | 14 GB         | 12.09 GB PASS        | 30.76 GB, not its own |
+| Hard gate            | no case fails | 6 cases FAIL         | 4 cases FAIL          |
+
+gemma's hard gate: h104 changed playback when it should not have, and h108, h121, h124, h126 and h127 dropped a constraint. qwen's: h108, h124, h126 and h127. gemma's other failing cases are h102, h103 and h128, and h117 passed its first run and failed the next two. qwen's VRAM reading is not the model's: the GPUs held 2.9 GB when its run started, so something else loaded during it.
+
+At the same commit gemma scored 98.6% on both marks on the 150 development cases with no constraint dropped. Action and scope carried over this time (86.8% on version 1's held-out set, 96.0% here). Hard constraints did not. Seven of gemma's nine failing cases also fail for qwen, four of them on exactly the same checks (h103, h108, h124, h127). On version 1 most cases that failed for both models were faults in the test. Whether that is so here is not known: the failing cases have not been read, and the set is still sealed. What happens to it is Colin's call.
 
 ## A case
 
