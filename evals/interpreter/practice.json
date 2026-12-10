@@ -167,11 +167,11 @@
         },
         "songs": ["s20"]
       },
-      "prompt": "pick a different genre",
+      "prompt": "change the genre, i'll choose which",
       "expect": {
         "action": "clarify",
         "ambiguous": true,
-        "note": "The person wants the genre changed and did not say to what."
+        "note": "The person wants the genre changed and will choose it, but has not said to what. Only a question can answer."
       }
     },
     {

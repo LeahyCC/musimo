@@ -268,7 +268,9 @@ class MusicBot(OllamaMixin):
         # Pause, resume and skip take no scope. A model that adds one ("skip this one" came
         # back with scope queue) still answered the request, so the scope is dropped here. Left
         # in, it put the queue's songs on the intent and the engine refused the skip.
-        if interp.action in {"pause", "resume", "skip"}:
+        # A refusal or a question runs no search either, so its scope means nothing too. A
+        # refusal filed with scope queue and no queue was turned into the "no queue" question.
+        if interp.action in {"pause", "resume", "skip", "unsupported", "clarify"}:
             return to_intent(interp, [], registry(*self.selector.active_recipes()))
 
         # A title with no open card is a new preview of those songs, not a refinement.

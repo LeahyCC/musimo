@@ -1,7 +1,7 @@
 {
   "file": "practice.json",
-  "sha256": "5025de543e684b03f4076ca9cf889e139f9eb35d488e568b81b1502a128b70f8",
+  "sha256": "700c4ba0ba0ee325b5da443a4f008085df2871548fe91b979867a55b335e0a08",
   "cases": 100,
-  "sealed": "2026-12-09",
-  "note": "Suite version 2, practice split. Written and labelled on 9 December 2026 by a session that did no prompt work and ran no model on it. The digest is of the parsed file (sorted keys, no spaces), so formatting cannot change it. Prompt work may run practice.json as often as it likes and never opens it. The seal does not limit runs: it makes any later edit to a case show. A changed case means a new seal, written by a session that does no prompt work."
+  "sealed": "2026-12-10",
+  "note": "Suite version 2, practice split. Written and labelled on 9 December 2026 by a session that did no prompt work and ran no model on it. The digest is of the parsed file (sorted keys, no spaces), so formatting cannot change it. Prompt work may run practice.json as often as it likes and never opens it. The seal does not limit runs: it makes any later edit to a case show. A changed case means a new seal, written by a session that does no prompt work. Sealed again on 10 December 2026 after an audit found one case open to two readings; that case was reworded, by a session that did no prompt work, and no other case changed."
 }
