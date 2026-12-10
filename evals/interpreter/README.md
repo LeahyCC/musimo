@@ -45,7 +45,7 @@ uv run python -m scripts.interpreter_eval --model qwen3.5:9b --split heldout
 uv run python -m scripts.interpreter_eval --model qwen3.5:9b --case d001 --case d044
 ```
 
-Options: `--ollama-url` (default `http://127.0.0.1:11434`), `--runs` (default 3), and `--case`, which may repeat. The model must be installed on that host.
+Options: `--ollama-url` (default `http://127.0.0.1:11434`), `--runs` (default 3), `--case`, which may repeat, and `--no-check`, which turns the chat's check call off (see [Check call](#check-call-10-december-2026)). The model must be installed on that host.
 
 The harness builds the 25 songs in a temporary folder and SQLite database, never the live one. It sends each case through `MusicBot.chat`, the same path the server uses, and scores the intent the engine received, not the reply text. It records the outgoing `/api/chat` controls, timings, VRAM and failing case ids. It never saves prompts or messages.
 
@@ -162,6 +162,62 @@ gemma's hard gate: h104 changed playback when it should not have, and h108, h121
 
 At the same commit gemma scored 98.6% on both marks on the 150 development cases with no constraint dropped. Action and scope carried over this time (86.8% on version 1's held-out set, 96.0% here). Hard constraints did not. Seven of gemma's nine failing cases also fail for qwen, four of them on exactly the same checks (h103, h108, h124, h127). On version 1 most cases that failed for both models were faults in the test. Whether that is so here is not known: the failing cases have not been read, and the set is still sealed. What happens to it is Colin's call.
 
+## Check call, 10 December 2026
+
+Prompt wording tuned on the development cases had stopped helping, so Colin agreed to try designs that are not wording, measured on the practice set ("Yes, do that", 9 December 2026). All runs are on main at `95cf1b7` with the same `practice.json`, and the first prompt's wording did not change. Five variants were built behind one switch, so the same code ran with and without each:
+
+| Variant     | How it works                                                                                                                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| check       | One more call after a valid answer, continuing the same messages: go through what was asked one thing at a time and return the whole answer                                                                                    |
+| check_items | The same, with a checklist (each thing asked, its field, right or not, and anything extra) written before the answer                                                                                                           |
+| crosscheck  | Where the request has a year or decade, a length with a unit, a count of songs, or "no", "not" or "without" before a name, and the answer has no field set for it, one repair call names what looks missing. Otherwise no call |
+| two_step    | A first call lists in short phrases what was asked, a second writes the answer from the request and that list                                                                                                                  |
+| notes       | One call: the answer schema gets an `asked` list as its first key, written before the rest and dropped before validation                                                                                                       |
+
+Every practice run, in order. Baseline is the bot as on main. Run 1 used 3 runs per case and the rest 1 (the score counts run 1 either way). Marks are of 89 scored cases. Runs 1 to 9 had another job on the GPUs part of the time, so their times are not the speed marks.
+
+| Run | Model | What                            | Action and scope | Hard constraints | Asks when ambiguous | Hard gate | Warm p50 / p95 |
+| --- | ----- | ------------------------------- | ---------------- | ---------------- | ------------------- | --------- | -------------- |
+| 1   | gemma | baseline (3 runs a case)        | 80 (89.9%)       | 74 (83.1%)       | 7 of 9              | 9         | 0.60 / 1.16 s  |
+| 2   | gemma | check (old fault cut, see note) | 81 (91.0%)       | 76 (85.4%)       | 7 of 9              | 7         | 1.90 / 2.90 s  |
+| 3   | gemma | crosscheck                      | 81 (91.0%)       | 73 (82.0%)       | 7 of 9              | 8         | 0.90 / 1.36 s  |
+| 4   | gemma | baseline                        | 78 (87.6%)       | 72 (80.9%)       | 6 of 9              | 8         | 0.59 / 0.83 s  |
+| 5   | gemma | check                           | 81 (91.0%)       | 77 (86.5%)       | 6 of 9              | 7         | 1.15 / 1.64 s  |
+| 6   | gemma | check_items                     | 81 (91.0%)       | 75 (84.3%)       | 7 of 9              | 10        | 1.79 / 2.54 s  |
+| 7   | gemma | two_step                        | 83 (93.3%)       | 77 (86.5%)       | 7 of 9              | 5         | 2.10 / 2.47 s  |
+| 8   | gemma | notes                           | 81 (91.0%)       | 74 (83.1%)       | 5 of 9              | 9         | 1.67 / 2.15 s  |
+| 9   | gemma | baseline                        | 81 (91.0%)       | 73 (82.0%)       | 7 of 9              | 7         | 1.17 / 1.60 s  |
+| 10  | gemma | check                           | 81 (91.0%)       | 77 (86.5%)       | 6 of 9              | 7         | 1.12 / 1.56 s  |
+| 11  | gemma | check, then crosscheck          | 81 (91.0%)       | 77 (86.5%)       | 6 of 9              | 7         | 1.12 / 1.60 s  |
+| 12  | qwen  | check                           | 71 (79.8%)       | 65 (73.0%)       | 5 of 9              | 12        | 1.77 / 2.32 s  |
+| 13  | qwen  | baseline                        | 71 (79.8%)       | 65 (73.0%)       | 5 of 9              | 12        | 0.92 / 1.13 s  |
+
+Note on run 2: it ran before the `truncated_history` fix (see [Run details](#run-details)), and lost one follow-up to it.
+
+The three baselines spread over 72 to 74 on hard constraints and 78 to 81 on action and scope, so two cases is noise. Paired with the baseline run just before it (4 and 5, 9 and 10), the check pass won by 5 and by 4 on hard constraints and did not lose on action and scope: better by the rule set for this work. It fixed p032, p063 and p073 in both clean runs. It asked on 6 of 9 ambiguous cases in both (baselines 6 and 7) and asked on 3 of 80 clear cases (baselines 2 and 3), still inside 5%. The other variants:
+
+- two_step matched the check on practice and had the fewest hard gate cases, but lost six development cases it had passed, all for one reason: being told every listed thing must be in the answer pushed it to a search with filters. "unpause" became unsupported, "write me a song" a search, the bare name "Choir" a genre, and "calmer" picked up an energy band or `similar_to_current` (d034, d051, d093, d094, h026, h046). It also costs a third more time than the check.
+- crosscheck rarely fires: no development case changed, and on practice it was level with the baseline. Added after the check (run 11) it changed no case.
+- notes lost four development cases (d015 dropped its length, a hard gate case) and asked less often when it should.
+- check_items was slower and no better. Two fault cases failed because the eval's fault injection writes into the outer object, not the answer (a harness limit, not a model miss).
+- qwen gets nothing from the check: it hands back the same answer on every practice case and fixes one development case (h048), for about 0.85 s more.
+
+Before and after, the bot as on main against the check pass on (practice: runs 4 and 9 against 5 and 10; development: 150 cases, first run):
+
+| Measure                | gemma before  | gemma after   | qwen before   | qwen after    | Pass mark |
+| ---------------------- | ------------- | ------------- | ------------- | ------------- | --------- |
+| Practice, action/scope | 78 and 81     | 81 and 81     | 71            | 71            | 95%       |
+| Practice, constraints  | 72 and 73     | 77 and 77     | 65            | 65            | 90%       |
+| Practice, hard gate    | 8 and 7       | 7 and 7       | 12            | 12            | 0         |
+| Dev, action/scope      | 98.6%         | 98.6%         | 88.1%         | 88.8%         | 95%       |
+| Dev, constraints       | 98.6%         | 98.6%         | 82.5%         | 82.5%         | 90%       |
+| Dev, hard gate         | 0             | 0             | 9             | 9             | 0         |
+| Warm p50 / p95, quiet  | 0.59 / 0.83 s | 1.08 / 1.33 s | 0.92 / 1.13 s | 1.77 / 2.32 s | 2.5 / 5 s |
+
+No development case gemma passed fails with the check on. In one earlier run with the old fault cut, d093 ("Choir") came back as a genre after the check, and in the next it passed: it sits on a tie. The gemma after times are a two-run development pass with the check on, started with both GPUs at 0% and no other model loaded (a game was open but idle). The before times are run 4, which match the card's quiet baseline (0.58 / 0.84 s). The qwen times are its practice runs 13 and 12, taken without checking the GPUs first.
+
+What ships: the check call, switched on for every chat (`MusicBot.check_pass`, `--no-check` in the eval). It still leaves gemma short of 90% on hard constraints on practice (86.5%), with 7 hard gate cases. The held-out set was not run: that is Colin's call.
+
 ## A case
 
 ```json
@@ -227,8 +283,8 @@ These were fixed before any run.
 - Song and proposal ids are fixed. A song's id is made from its key and a stored proposal's id from the case id (`fixed_id` in `scripts/interpreter_eval_library.py`), in place of the app's random ones. The model reads those ids in its context, and with random ids the same commit and model answered a case differently from one run to the next (`qwen3.5:9b` on d035, 7 December 2026). A case now sends the same request on every run, so one that still changes between runs is the model itself. Runs from before that date had random ids and can differ by a case.
 - Every song is measured, since 8 December 2026. The library has a fresh done row for each song under `tempo-beat-v1` and under the eval's own sound recipe, with a tempo (60 to 180 BPM), an energy and a three-number sound vector made from the song's key (`fixed_measurement` in `scripts/interpreter_eval_library.py`). Nothing is analysed and the values mean nothing about the songs: they are the same on every run and spread out, so "calmer", "faster", a tempo band and a BPM range each match some songs and not others. The rows are read only while a case has that recipe on, and the model is never shown them, so no request changed. Before this the library had no rows, and the engine refused a correct comparison with the playing song ("The reference song has not been measured"), so a case with a recipe on (d034) failed for every model. Runs from before that date score those cases as refused. The sound recipe's text encoder is still a stand-in that gives every phrase the same vector, so a case that describes a sound gets a list but not a meaningful order.
 - The runner sets `music_bot_context_cap` to 8192 in its temporary settings, so the app's model-sized context (up to 32768) does not change the request. It ignores any `MUSIMO_*` variables in your shell.
-- Faults are injected by a transport in front of Ollama, so `interpreter.py` and `music_bot.py` are not changed to fake them. The faults that replace the model's answer replace the one repair too, so a fault case shows that a bad answer ends in a usable reply, never that the repair works. The repair call carries the schema since 8 December 2026, so the transport tells the two apart by order: the first chat call of a case is the interpreter's own.
-- The `truncated_history` fault cuts the chat history and nothing else, since 8 December 2026. It removes the messages between the system message and the last user message and leaves the context data alone, `previous` included, as the app does (`_fitted_messages` in `backend/library/bot_ollama.py` trims the history and never drops `previous`). Before this it set `previous` to null, so h052 asked the model to keep filters it was never shown and failed for every model. The runner sends no chat history for any case, so the fault now changes nothing in the request and h052 is a plain follow-up. No pass mark changes.
+- Faults are injected by a transport in front of Ollama, so `interpreter.py` and `music_bot.py` are not changed to fake them. The faults that replace the model's answer replace the one repair or check call too, so a fault case shows that a bad answer ends in a usable reply, never that the repair works. The repair call carries the schema since 8 December 2026, and so does the check call, so the transport tells them apart by order: the first chat call of a case is the interpreter's own.
+- The `truncated_history` fault cuts the chat history and nothing else, since 8 December 2026. It removes the messages between the system message and the last user message and leaves the context data alone, `previous` included, as the app does (`_fitted_messages` in `backend/library/bot_ollama.py` trims the history and never drops `previous`). Before this it set `previous` to null, so h052 asked the model to keep filters it was never shown and failed for every model. The runner sends no chat history for any case, so the fault now changes nothing in the request and h052 is a plain follow-up. No pass mark changes. Since 10 December 2026 the cut ends at the message holding the context data, so a check or repair call keeps the request, the first answer and its note. Before, it kept only the first and last message, so a second call in a `truncated_history` case saw the note alone, with no request: the check pass then failed h052 and one practice follow-up, and a repair there would have too.
 - Timed cases call `MusicBot.chat` in process, which is the server clock the gates mean, including the hop to Ollama. `X-Musimo-Listener` is needed only on the HTTP route: a missing or unknown header on `/api/music-bot/chat` is a 401 (`tests/test_interpreter_eval.py`).
 - VRAM is read from `nvidia-smi` (idle, then peak), not `/api/ps`. `/api/ps` is used only for the no-CPU-offload check, which passes when `size_vram` equals `size`. Without `nvidia-smi` the VRAM gate is skipped and the report says so.
 - Most cases cover more than one area. Every area in `covers` appears in every split.

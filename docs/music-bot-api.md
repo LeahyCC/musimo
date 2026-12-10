@@ -296,7 +296,7 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 
 ## The chat route
 
-`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output`, at most one repair call (see [The repair call](#the-repair-call)), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
+`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output`, one more call (a check of a valid answer, see [The check call](#the-check-call), or a repair of a broken one, see [The repair call](#the-repair-call)), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
 
 - `scope` (`library`, `proposal` or `queue`), when set, replaces the model's reading of the words.
 - The server's shown-song memory replaces any `shown_ids` in the body.
@@ -344,10 +344,26 @@ The prompt (`bot_prompts.py`) lists every key with its empty value. Its examples
 
 Rules added on 9 December 2026, each from a development miss: a decade sets both years and "70s" is never a length; a follow-up's new decade replaces both years; not played within a time (today, a week, a month), or "skip" what was played in it, is `exclude_played_days` alone, with `history` left at `any`; "calmer" sets only `energy_compared`; "the X one" picks from the open list (scope `proposal`) and "queued" or "up next" from the queue (scope `queue`); a song dropped by its place in the list is a `remove` of only that song. Two examples were added (a named song with its artist, music like the playing song from other years) and one was extended (taking an exclusion back and naming a decade in one message). The prompt is about 10,200 characters with the recipes off, up from 9,600, so the context test's band of shown songs moved (see `test_a_real_sized_chat_fits_8192_at_the_measured_rates`). The skip wording sits on the history line on purpose: any skip line beside the transport rules made `qwen3.5:9b` press skip on "skip three songs", and "skip X" on the `exclude_artists` line cost gemma "no podcasts".
 
+### The check call
+
+**What it does:** a valid first answer gets one more call that checks it against the request, one asked-for thing at a time, and returns the whole corrected answer, or the same one. **What it costs:** about 0.5 s on every chat that reaches the model. On `gemma4:12b-it-q4_K_M` with the GPUs quiet, warm p50 went from 0.59 s to 1.08 s and p95 from 0.83 s to 1.33 s (marks: 2.5 s and 5 s).
+
+```text
+first answer valid ──> check call ──> valid: to_intent with the checked answer
+                                      failed, cut off or invalid: to_intent with the first answer
+```
+
+`MusicBot._check` (`music_bot.py`) sends the first call's messages again with two added: the first answer (its first 1,500 characters) as the assistant turn and `CHECK_NOTE` (`bot_prompts.py`). The format, `num_predict` (400) and every other setting are the repair call's. Continuing the same messages lets Ollama reuse its cached work on them, so only the note and the new answer cost time, and the cached start the next chat needs is not thrown away.
+
+- Every valid first answer is checked, whatever its action. A repaired answer is not checked, so a chat makes at most two model calls.
+- The first answer stands whenever the check fails, times out, stops at its token limit or comes back invalid. A check never makes a chat fail.
+- Why: on 10 December 2026 prompt wording tuned on the development cases had stopped helping. On the sealed practice set it took gemma from 72 and 73 of 89 to 77 and 77 on hard constraints in two paired runs, with no loss on action and scope and none on the 150 development cases. `qwen3.5:9b` almost always hands its answer back unchanged: no gain, about 0.85 s more. The runs are in the [eval README](../evals/interpreter/README.md#check-call-10-december-2026).
+- `MusicBot.check_pass` turns it off. The 2A eval's `--no-check` uses that to measure the bot without it.
+
 ### The repair call
 
 ```text
-first answer valid ───────────────────────────> to_intent
+first answer valid ───────────────────────────> check call (above)
 first answer cut off at the 1,200 token limit ─> "could not be read", no second call
 any other invalid answer ──> one repair call ──> valid: to_intent
                                                  still invalid: "could not be read"
@@ -363,7 +379,7 @@ any other invalid answer ──> one repair call ──> valid: to_intent
 | The rule        | `broken_rules` in `interpreter.py`: up to three faults as `where: what`, such as `filters: Value error, Year range is reversed`. It never quotes the answer.                  |
 | Everything else | The first call's: `temperature`, `seed`, `num_ctx`, `think`, `keep_alive`.                                                                                                    |
 
-- There is never a second repair. A repaired answer goes through the same validation and `to_intent` as a first answer, and a bad one never searches or changes playback.
+- There is never a second repair, and a repaired answer is not checked. A repaired answer goes through the same validation and `to_intent` as a first answer, and a bad one never searches or changes playback.
 - An answer that stopped at the token limit (`done_reason: "length"`) is not repaired. It has already taken several seconds. That a second try would run on again is a judgement, not a measurement: no such answer has turned up to test.
 - Why the request is sent again: until 8 December 2026 the repair call saw only the broken answer, with the schema pasted into a system message and no `format`. Measured that day by breaking a real first answer eight ways on `gemma4:12b-it-q4_K_M` and `qwen3.5:9b`: gemma turned prose and a cut-off answer into a search that had lost or changed the lengths asked for, both models copied a reversed range or a length set twice back unchanged, and qwen wrote the schema out to the 1,200 token limit (6.2 s) on four of the eight. The call now fixes all eight on both models in 0.6 to 1.1 s.
 
@@ -378,7 +394,7 @@ any other invalid answer ──> one repair call ──> valid: to_intent
 | Every response                |          | Capped at 128 KiB. No redirects, no retries. |
 
 - `think: false` is sent only when `/api/show` allows it: `thinking.values` includes `false`, or the model has the `thinking` capability with no `thinking` metadata. Otherwise the model default stays.
-- Every chat sends `keep_alive: "60s"`. `num_ctx` comes from `/api/show` (the Modelfile's `num_ctx`, raised to 8192 or the trained length; else `*.context_length`; else 8192), capped by `music_bot_context_cap` (default 32768). The repair call sends the same value, so Ollama keeps one loaded copy.
+- Every chat sends `keep_alive: "60s"`. `num_ctx` comes from `/api/show` (the Modelfile's `num_ctx`, raised to 8192 or the trained length; else `*.context_length`; else 8192), capped by `music_bot_context_cap` (default 32768). The check and repair calls send the same value, so Ollama keeps one loaded copy.
 - The prompt is estimated at two characters a token, song ids at one. When it would not fit with room for the 1,200-token answer, the bot halves the shown songs, then the upcoming songs, then drops the oldest history.
 - A refusal from Ollama puts its `error` text in the chat message. The log gets the status, the first 500 characters of the body, the top-level keys and the format schema, never the messages.
 - A loopback address while Musimo runs in Docker gets a hint to use `http://host.docker.internal:11434` (see [settings](settings.md)).

@@ -43,6 +43,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--case", action="append", help="Run only these case ids (repeatable).")
+    parser.add_argument(
+        "--no-check",
+        action="store_true",
+        help="Turn the chat's check call off, to measure the bot without it.",
+    )
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error("--runs must be at least 1")
