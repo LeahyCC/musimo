@@ -103,14 +103,18 @@ def _outcome(result: dict[str, object], error: str | None) -> str | None:
     return None
 
 
-def reply_text(result: dict[str, object]) -> dict[str, object]:
+def reply_text(result: dict[str, object], split: str = "dev") -> dict[str, object]:
     """What the reply said, kept so a failed case can be read back.
 
     Only the reply's own words: the summary the chat shows, the model's explanation on a
     clarify or unsupported reply, and a typed error code. Never the prompt or the messages.
+    A practice run keeps the typed code alone: the summary and the reason can echo a request,
+    and prompt work runs that split many times without ever reading a case.
     """
     intent = _as_dict(result.get("intent"))
     error = _as_dict(result.get("error"))
+    if split == "practice":
+        return {"error_code": str(error.get("code") or "") or None}
     return {
         "summary": str(result.get("summary") or "") or None,
         "reason": str(intent.get("explanation") or "") or None,

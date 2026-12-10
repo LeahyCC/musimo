@@ -1,6 +1,7 @@
 """A whole run's scores counted against the 2A pass marks."""
 
 import statistics
+from collections import Counter
 from typing import cast
 
 # docs/v2-gates.md, 2A pass marks. Hard gates are all-or-nothing; quality is a rate.
@@ -173,7 +174,7 @@ def summarize(report: dict[str, object]) -> dict[str, object]:
             else peak_gb is not None and peak_gb <= GATES["vram"] and vram.get("no_cpu_offload")
         ),
     }
-    return {
+    summary: dict[str, object] = {
         "rates": rates,
         "timing": timing,
         "vram_gb": peak_gb,
@@ -190,3 +191,19 @@ def summarize(report: dict[str, object]) -> dict[str, object]:
             "clear_question": [clear_bad, clear_total],
         },
     }
+    if report.get("split") == "practice":
+        summary["failed_checks"] = failed_checks(rows)
+    return summary
+
+
+def failed_checks(rows: list[dict[str, object]]) -> dict[str, int]:
+    """How many cases failed each check on their scored run, most failed first.
+
+    A practice run reports this so prompt work can tell what kind of rule it is losing on
+    (say `filter:year_to`) without a case's words. Counts, not ids, so the ids it already has
+    cannot be lined up with a rule to guess a request."""
+    counted: Counter[str] = Counter()
+    for row in rows:
+        score = cast(dict[str, object], row.get("score") or {})
+        counted.update(set(cast(list[str], score.get("failures") or [])))
+    return dict(sorted(counted.items(), key=lambda item: (-item[1], item[0])))

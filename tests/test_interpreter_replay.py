@@ -14,9 +14,9 @@ It cannot catch a label that is wrong about what the person meant. A label that 
 or a refusal is passed by a question or a refusal, so h053, h054, h056 and h019 replayed clean
 under their version 1 labels.
 
-The held-out file is replayed too. A failure then names only the case id and the check, an error
-names only the case id and the error's type, and logging is off while it runs, so no case text
-reaches the output.
+The held-out and practice files are replayed too. A failure then names only the case id and the
+check, an error names only the case id and the error's type, and logging is off while they run, so
+no case text reaches the output.
 """
 
 import asyncio
@@ -177,8 +177,8 @@ async def replay_in(
 ) -> dict[str, list[str]]:
     """Each case's failed checks after its perfect answer, by case id. Empty when it passed.
 
-    `sealed` is for held-out cases: an error in one becomes a failed check naming only the
-    error's type, since its message or traceback could quote the case."""
+    `sealed` is for held-out and practice cases: an error in one becomes a failed check naming
+    only the error's type, since its message or traceback could quote the case."""
     failures: dict[str, list[str]] = {}
     for case in cases:
         if not sealed:
@@ -222,7 +222,7 @@ async def replay(cases: list[dict[str, object]], sealed: bool = False) -> dict[s
 
 @contextmanager
 def quiet() -> Iterator[None]:
-    """No logging while cases run, so nothing from a held-out case can reach the output."""
+    """No logging while cases run, so nothing from a held-out or practice case is printed."""
     logging.disable(logging.CRITICAL)
     try:
         yield
@@ -263,6 +263,16 @@ class ReplayTests(unittest.TestCase):
         with quiet():
             failures = asyncio.run(replay(split_cases("heldout"), sealed=True))
         # Only ids and check names: a held-out case's words must not reach the output.
+        self.assertEqual(unexpected(failures), {})
+
+    def test_every_practice_case_can_be_passed(self) -> None:
+        if not (SUITE / "practice.json").exists():
+            self.skipTest("There is no practice.json.")
+        cases = split_cases("practice")
+        with quiet():
+            failures = asyncio.run(replay(cases, sealed=True))
+        self.assertEqual(len(failures), len(cases))
+        # Only ids and check names: prompt work never reads a practice case.
         self.assertEqual(unexpected(failures), {})
 
 

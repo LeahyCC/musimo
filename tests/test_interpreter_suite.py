@@ -8,6 +8,10 @@ Suite version 2 folded version 1's opened held-out cases into dev.json on 8 Dece
 new heldout.json was written and sealed the same day. A failure on a held-out case names only the
 case id and the check, so no prompt or label reaches the output, and no held-out prompt may repeat
 a development one.
+
+practice.json, added on 9 December 2026, is a third set that prompt work runs as often as it likes
+and never reads. Its cases are checked the same way as the held-out ones: a failure names only the
+case id and the check, and no practice prompt may repeat a development or held-out one.
 """
 
 import hashlib
@@ -169,12 +173,20 @@ def wording(prompt: str) -> str:
 
 HELDOUT = SUITE / "heldout.json"
 SEAL = SUITE / "seal.json"
-# Only the splits that exist, so the held-out checks skip, and say why, if heldout.json is gone.
+PRACTICE = SUITE / "practice.json"
+PRACTICE_SEAL = SUITE / "practice.seal.json"
+# The splits prompt work never reads. A failure on one of their cases names only the id and check.
+UNREAD = {"heldout", "practice"}
+# Only the splits that exist, so the held-out and practice checks skip, and say why, if a file is
+# gone.
 SPLITS: dict[str, Split] = {
     name: cast(Split, read(f"{name}.json"))
-    for name in ("dev", "heldout")
+    for name in ("dev", "heldout", "practice")
     if (SUITE / f"{name}.json").exists()
 }
+# Each split's id letter. The development split keeps version 1's held-out ids (h001 to h056), so
+# a run can still be read against the 8 December 2026 results.
+PREFIXES = {"dev": ("d", "h"), "heldout": ("h",), "practice": ("p",)}
 SONGS = {
     str(song["key"]): song
     for song in cast(dict[str, list[dict[str, object]]], read("library.json"))["songs"]
@@ -186,9 +198,9 @@ CASES = [(split, case) for split, data in SPLITS.items() for case in data["cases
 class InterpreterSuiteTests(unittest.TestCase):
     @contextmanager
     def checking(self, split: str, case: Case, check: str, **shown: object) -> Iterator[None]:
-        """One check on one case. A held-out failure names only the case id and the check, so
-        no prompt or label reaches the output. A development failure shows everything."""
-        if split != "heldout":
+        """One check on one case. A held-out or practice failure names only the case id and the
+        check, so no prompt or label reaches the output. A development failure shows everything."""
+        if split not in UNREAD:
             with self.subTest(case=case.get("id"), check=check, **shown):
                 yield
             return
@@ -207,16 +219,17 @@ class InterpreterSuiteTests(unittest.TestCase):
         if "heldout" in SPLITS:
             held = len(SPLITS["heldout"]["cases"])
             self.assertTrue(45 <= held <= 60, held)
+        if "practice" in SPLITS:
+            # About 100, agreed by Colin on 9 December 2026.
+            practice = len(SPLITS["practice"]["cases"])
+            self.assertTrue(90 <= practice <= 110, practice)
 
     def test_ids_are_unique_and_name_their_split(self) -> None:
         seen: set[str] = set()
         for split, case in CASES:
             self.assertNotIn(case["id"], seen)
             seen.add(case["id"])
-            # The development split keeps version 1's held-out ids (h001 to h056), so a run
-            # can still be read against the 8 December 2026 results.
-            prefixes = ("d", "h") if split == "dev" else ("h",)
-            self.assertTrue(case["id"].startswith(prefixes), case["id"])
+            self.assertTrue(case["id"].startswith(PREFIXES[split]), case["id"])
 
     def test_every_case_uses_only_the_documented_fields(self) -> None:
         for split, case in CASES:
@@ -354,7 +367,7 @@ class InterpreterSuiteTests(unittest.TestCase):
                     self.assertTrue(matches(after[name], before[name]), name)
 
     def test_every_area_is_in_every_split(self) -> None:
-        # With a heldout.json beside dev.json this checks both, as version 1 did.
+        # With heldout.json and practice.json beside dev.json this checks all three.
         for split, data in SPLITS.items():
             covered = {tag for case in data["cases"] for tag in case["covers"]}
             with self.subTest(split=split):
@@ -380,6 +393,34 @@ class InterpreterSuiteTests(unittest.TestCase):
             case["id"] for case in SPLITS["heldout"]["cases"] if wording(case["prompt"]) in seen
         ]
         # Ids only: a held-out prompt must not reach the output.
+        self.assertEqual(repeated, [])
+
+    def test_a_practice_file_matches_its_seal(self) -> None:
+        # Practice runs are not limited. The seal is there so any later edit to a case shows.
+        if not PRACTICE.exists():
+            self.assertFalse(PRACTICE_SEAL.exists(), "practice.seal.json is there but not the file")
+            self.skipTest("There is no practice.json.")
+        self.assertTrue(PRACTICE_SEAL.exists(), "practice.json has no practice.seal.json beside it")
+        seal = cast(Seal, read("practice.seal.json"))
+        self.assertEqual(seal["file"], "practice.json")
+        self.assertEqual(digest(seal["file"]), seal["sha256"])
+        self.assertEqual(len(SPLITS["practice"]["cases"]), seal["cases"])
+
+    def test_no_practice_prompt_repeats_a_development_or_held_out_prompt(self) -> None:
+        # The practice set predicts the held-out score on requests nobody tuned on, so none of
+        # its prompts may be one prompt work has read, or one the held-out set already asks.
+        if "practice" not in SPLITS:
+            self.skipTest("There is no practice.json.")
+        seen = {
+            wording(case["prompt"])
+            for name in ("dev", "heldout")
+            if name in SPLITS
+            for case in SPLITS[name]["cases"]
+        }
+        repeated = [
+            case["id"] for case in SPLITS["practice"]["cases"] if wording(case["prompt"]) in seen
+        ]
+        # Ids only: a practice prompt must not reach the output.
         self.assertEqual(repeated, [])
 
 

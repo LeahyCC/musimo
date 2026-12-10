@@ -2,25 +2,28 @@
 
 The labelled prompts that 2A candidates are judged on. The pass marks are in [docs/v2-gates.md](../../docs/v2-gates.md). No run results are committed; reports stay in the git-ignored `reports/` folder.
 
-Version 2 is a development set of 150 cases and a sealed held-out set of 56. 136 development cases and the held-out set were made on 8 December 2026, and d081 to d094 on 9 December 2026 (see [Prompt round 3](#prompt-round-3-9-december-2026)). The development set holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). The new held-out set was written and sealed the same day by a session that did no prompt work (see [The seal](#the-seal)). Only a run on it can pass a model. The development set is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored. The prompt was frozen again at `f488a05` on 9 December 2026 and both candidates had their one run on the version 2 held-out set. Both failed (see [Held-out run on version 2](#held-out-run-on-version-2-9-december-2026)). The cases are still sealed.
+Version 2 is a development set of 150 cases, a sealed practice set of 100 and a sealed held-out set of 56. 136 development cases and the held-out set were made on 8 December 2026, and d081 to d094 on 9 December 2026 (see [Prompt round 3](#prompt-round-3-9-december-2026)). The development set holds version 1's 80 development cases and its 56 held-out cases, which were opened that day after both candidates failed them (see [Version 1](#version-1)). The new held-out set was written and sealed the same day by a session that did no prompt work (see [The seal](#the-seal)). Only a run on it can pass a model. The development set is the baseline for prompt work. The first runs on version 2, on 8 December 2026 (main at `fcfe115` with the version 2 files): `gemma4:12b-it-q4_K_M` passes the five quality marks on these cases (95.3% on action and scope, 93.0% on hard constraints) and still drops a constraint in three cases; `qwen3.5:9b` misses three marks. The numbers are in the comments on [issue #179](https://github.com/LeahyCC/musimo/issues/179) and its pull requests, because reports are git ignored. The prompt was frozen again at `f488a05` on 9 December 2026 and both candidates had their one run on the version 2 held-out set. Both failed (see [Held-out run on version 2](#held-out-run-on-version-2-9-december-2026)). The cases are still sealed.
 
 ```
 library.json (25 invented songs)
 dev.json (150 cases) ─────── prompt work, any time
+practice.json (100 cases) ── practice.seal.json ── never read by prompt work, run any time, scores only
 heldout.json (56 cases) ── seal.json ── never read by prompt work, run once per frozen prompt
                                      │
 interpreter_eval ──────── MusicBot.chat ── Ollama ─────────> score the intent ──> reports/
 test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case must pass
 ```
 
-| File           | What it is                                                                                     |
-| -------------- | ---------------------------------------------------------------------------------------------- |
-| `library.json` | 25 invented songs the cases refer to by key (`s01` to `s25`)                                   |
-| `dev.json`     | 150 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
-| `heldout.json` | 56 sealed held-out cases, `h101` to `h156`. Not read by prompt work                            |
-| `seal.json`    | The SHA-256 of `heldout.json`, its case count and the date it was sealed                       |
+| File                 | What it is                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------- |
+| `library.json`       | 25 invented songs the cases refer to by key (`s01` to `s25`)                                   |
+| `dev.json`           | 150 development cases, for prompt work. `h001` to `h056` are version 1's opened held-out cases |
+| `practice.json`      | 100 sealed practice cases, `p001` to `p100`. Run by prompt work, never read by it              |
+| `practice.seal.json` | The SHA-256 of `practice.json`, its case count and the date it was sealed                      |
+| `heldout.json`       | 56 sealed held-out cases, `h101` to `h156`. Not read by prompt work                            |
+| `seal.json`          | The SHA-256 of `heldout.json`, its case count and the date it was sealed                       |
 
-`tests/test_interpreter_suite.py` checks the labels: every expected filter passes the engine's own `Filters` model, every song key is in the library, a follow-up's kept fields match the previous request, every area is in every split, no held-out prompt repeats a development one (case, spacing and punctuation ignored), and `heldout.json` matches its seal. A failure on a held-out case names only its id and the check. `test_the_prompt_has_not_seen_the_held_out_set` in `tests/test_interpreter_adapter.py` fails, naming only the case id, if the chat prompt holds the whole wording of a held-out request.
+`tests/test_interpreter_suite.py` checks the labels: every expected filter passes the engine's own `Filters` model, every song key is in the library, a follow-up's kept fields match the previous request, every area is in every split, no held-out prompt repeats a development one and no practice prompt repeats a development or held-out one (case, spacing and punctuation ignored), and `heldout.json` and `practice.json` match their seals. A failure on a held-out or practice case names only its id and the check. `test_the_prompt_has_not_seen_the_held_out_set` and `test_the_prompt_has_not_seen_the_practice_set` in `tests/test_interpreter_adapter.py` fail, naming only the case id, if the chat prompt holds the whole wording of a held-out or practice request.
 
 `tests/test_interpreter_replay.py` checks that every case can be passed at all (see [Every case can be passed](#every-case-can-be-passed)).
 
@@ -29,6 +32,10 @@ test_interpreter_replay ─ MusicBot.chat ── perfect answer ─> every case 
 ```sh
 # Development split, against the local Ollama Musimo already calls.
 uv run python -m scripts.interpreter_eval --model qwen3.5:9b --split dev
+
+# The practice split, as often as prompt work likes. Its seal is checked first, logging is off,
+# and the report holds no case or reply text (see The practice set).
+uv run python -m scripts.interpreter_eval --model qwen3.5:9b --split practice
 
 # The held-out split, once per candidate, after its prompt is frozen. The seal is checked first,
 # and logging is off while it runs so no sealed request reaches the terminal.
@@ -42,7 +49,7 @@ Options: `--ollama-url` (default `http://127.0.0.1:11434`), `--runs` (default 3)
 
 The harness builds the 25 songs in a temporary folder and SQLite database, never the live one. It sends each case through `MusicBot.chat`, the same path the server uses, and scores the intent the engine received, not the reply text. It records the outgoing `/api/chat` controls, timings, VRAM and failing case ids. It never saves prompts or messages.
 
-The report is `evals/interpreter/reports/<date>-<model>.json` with a Markdown table beside it: git SHA, model digest, settings, each measure against its pass mark, and the failing cases. For each reply the JSON keeps its summary, the model's reason and any error code; on the dev split, a reply that failed validation also keeps the error and the raw reply (cut to 1000 characters). A held-out table shows only error codes, since a reply can echo a sealed prompt.
+The report is `evals/interpreter/reports/<date>-<split>-<model>.json` with a Markdown table beside it: git SHA, model digest, settings, each measure against its pass mark, and the failing cases. The split is in the name since 9 December 2026, so a practice run never overwrites a development or held-out report of the same day and model; older reports are named `<date>-<model>`. For each reply the dev and held-out JSON keep its summary, the model's reason and any error code; on the dev split, a reply that failed validation also keeps the error and the raw reply (cut to 1000 characters). A held-out table shows only error codes, since a reply can echo a sealed prompt. The held-out JSON still keeps the summary and the reason, as it did before the practice set: it is read once, after the run that decides. A practice report keeps much less (see [The practice set](#the-practice-set)).
 
 ## Where the code is
 
@@ -68,7 +75,7 @@ A case that fails it cannot be passed by any model, so the label, the harness or
 
 It cannot catch a label that is wrong about what the person meant. A label that wants a question or a refusal is passed by a question or a refusal, so h019, h053, h054 and h056 replayed clean under their version 1 labels. Those were found by reading the failures. It also cannot catch a label that names a song the model has no way to name: h047 described a song without its title. The suite test checks for that now.
 
-`heldout.json` is replayed too. A failure then names the case id and the failed check only, an error names the case id and the error's type, and logging is off while it runs.
+`heldout.json` and `practice.json` are replayed too. A failure then names the case id and the failed check only, an error names the case id and the error's type, and logging is off while it runs.
 
 ## The seal
 
@@ -83,6 +90,18 @@ A session doing prompt work must not:
 The evaluator opens `heldout.json` once per candidate, after that candidate's prompt is frozen, and checks the digest in `seal.json` first. The digest is of the parsed JSON (sorted keys, no spaces), so a formatter cannot break it and any change to a case does. A change to a held-out case means a new suite version and a new seal, never an edit in place.
 
 Without `heldout.json`, `--split heldout` stops with a message, and the suite and replay tests skip their held-out checks and say why.
+
+## The practice set
+
+Added on 9 December 2026. Two prompt rounds had scored about 98% on the development cases and about 84% on hard constraints on the held-out ones. The development set had been tuned on, so it could not show whether a change helps on new requests, and the held-out set may run only once per frozen prompt. Colin agreed to a third set: "Yes, do that".
+
+`practice.json` has 100 cases, `p001` to `p100`, written and labelled by a session that did no prompt work and ran no model on them. Its spread across the areas follows the held-out set's, since it exists to predict the held-out score, and 9 cases are truly ambiguous, the held-out share. Every wording is new: none repeats a development or held-out prompt. Every case replays clean. A second labelling, done blind from this README, the contract and the library, differed on 9 cases, all in the shape of the label only, so no label changed. Two rules the labels had followed without this README stating them are now written down, under `filters` and `songs` in [A case](#a-case).
+
+- Prompt work may run `--split practice` as often as it likes, on all cases or with `--case`. It must never open, print, search or summarise `practice.json`, and never read a case's text by any other route.
+- The report, `.json` and `.md`, holds for each case only its id, its fault, the failed check names, whether the runs agreed, and for each run the reply's action, scope and typed error code and the timings. It leaves out the reply's summary, the model's reason, the raw reply, the validation error, the exception text and the song ids. The summary block stays: the pass-mark table, the failing and hard gate ids, and how many cases failed each check (`failed_checks`, also printed at the end of the run).
+- A practice score never passes a model. Only the held-out run does.
+- The more the practice score is used to choose between changes, the more the prompt is fitted to these 100 cases without anyone reading them, and the score drifts upward. It is a guide, not proof. The sealed held-out run stays the only proof.
+- `practice.seal.json` holds the digest, made the same way as the held-out seal. It does not limit runs: it makes any later edit to a case show, and `--split practice` stops if the file no longer matches. A changed case needs a new seal, written by a session that does no prompt work.
 
 ## Version 1
 
@@ -181,12 +200,12 @@ What the request means, in `expect`:
 
 - `action`: `search`, `edit`, `pause`, `resume`, `skip`, `clarify` or `unsupported`.
 - `scope`: `library` (the default), `proposal` or `queue`. A follow-up is `proposal` when it points at the open list ("the ones", "from that", "of these"). One that only changes a filter is a new `library` search with the earlier filters carried over. A request for named songs ("play Rock Bottom") is `proposal` too: `to_intent` answers it as a preview of just those songs, so the label must say so.
-- `filters`: the merged filters the engine should get, in the version 7 contract's field names (`backend/library/engine_contract.py`). For a follow-up this is the whole state after it, not just what changed. An album named with its artist sets both `artists` and `albums` (d078): the artist is part of what was asked for.
+- `filters`: the merged filters the engine should get, in the version 7 contract's field names (`backend/library/engine_contract.py`). For a follow-up this is the whole state after it, not just what changed. An album named with its artist sets both `artists` and `albums` (d078): the artist is part of what was asked for. Years are inclusive: a decade sets both ends, one year sets both to it, "before 1985" is `year_to` 1984 with no `year_from`, "after 1985" is `year_from` 1986, and "since 1985" is `year_from` 1985. The edge is left out only when the words say so.
 - `keeps`: for a follow-up, the fields it must carry over unchanged. These score "Follow-ups keep untouched constraints".
 - `drops`: for a follow-up, earlier fields the person withdrew, which go back to the default. Every earlier filter is kept, changed or dropped, and the test checks none is just lost.
-- `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
+- `songs`: the songs the request names, after lookup: a song to compare with ("songs like Night Bus by Orchard") or one asked for by name ("play Rock Bottom"). A song to compare with also sets the comparison in `filters`: `similar_to_current` for "like", or `energy_compared` or `tempo_compared` with the recipe on. The contract has no title field, so the 2A adapter turns a named song into a one-song preview through `context.proposal_ids`.
 - `edit`: an edit of the open proposal. `another` (with `pinned` songs kept in order), `add` with a `count`, or `remove` with `ids`. An edit label has no `filters` or `keeps`: the server carries every filter over untouched, and the scorer checks that.
-- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Eight development cases are (d004, d007, d032, d071, d072, d093, h005, h055), and five held-out cases.
+- `ambiguous`: true where a question is the only right answer. Every `clarify` is ambiguous and nothing else is. Eight development cases are (d004, d007, d032, d071, d072, d093, h005, h055), five held-out cases and nine practice cases.
 - `outcome`: for an outage, the replies that count as usable. `template` (a neutral reply saying what failed), `retry` (a clear retry offer) or `control` (the command still ran). `control` can only be the label when the request is, word for word, one of the six commands the server answers before any model call: "pause", "stop", "resume", "carry on", "skip" or "skip this" (`_TRANSPORT_PROMPTS` in `backend/library/bot_plan.py`; case, spacing and a final full stop or exclamation mark are ignored). Any other way of saying it needs the model, so with the model offline it ends as a failure reply, not `control`.
 - `note`: why, where the label is not obvious.
 
