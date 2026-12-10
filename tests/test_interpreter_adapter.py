@@ -445,6 +445,129 @@ class AlbumAndGenreExclusionTests(unittest.TestCase):
         assert isinstance(result, Intent)
         self.assertEqual(result.filters.albums, ["Low Tide", "The Long Hour"])
 
+    def test_an_artist_filter_loses_a_leading_the_the_artist_does_not_have(self) -> None:
+        # "the Harbor Static album Low Tide": models keep the "the", and the artist filter
+        # then matched nothing, so the search came back empty.
+        interp = Interpretation(
+            action="search",
+            filters=FilterSet(artists=["the Harbor Static"], albums=["Low Tide"]),
+        )
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, ["Harbor Static"])
+        self.assertEqual(result.filters.albums, ["Low Tide"])
+
+    def test_a_named_songs_artist_loses_a_leading_the_the_artist_does_not_have(self) -> None:
+        # "Intro by the Harbor Static" came back as "I couldn't find Intro by the Harbor Static".
+        interp = Interpretation(
+            action="search", named_songs=[NamedSong(title="Intro", artist="the Harbor Static")]
+        )
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.scope, "proposal")
+        self.assertEqual(result.context.proposal_ids, ["tr-0000000000000012"])
+
+    def test_a_leading_the_picks_one_of_two_songs_with_the_same_title(self) -> None:
+        interp = Interpretation(
+            action="search", named_songs=[NamedSong(title="Night Bus", artist="The Orchard")]
+        )
+        result = to_intent(interp, CATALOGUE, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.context.proposal_ids, ["tr-0000000000000001"])
+
+    def test_an_artist_whose_name_starts_with_the_keeps_it(self) -> None:
+        catalogue = [*ALBUMS, AlbumSong("Episode 2", "Long Hour", "tr-0000000000000018", "Two")]
+        filtered = Interpretation(action="search", filters=FilterSet(artists=["the Long Hour"]))
+        result = to_intent(filtered, catalogue, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, ["the Long Hour"])
+        # A real artist with no song of that title still gets the question, not the other one.
+        named = Interpretation(
+            action="search", named_songs=[NamedSong(title="Episode 2", artist="The Long Hour")]
+        )
+        reply = to_intent(named, catalogue, fake_registry())
+        assert isinstance(reply, Reply)
+        self.assertIn("couldn't find", reply.explanation)
+
+    def test_a_bare_name_with_a_leading_the_is_the_artist(self) -> None:
+        # "play the Orchard" filed as a title: no song, artist or album has that name.
+        interp = Interpretation(action="search", named_songs=[NamedSong(title="the Orchard")])
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, ["Orchard"])
+        self.assertEqual(result.context.proposal_ids, [])
+
+    def test_a_leading_the_on_an_artist_that_is_also_part_of_a_title(self) -> None:
+        # "Orchard" is an artist and a word of a title. Without the "the" it is the artist, so
+        # no "which do you mean" question.
+        catalogue = [
+            *ALBUMS,
+            AlbumSong("Orchard Lights", "Mae Corrigan", "tr-0000000000000019", "X"),
+        ]
+        for interp in (
+            Interpretation(action="search", filters=FilterSet(artists=["the Orchard"])),
+            Interpretation(action="search", named_songs=[NamedSong(title="the Orchard")]),
+        ):
+            result = to_intent(interp, catalogue, fake_registry())
+            assert isinstance(result, Intent)
+            self.assertEqual(result.filters.artists, ["Orchard"])
+
+    def test_a_the_name_that_is_an_album_as_written_still_moves_to_albums(self) -> None:
+        catalogue = [
+            *ALBUMS,
+            AlbumSong("Hush", "Mae Corrigan", "tr-0000000000000020", "The Quiet"),
+            AlbumSong("Loud", "Quiet", "tr-0000000000000021", "Noise"),
+        ]
+        interp = Interpretation(action="search", filters=FilterSet(artists=["The Quiet"]))
+        result = to_intent(interp, catalogue, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, [])
+        self.assertEqual(result.filters.albums, ["The Quiet"])
+
+    def test_a_left_out_artist_loses_a_leading_the_too(self) -> None:
+        interp = Interpretation(action="search", filters=FilterSet(exclude_artists=["the Orchard"]))
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.exclude_artists, ["Orchard"])
+        both = Interpretation(
+            action="search",
+            filters=FilterSet(artists=["Orchard"], exclude_artists=["the Orchard"]),
+        )
+        reply = to_intent(both, ALBUMS, fake_registry())
+        assert isinstance(reply, Reply)
+        self.assertIn("in or out", reply.explanation)
+
+    def test_a_comparison_with_a_named_song_by_the_artist(self) -> None:
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="Intro", artist="the Harbor Static")],
+            filters=FilterSet(similar_to_current=True),
+        )
+        result = to_intent(interp, ALBUMS, fake_registry(sound=True))
+        assert isinstance(result, Intent)
+        self.assertEqual(result.context.reference_id, "tr-0000000000000012")
+
+    def test_a_follow_up_on_the_open_list_with_a_leading_the(self) -> None:
+        interp = Interpretation(
+            action="search", scope="proposal", filters=FilterSet(artists=["the Orchard"])
+        )
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.scope, "proposal")
+        self.assertEqual(result.filters.artists, ["Orchard"])
+
+    def test_a_leading_the_on_a_name_that_matches_nothing_changes_nothing(self) -> None:
+        interp = Interpretation(action="search", filters=FilterSet(artists=["the Nobody Here"]))
+        result = to_intent(interp, ALBUMS, fake_registry())
+        assert isinstance(result, Intent)
+        self.assertEqual(result.filters.artists, ["the Nobody Here"])
+        named = Interpretation(
+            action="search", named_songs=[NamedSong(title="Intro", artist="the Nobody Here")]
+        )
+        reply = to_intent(named, ALBUMS, fake_registry())
+        assert isinstance(reply, Reply)
+        self.assertIn("by the Nobody Here", reply.explanation)
+
     def test_a_name_that_is_neither_stays_where_the_model_put_it(self) -> None:
         interp = Interpretation(action="search", filters=FilterSet(artists=["Nobody Here"]))
         result = to_intent(interp, ALBUMS, fake_registry())
