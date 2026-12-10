@@ -243,12 +243,13 @@ def _lookup(songs: list[NamedSong], catalogue: Sequence[object]) -> tuple[list[s
         key = _normalize(title)
         by_title.setdefault(key, []).append(item)
 
+    known_artists = frozenset(_normalize(str(getattr(item, "artist", ""))) for item in catalogue)
     ids: list[str] = []
     for song in songs:
         key = _normalize(song.title)
         candidates = by_title.get(key, [])
         if song.artist:
-            wanted = _normalize(song.artist)
+            wanted = _normalize(_artist_spelling(song.artist, known_artists))
             matches = [
                 item for item in candidates if _normalize(getattr(item, "artist", "")) == wanted
             ]
@@ -365,13 +366,29 @@ def _names_among(
             if len(names.albums[key]) > 1:
                 return songs, [], [], _which_album(song.title, names.albums[key])
             albums.append(song.title)
+        elif (bare := _artist_spelling(song.title, names.artists)) != song.title:
+            artists.append(bare)
         else:
             kept.append(song)
     return kept, artists, albums, None
 
 
-# "The" said before an album's name: "the Corner Store album".
+# "The" said before a name: "the Corner Store album", "a song by the Paper Lanterns".
 _LEADING_THE = re.compile(r"^\s*the\s+", re.IGNORECASE)
+
+
+def _artist_spelling(name: str, artists: frozenset[str]) -> str:
+    """The artist name with a leading "the" dropped where only the name without it is an
+    artist, else the name as written.
+
+    The model never sees the library, and the words alone cannot say whether "the" belongs to
+    a band's name (English puts it before most band names either way), so models keep it and
+    the name then matches no one. A name that is an artist as written, "the" and all, is left
+    alone, so a library artist called "The Long Hour" still wins over "Long Hour"."""
+    bare = _LEADING_THE.sub("", name, count=1)
+    if bare != name and _normalize(name) not in artists and _normalize(bare) in artists:
+        return bare
+    return name
 
 
 def _album_spellings(albums: list[str], names: _Names) -> list[str]:
@@ -475,6 +492,16 @@ def to_intent(
     comparison = filters.similar_to_current or filters.energy_compared or filters.tempo_compared
     named = interpretation.named_songs
     names = _names(catalogue)
+    # A "the" name that is an album as written is left for _albums_in_artists to move.
+    spelled = {
+        field: [
+            name if _normalize(name) in names.albums else _artist_spelling(name, names.artists)
+            for name in getattr(filters, field)
+        ]
+        for field in ("artists", "exclude_artists")
+    }
+    if any(spelled[field] != getattr(filters, field) for field in spelled):
+        filters = filters.model_copy(update=spelled)
     kept_artists, moved, question = _albums_in_artists(filters.artists, names)
     if question is not None:
         return Reply("clarify", question)
