@@ -102,6 +102,7 @@ Added on 9 December 2026. Two prompt rounds had scored about 98% on the developm
 - A practice score never passes a model. Only the held-out run does.
 - The more the practice score is used to choose between changes, the more the prompt is fitted to these 100 cases without anyone reading them, and the score drifts upward. It is a guide, not proof. The sealed held-out run stays the only proof.
 - `practice.seal.json` holds the digest, made the same way as the held-out seal. It does not limit runs: it makes any later edit to a case show, and `--split practice` stops if the file no longer matches. A changed case needs a new seal, written by a session that does no prompt work.
+- 10 December 2026: a blind audit of the practice failures found one case whose wording allowed two fair readings. A session that did no prompt work reworded that case so only one reading is fair, kept its areas, and fixed its label to match. No other case changed. The set was sealed again (`700c4ba0…`). The same audit found four failures that were the server's, fixed in the same change.
 
 ## Version 1
 

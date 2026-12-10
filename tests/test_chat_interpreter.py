@@ -871,6 +871,33 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["ids"], [])
         self.assertFalse(result["state_changed"])
 
+    async def test_a_refusal_that_names_an_empty_queue_is_still_a_refusal(self) -> None:
+        # A refusal runs no search, so its scope means nothing. The empty-queue check ran first
+        # and turned a right refusal into "There is no upcoming queue".
+        self.interpretation(action="unsupported", scope="queue", reason="Use the card's button.")
+        result = await self.chat()
+        self.assertEqual(result["action"], "unsupported")
+        self.assertIn("button", str(result["summary"]))
+
+    async def test_a_question_that_names_no_open_list_is_still_that_question(self) -> None:
+        self.interpretation(action="clarify", scope="proposal", question="Which decade?")
+        result = await self.chat()
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("Which decade?", str(result["summary"]))
+
+    async def test_a_search_of_an_empty_queue_still_asks_for_a_search_first(self) -> None:
+        # The neighbour that must not move: a search does use its scope.
+        self.interpretation(scope="queue", filters={"genres": ["Jazz"]})
+        result = await self.chat()
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("no upcoming queue", str(result["summary"]))
+
+    async def test_a_refinement_with_no_open_list_still_asks_for_a_search_first(self) -> None:
+        self.interpretation(scope="proposal", filters={"genres": ["Jazz"]})
+        result = await self.chat()
+        self.assertEqual(result["action"], "clarify")
+        self.assertIn("Start with a search first", str(result["summary"]))
+
     async def test_a_pause_that_names_the_open_list_is_still_a_pause(self) -> None:
         self.interpretation(action="pause", scope="proposal")
         result = await self.chat(BotRequest(prompt="pause it"))
