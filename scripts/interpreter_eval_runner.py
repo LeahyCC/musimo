@@ -351,7 +351,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
                                 "run": run_number + 1,
                                 "error": run.error,
                                 "action": result.get("action"),
-                                **reply_text(result),
+                                **reply_text(result, args.split),
                                 **invalid_reply(args.split, primary),
                                 "scope": result.get("scope"),
                                 "ids": result_ids(result),

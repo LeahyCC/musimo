@@ -764,6 +764,29 @@ class PromptExampleTests(unittest.TestCase):
                 seen.append(case["id"])
         self.assertEqual(seen, [])
 
+    def test_the_prompt_has_not_seen_the_practice_set(self) -> None:
+        # practice.json predicts the held-out score on requests prompt work never read, so the
+        # prompt must never hold the whole wording of one of its cases either. A failure names
+        # the case id and nothing else, as for the held-out set.
+        suite = Path(__file__).resolve().parent.parent / "evals" / "interpreter"
+        if not (suite / "practice.json").exists():
+            self.skipTest("There is no practice.json.")
+        cases = json.loads((suite / "practice.json").read_text(encoding="utf-8"))["cases"]
+        from backend.core.audio_recipes import Recipe
+
+        scalar = Recipe("scalar", "scalar", energy=True)
+        sound = Recipe("embed", "embedding", dim=3, text_aligned=True)
+        prompts = [interpretation_prompt(None, None), interpretation_prompt(scalar, sound)]
+        text = " ".join(" ".join(prompts).casefold().split())
+        # A request of one or two words is the rule's own vocabulary, as in the tests above.
+        long_enough = 3
+        seen = []
+        for case in cases:
+            wording = " ".join(str(case["prompt"]).casefold().split())
+            if len(wording.split()) >= long_enough and wording in text:
+                seen.append(case["id"])
+        self.assertEqual(seen, [])
+
 
 class DevCasesInterpretationTests(unittest.TestCase):
     def test_every_expected_meaning_builds_an_interpretation(self) -> None:

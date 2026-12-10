@@ -12,11 +12,18 @@ SPELLED = {"artists", "exclude_artists", "albums", "genres", "exclude_genres"}
 
 
 class SealError(RuntimeError):
-    """The held-out file is not the one that was sealed."""
+    """A sealed file is not the one that was sealed."""
 
 
 class MissingSplitError(RuntimeError):
     """The split asked for has no file."""
+
+
+# The splits whose cases prompt work never reads, each with the seal checked before it is
+# opened. The held-out seal keeps a frozen prompt honest. The practice seal is not there to stop
+# runs, which may be as many as prompt work likes: it makes any later edit to a case show.
+SEALS = {"heldout": "seal.json", "practice": "practice.seal.json"}
+SEALED = frozenset(SEALS)
 
 
 def read_json(path: Path) -> object:
@@ -33,7 +40,7 @@ def digest(path: Path) -> str:
 
 
 def load_split(split: str, suite: Path = SUITE) -> dict[str, object]:
-    """Load a split, checking the held-out seal before its cases are read into the report."""
+    """Load a split, checking a sealed split's seal before its cases are read into the report."""
     path = suite / f"{split}.json"
     if not path.exists():
         if split == "heldout":
@@ -43,12 +50,13 @@ def load_split(split: str, suite: Path = SUITE) -> dict[str, object]:
                 "There is no held-out set: heldout.json is missing. Nothing was run."
             )
         raise MissingSplitError(f"There is no {path.name} in {suite}. Nothing was run.")
-    if split == "heldout":
-        if not (suite / "seal.json").exists():
-            raise SealError("heldout.json has no seal.json beside it. Nothing was run.")
-        seal = cast(dict[str, object], read_json(suite / "seal.json"))
+    if split in SEALS:
+        seal_path = suite / SEALS[split]
+        if not seal_path.exists():
+            raise SealError(f"{path.name} has no {seal_path.name} beside it. Nothing was run.")
+        seal = cast(dict[str, object], read_json(seal_path))
         if digest(path) != seal.get("sha256"):
-            raise SealError("The held-out file does not match seal.json. Nothing was run.")
+            raise SealError(f"{path.name} does not match {seal_path.name}. Nothing was run.")
     data = read_json(path)
     if not isinstance(data, dict):
         raise ValueError(f"{path} is not a suite file")
