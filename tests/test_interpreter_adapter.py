@@ -630,6 +630,171 @@ class AlbumAndGenreExclusionTests(unittest.TestCase):
         self.assertEqual(parsed.filters.exclude_genres, [])
 
 
+SHELVES = [
+    AlbumSong("Lantern", "Glass Harbor", "tr-0000000000000021", "Shoreline"),
+    AlbumSong("Lantern", "Copper Fields", "tr-0000000000000022", "Dry Season"),
+    AlbumSong("Morning Wire", "Copper Fields", "tr-0000000000000023", "Dry Season"),
+    AlbumSong("Ninefold", "Glass Harbor", "tr-0000000000000024", "Shoreline"),
+    AlbumSong("Stray Light", "Juniper Ross", "tr-0000000000000025", "Stray Light"),
+    AlbumSong("Opening", "Juniper Ross", "tr-0000000000000026", "Quiet Rooms"),
+]
+
+
+class NameFilingTests(unittest.TestCase):
+    """Every place a model can file a name, against what the name turns out to be.
+
+    The table is in `to_intent`. These cover the cells that used to go wrong and the cells
+    beside them that must not move."""
+
+    def intent(self, interp: Interpretation) -> Intent:
+        result = to_intent(interp, SHELVES, fake_registry())
+        assert isinstance(result, Intent), result
+        return result
+
+    def question(self, interp: Interpretation) -> str:
+        result = to_intent(interp, SHELVES, fake_registry())
+        assert isinstance(result, Reply), result
+        self.assertEqual(result.action, "clarify")
+        return result.explanation
+
+    def assert_preview(self, result: Intent, song_id: str) -> None:
+        self.assertEqual(result.scope, "proposal")
+        self.assertEqual(result.context.proposal_ids, [song_id])
+        self.assertEqual(result.filters.artists, [])
+        self.assertEqual(result.filters.albums, [])
+
+    def test_an_artist_beside_a_shared_title_picks_that_version(self) -> None:
+        # The answer named the title and, beside it, the artist. It asked which version anyway.
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="lantern")],
+            filters=FilterSet(artists=["the Copper Fields"]),
+        )
+        self.assert_preview(self.intent(interp), "tr-0000000000000022")
+
+    def test_an_album_beside_a_shared_title_picks_that_version(self) -> None:
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="Lantern")],
+            filters=FilterSet(albums=["Shoreline"]),
+        )
+        self.assert_preview(self.intent(interp), "tr-0000000000000021")
+
+    def test_a_filter_that_fits_no_version_still_asks_which(self) -> None:
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="Lantern")],
+            filters=FilterSet(artists=["Juniper Ross"]),
+        )
+        self.assertIn("Which version", self.question(interp))
+
+    def test_a_filter_that_fits_both_versions_still_asks_which(self) -> None:
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="Lantern")],
+            filters=FilterSet(artists=["Glass Harbor", "Copper Fields"]),
+        )
+        self.assertIn("Which version", self.question(interp))
+
+    def test_a_bare_artist_name_beside_a_shared_title_does_not_pick_its_version(self) -> None:
+        # Two bare names: the artist is asked for as well, not as the title's version.
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="Lantern"), NamedSong(title="Copper Fields")],
+        )
+        self.assertIn("Which version", self.question(interp))
+
+    def test_a_comparison_does_not_take_its_version_from_an_artist_filter(self) -> None:
+        # Under a comparison the artist filter limits the songs found, so it stays a filter.
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="Lantern")],
+            filters=FilterSet(artists=["Copper Fields"], similar_to_current=True),
+        )
+        self.assertIn("Which version", self.question(interp))
+
+    def test_a_title_filed_under_artists_is_that_song(self) -> None:
+        interp = Interpretation(action="search", filters=FilterSet(artists=["ninefold"]))
+        self.assert_preview(self.intent(interp), "tr-0000000000000024")
+
+    def test_a_title_filed_under_albums_is_that_song(self) -> None:
+        interp = Interpretation(action="search", filters=FilterSet(albums=["Morning Wire"]))
+        self.assert_preview(self.intent(interp), "tr-0000000000000023")
+
+    def test_a_shared_title_filed_under_artists_asks_which_version(self) -> None:
+        # Not the one-choice "which do you mean" question the part-of-a-name check gave.
+        interp = Interpretation(action="search", filters=FilterSet(artists=["Lantern"]))
+        question = self.question(interp)
+        self.assertIn("Which version", question)
+        self.assertIn("Copper Fields", question)
+
+    def test_a_title_under_artists_beside_an_artist_picks_that_version(self) -> None:
+        interp = Interpretation(
+            action="search", filters=FilterSet(artists=["Glass Harbor", "Lantern"])
+        )
+        self.assert_preview(self.intent(interp), "tr-0000000000000021")
+
+    def test_an_album_under_artists_stays_an_album_even_when_it_is_a_title(self) -> None:
+        # A filter is a cue for many songs, so the album wins over its title song here.
+        interp = Interpretation(action="search", filters=FilterSet(artists=["Stray Light"]))
+        result = self.intent(interp)
+        self.assertEqual(result.scope, "library")
+        self.assertEqual(result.filters.albums, ["Stray Light"])
+        self.assertEqual(result.context.proposal_ids, [])
+
+    def test_an_album_under_albums_stays_even_when_it_is_a_title(self) -> None:
+        interp = Interpretation(action="search", filters=FilterSet(albums=["Stray Light"]))
+        result = self.intent(interp)
+        self.assertEqual(result.filters.albums, ["Stray Light"])
+        self.assertEqual(result.context.proposal_ids, [])
+
+    def test_an_artist_filed_under_albums_becomes_the_artist(self) -> None:
+        for name in ("Glass Harbor", "the Glass Harbor"):
+            interp = Interpretation(action="search", filters=FilterSet(albums=[name]))
+            result = self.intent(interp)
+            self.assertEqual(result.filters.artists, ["Glass Harbor"])
+            self.assertEqual(result.filters.albums, [])
+
+    def test_an_unknown_name_stays_where_it_was_filed(self) -> None:
+        interp = Interpretation(
+            action="search", filters=FilterSet(albums=["Velvet Hours"], artists=["Copper Fields"])
+        )
+        result = self.intent(interp)
+        self.assertEqual(result.filters.albums, ["Velvet Hours"])
+        self.assertEqual(result.filters.artists, ["Copper Fields"])
+
+    def test_a_left_out_title_is_not_moved(self) -> None:
+        # There is no way to leave out one song, so an excluded name stays an artist.
+        interp = Interpretation(action="search", filters=FilterSet(exclude_artists=["Ninefold"]))
+        self.assertEqual(self.intent(interp).filters.exclude_artists, ["Ninefold"])
+
+    def test_a_title_under_artists_in_a_comparison_is_not_moved(self) -> None:
+        interp = Interpretation(
+            action="search", filters=FilterSet(artists=["Ninefold"], similar_to_current=True)
+        )
+        result = to_intent(interp, SHELVES, fake_registry())
+        self.assertFalse(isinstance(result, Intent) and result.context.reference_id)
+
+    def test_a_named_song_that_is_its_artists_album_becomes_the_album(self) -> None:
+        interp = Interpretation(
+            action="search",
+            named_songs=[NamedSong(title="Quiet Rooms", artist="the Juniper Ross")],
+        )
+        result = self.intent(interp)
+        self.assertEqual(result.scope, "library")
+        self.assertEqual(result.filters.albums, ["Quiet Rooms"])
+
+    def test_a_named_song_that_is_someone_elses_album_is_still_not_found(self) -> None:
+        interp = Interpretation(
+            action="search", named_songs=[NamedSong(title="Quiet Rooms", artist="Glass Harbor")]
+        )
+        self.assertIn("couldn't find", self.question(interp))
+
+    def test_a_bare_named_album_loses_a_leading_the(self) -> None:
+        interp = Interpretation(action="search", named_songs=[NamedSong(title="the Quiet Rooms")])
+        self.assertEqual(self.intent(interp).filters.albums, ["Quiet Rooms"])
+
+
 class SongLengthTests(unittest.TestCase):
     """`song_length` is the word and the round number. The adapter does the sum."""
 
