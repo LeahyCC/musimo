@@ -114,9 +114,10 @@ function once(name: string, make: () => Omit<Clip, 'name'>): Clip {
   return clip
 }
 
-/** Three minutes of one drum pattern at 120 bpm. A bar is exactly two seconds. */
-export const drumLoop = () =>
-  once('drum loop, 120 bpm', () => {
+// The kick draws no random numbers, so leaving it out changes nothing else: the snares, hats and
+// crashes of the two loops are the same samples.
+const drums = (name: string, kick: boolean) =>
+  once(name, () => {
     const length = 180
     const beat = 0.5
     const out = new Float32Array(at(length))
@@ -128,14 +129,23 @@ export const drumLoop = () =>
       const inBar = n % 4
       beats.push(t)
       if (inBar === 0) bars.push(t)
-      if (inBar === 0 || inBar === 2) addKick(out, at(t), 0.8)
-      else addNoise(out, at(t), 0.35, 0.12, random, 0.2)
+      if (inBar === 1 || inBar === 3) addNoise(out, at(t), 0.35, 0.12, random, 0.2)
+      else if (kick) addKick(out, at(t), 0.8)
       addNoise(out, at(t), 0.12, 0.04, random, 0.6)
       addNoise(out, at(t + beat / 2), 0.1, 0.04, random, 0.6)
       if (n % 32 === 0) addNoise(out, at(t), 0.3, 0.8, random, 0.5)
     }
     return { samples: out, length, beats, bars, drops: [] }
   })
+
+/** Three minutes of one drum pattern at 120 bpm. A bar is exactly two seconds. */
+export const drumLoop = () => drums('drum loop, 120 bpm', true)
+
+/**
+ * The same loop with the kick taken out and everything else left as it was. A score that says a
+ * preset follows the kick has to fall when the preset is drawn against this.
+ */
+export const drumLoopNoKick = () => drums('drum loop, no kick', false)
 
 export const SHAPED_BPM = 128
 

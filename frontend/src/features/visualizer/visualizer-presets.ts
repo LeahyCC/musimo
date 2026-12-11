@@ -8,21 +8,34 @@ import {
 
 import { HARD_PRESETS, PULSE_PRESETS, SOFT_PRESETS } from './visualizer-scenes'
 import type { Scene } from './visualizer-scenes'
-import { MORE_HARD_PRESETS, MORE_PULSE_PRESETS, MORE_SOFT_PRESETS } from './visualizer-scenes-more'
+import {
+  WATCHED_HARD_PRESETS,
+  WATCHED_PULSE_PRESETS,
+  WATCHED_SOFT_PRESETS,
+} from './visualizer-scenes-watched'
 
 /** One of butterchurn's preset packs. Each is a file of its own, fetched when a preset needs it. */
 export type PresetPack = 'base' | 'extra' | 'image' | 'md1'
 
 /**
- * Presets in the packs that do not draw here, found by loading every one in Chromium. The first
- * two stop while their equations compile ("float unrepresentable in integer range"), and the last
- * two only ever draw black. They are left out of every list, so nothing can land on one.
+ * Presets in the packs that are left out of every list, so nothing can land on one.
+ *
+ * The first four do not draw anywhere, found by loading every one in Chromium: two stop while
+ * their equations compile ("float unrepresentable in integer range") and two only ever draw
+ * black. The last three draw black on Direct3D, which is what Chrome and Edge draw with on
+ * Windows, and draw on OpenGL, Vulkan and the software renderer. They were found by watching
+ * every preset on a graphics card (`scripts/watch-presets.ts`). They are out for everyone and
+ * not only on Windows: the app does not ask what draws its pictures, and a preset that is black
+ * for most people on Windows is not worth a list of its own.
  */
 export const BROKEN_PRESETS: readonly string[] = [
   'Flexi + Martin - astral projection',
   'Rovastar & Loadus + Zylot - FractalDrop (Spark Machine v2.0)',
   '_Mig_009',
   'Idiot - Star Of Annon',
+  'Geiss - Spiral Artifact',
+  'beta106i - Burning Form (Seething Mass) - mash0000 - fire paint easter egg internals',
+  'martin - shifter - armorial bearings of robotopia',
 ]
 
 // The packs overlap (the MilkDrop 1 pack repeats presets from the other three), so a preset
@@ -162,10 +175,19 @@ export const DEFAULT_PRESET = 'Flexi, martin + geiss - dedicated to the sherwin 
 export const presetOrDefault = (name: string) => (PACK_OF.has(name) ? name : DEFAULT_PRESET)
 
 /**
- * Which presets "Change with the music" picks from. Every pile was filled by reading the presets'
- * equations and none has been checked by watching them draw, so a calm preset can land on a drop
- * from either pool. `all` is every preset and is where a browser starts; `base` is the base pack,
- * which is all the music picked from before the other packs were added.
+ * Which presets "Change with the music" picks from, and so which sorting it trusts.
+ *
+ *   all      every preset that drew when it was watched, in the pile it earned
+ *            (`visualizer-scenes-watched.ts`). The base pack is in there too, sorted again with
+ *            the rest. The few that drew black are in no pile, so the music never lands on one.
+ *            Where a browser starts, and what any stored value other than `base` reads as.
+ *   base     the base pack's 105, in the piles they were first given: a count of how often each
+ *            preset's equations read the bass (`visualizer-scenes.ts`). It is all the music
+ *            picked from before the other packs were added.
+ *
+ * Nobody has looked at either sorting by eye. The music starts with `all` because the base
+ * pack's piles are a word count too, so there was never a reason to hold the other packs back.
+ * Once the watched piles have been looked at, `base` and its lists can go.
  */
 export type AutoPool = 'base' | 'all'
 
@@ -173,11 +195,7 @@ export const autoPool = (value: string): AutoPool => (value === 'base' ? 'base' 
 
 const PILES: Record<AutoPool, Record<Scene, readonly string[]>> = {
   base: { soft: SOFT_PRESETS, pulse: PULSE_PRESETS, hard: HARD_PRESETS },
-  all: {
-    soft: [...SOFT_PRESETS, ...MORE_SOFT_PRESETS],
-    pulse: [...PULSE_PRESETS, ...MORE_PULSE_PRESETS],
-    hard: [...HARD_PRESETS, ...MORE_HARD_PRESETS],
-  },
+  all: { soft: WATCHED_SOFT_PRESETS, pulse: WATCHED_PULSE_PRESETS, hard: WATCHED_HARD_PRESETS },
 }
 
 /** The presets that fit `scene` in `pool`. */

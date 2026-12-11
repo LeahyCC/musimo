@@ -22,3 +22,5 @@ evals/*/reports
 docs/design
 # The site's design tokens, copied unchanged from the design handoff.
 site/tokens.css
+# Measurements, one preset a line, as scripts/watch-presets.ts wrote them. See docs/visualizer.md.
+frontend/scripts/preset-scores.json

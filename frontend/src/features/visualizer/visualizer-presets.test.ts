@@ -17,6 +17,7 @@ import {
   stepPreset,
 } from './visualizer-presets'
 import { HARD_PRESETS, PULSE_PRESETS, SOFT_PRESETS } from './visualizer-scenes'
+import { WATCHED_UNSEEN_PRESETS } from './visualizer-scenes-watched'
 
 describe('visualizer presets', () => {
   it('has the default in the pack', () => {
@@ -40,7 +41,7 @@ describe('visualizer presets', () => {
 describe('preset packs', () => {
   it('lists every pack once, without the presets that do not draw', () => {
     expect(new Set(PRESET_NAMES).size).toBe(PRESET_NAMES.length)
-    expect(PRESET_NAMES).toHaveLength(468)
+    expect(PRESET_NAMES).toHaveLength(465)
     for (const name of BROKEN_PRESETS) {
       expect(PRESET_NAMES).not.toContain(name)
       expect(presetPack(name)).toBeUndefined()
@@ -115,24 +116,21 @@ describe('random preset', () => {
 })
 
 describe('preset scenes', () => {
-  it('puts every preset in one pile', () => {
+  it('puts every preset that was seen drawing in one pile, and names the rest', () => {
     const piles = [
       ...presetsForScene('soft', 'all'),
       ...presetsForScene('pulse', 'all'),
       ...presetsForScene('hard', 'all'),
     ]
     expect(new Set(piles).size).toBe(piles.length)
-    expect([...piles].sort()).toEqual([...PRESET_NAMES].sort())
-    expect(autoPoolSize('all')).toBe(PRESET_NAMES.length)
+    // A preset that drew black when it was watched is in no pile, so the music never lands on
+    // it, but it is listed: between the piles and that list, no preset is left out.
+    for (const name of WATCHED_UNSEEN_PRESETS) expect(piles).not.toContain(name)
+    expect([...piles, ...WATCHED_UNSEEN_PRESETS].sort()).toEqual([...PRESET_NAMES].sort())
+    expect(autoPoolSize('all')).toBe(PRESET_NAMES.length - WATCHED_UNSEEN_PRESETS.length)
   })
 
-  it('keeps the base pack in its own piles when every pack is in', () => {
-    for (const name of SOFT_PRESETS) expect(presetsForScene('soft', 'all')).toContain(name)
-    for (const name of PULSE_PRESETS) expect(presetsForScene('pulse', 'all')).toContain(name)
-    for (const name of HARD_PRESETS) expect(presetsForScene('hard', 'all')).toContain(name)
-  })
-
-  it('keeps the base pool to the base pack', () => {
+  it('keeps the base pool to the base pack, in the piles it was first given', () => {
     expect(presetsForScene('soft', 'base')).toEqual(SOFT_PRESETS)
     expect(presetsForScene('pulse', 'base')).toEqual(PULSE_PRESETS)
     expect(presetsForScene('hard', 'base')).toEqual(HARD_PRESETS)

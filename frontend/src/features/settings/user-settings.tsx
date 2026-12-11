@@ -305,10 +305,11 @@ function VisualizerSettings() {
             <option value="base">The first pack ({autoPoolSize('base')})</option>
           </FieldSelect>
           <p id="visualizer-auto-pool-note" className="text-tiny">
-            Each preset is filed as calm, middling or loud by reading its equations, so the picture
-            fits the moment. The filing has not been checked by eye, so a calm one can land on a
-            loud moment. The first pack is the {autoPoolSize('base')} the music picked from before
-            the other packs were added. The preset list and [ and ] always have every preset.
+            Each preset is filed as calm, middling or loud, so the picture fits the moment. All of
+            them uses every preset that drew when it was watched against a drum loop, and files it
+            by how its picture moved. The first pack is the {autoPoolSize('base')} the music picked
+            from before the other packs were added, filed from their equations. The preset list and
+            [ and ] always have every preset.
           </p>
         </div>
         <div className="grid gap-[6px]">
