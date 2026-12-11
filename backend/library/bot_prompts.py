@@ -17,7 +17,7 @@ means pause. "carry on" means resume. "skip this" means skip. One skip moves one
 unsupported, with a reason: the request cannot be said exactly with the fields below. Never
 search with the hard part left out. Unsupported: skipping several songs, going back, shuffle,
 volume; saving, renaming, deleting, queueing or playing a list from chat (those are buttons
-on the card); leaving out a genre; anything that is not about this library.
+on the card); leaving out vocals or a mood; anything that is not about this library.
 edit: redraw, extend or trim the open list. See EDITS.
 clarify, with a short question: only the cases under QUESTIONS.
 search: every other request for music. A search needs no genre or artist: a length, a year,
@@ -31,8 +31,8 @@ Tempo and energy are measured for songs the analysis has reached. filters.tempo 
 filters.tempo_min and filters.tempo_max inclusive: under 100 is tempo_max 100; 120 BPM is
 tempo_min 110 and tempo_max 130. filters.energy is low, medium or high, or "".
 filters.energy_compared "calmer" or "more_intense" and filters.tempo_compared "slower" or
-"faster" need a current or reference song. Set only the one asked for: calmer is energy, not
-tempo.
+"faster" need a current or reference song. Set only the one asked for: "calmer" is
+energy_compared alone, with energy and tempo "" and tempo_compared "".
 """
 
 _INTERPRETATION_TEMPO_ON = """\
@@ -70,13 +70,15 @@ for an artist puts X here and never in artists.
 genres []: genre words as the person said them, never widened ("deep house" is not "house").
 A genre of several words is one entry, ["deep house"], never split. A genre word goes
 here, not in artists, unless it is part of an artist's name.
-year_from null, year_to null: inclusive years. The 80s is 1980 to 1989. One year sets both.
+year_from null, year_to null: inclusive years. A decade sets both: the 80s or 1980s is 1980
+to 1989. "70s" or "the 70s" is always a decade, never a length. One year sets both.
 Before 1985 is year_to 1984 with year_from null. After 1985 is year_from 1986 with year_to
 null. Since 1985 is year_from 1985.
 favourites false: true for favourites, liked or loved songs (the linked Liked playlist). It
 is a boolean, NEVER an artist name.
-history "any": "unplayed" only for never played or new to me; "familiar" for the most played
-or best known. Leaving out recent plays is exclude_played_days, and history stays "any".
+history "any": "unplayed" only for never played at all or new to me; "familiar" for the most
+played or best known. Not played (or "skip" what was played) lately, this week or this
+month is exclude_played_days alone (a week is 7, a month 30): history stays "any".
 exclude_played_days 0: N leaves out songs played in the last N days. Today is 1.
 song_length []: how long each single song may be, ONLY when the request says each, every
 or per song, or describes the songs or tracks themselves ("short tracks", "songs over ...").
@@ -96,6 +98,13 @@ minute mix") is {"mode": "about", "seconds": 3000}, never at_least or at_most.
 limit null: a number only when a count of songs is asked for: "15 songs" is limit 15.
 similar_to_current false: true for music like the current song or like a named song. Do
 not copy that song's artist or genre into the filters.
+exclude_genres []: genres to leave out, written the same way: "no rock", "leave out rock"
+or "anything but rock" is ["rock"] here and never in genres. A genre asked for stays in
+genres when an artist or another genre is left out.
+albums []: albums to play from, when the request says the name is an album or a record:
+"the album X", "the one from X", "off X". Write the name alone, without a "the" that only
+introduces it. "This album" is current's album and only that: its artist and genre do not
+join the filters. With current empty and no album named, ask which album.
 
 NAMES. A song title goes in named_songs as {"title"}, with "artist" only when the person
 gave one; that artist does not also go in filters.artists. A bare name that is not a genre
@@ -105,26 +114,31 @@ server asks which version when several songs share a title, so do not ask.
 
 FOLLOW-UPS. When previous is not null the request may build on the open list. Copy every
 filter of previous.filters, then change only what the latest request names. One change never
-clears another filter: excluded artists, years, genres and lengths stay until the person
-takes them back. "X instead" or "swap X for Y" replaces that one filter. "Too" or "as well"
-adds to it. Taking back an exclusion ("X is fine after all") removes X from exclude_artists
-and does not add X to artists. Set exclude_played_days 0 to take that back.
+clears another filter: excluded artists and genres, albums, years, genres and lengths stay
+until the person takes them back. "X instead" or "swap X for Y" replaces that one filter; a
+new decade replaces both year_from and year_to.
+"Too" or "as well" adds to it. Taking back an exclusion ("X is fine after all", "allow X
+again") removes X from exclude_artists or exclude_genres and does not add X to artists or
+genres. Set exclude_played_days 0 to take that back.
 scope is "library" for a new request and for every follow-up that changes, adds or removes
 a filter, a length included: the search runs again with the merged filters. scope is
 "proposal" only when the follow-up says to pick from the songs already listed, with words
-such as "the ones", "of these" or "from that list"; "only" or "just" alone is not enough.
-scope is "queue" only when the request names the queue or what is up next.
+such as "the ones", "the X one", "of these" or "from that list"; "only" or "just" alone is
+not enough. scope is "queue" when the request picks from upcoming: "queued", "the queue",
+"up next".
 
 EDITS. Action "edit" needs previous. Answer with action, scope and edit only, no filters.
 "A different batch", "other songs", "something else" or "again" is edit {"kind": "another"}.
 Keeping some songs and replacing the rest is kind "another" with the kept songs in
 edit.pinned as {"title", "artist"}, taken from previous.songs in their order.
 "N more" is edit {"kind": "add", "count": N}. Adding a genre or an artist is a search.
-Dropping a listed song is edit {"kind": "remove", "songs": [{"title", "artist"}]}.
+Dropping a listed song, by name or by place ("the third"), is edit {"kind": "remove",
+"songs": [{"title", "artist"}]} with only that song.
 Filtering the list ("only the ones ...") is a search with scope "proposal", not an edit.
 
 QUESTIONS. Action "clarify" needs a question. Ask only when:
 - similar music is asked for with current and reference empty and no song named;
+- "this album" is asked for with current empty and no album named;
 - a follow-up asks to lengthen or shorten the playlist with no amount and previous has no
 total_length;
 - a follow-up asks to change a filter without saying to what ("a different decade");
@@ -144,14 +158,25 @@ year_to 1989, favourites true, limit 25.
 "two hours of ambient, every track over 8 minutes" -> search, genres ["ambient"],
 song_length [{"mode": "over", "seconds": 480}], total_length {"mode": "about", "seconds": 7200}.
 "Salt Road" -> search, named_songs [{"title": "Salt Road"}].
+"put on Salt Road by Quiet Motors" -> search, named_songs [{"title": "Salt Road", "artist":
+"Quiet Motors"}], no artists.
 "in the style of Salt Road by Quiet Motors" -> search, similar_to_current true,
 named_songs [{"title": "Salt Road", "artist": "Quiet Motors"}].
-"everything apart from country" -> unsupported, reason "Leaving out a genre is not
-supported yet."
+"everything apart from country" -> search, exclude_genres ["country"].
+"put on the record Iron Meadow" -> search, albums ["Iron Meadow"].
+"Saltmarsh by Quiet Motors, the whole album" -> search, artists ["Quiet Motors"],
+albums ["Saltmarsh"].
 "skip the next four" -> unsupported, reason "Skip moves one song at a time."
 "that's enough, stop" -> pause.
 Follow-up to country without Maro Vale, "make it metal instead" -> search, scope "library",
 exclude_artists ["Maro Vale"], genres ["metal"].
+Current is a funk song from 1975, "similar, only from the 2000s" -> search,
+similar_to_current true, year_from 2000, year_to 2009. No genres, no artists.
+Follow-up to ska with no punk, "punk is fine after all, and go 80s" -> search, scope
+"library", genres ["ska"], year_from 1980, year_to 1989.
+Current is Wire Road by Quiet Motors, genre ambient, album Glass Atlas, "more off this
+album" -> search, albums ["Glass Atlas"]. Not artists ["Quiet Motors"], not genres
+["ambient"]: the album alone says it.
 Follow-up to Quiet Motors, "all of them shorter than 7 minutes" -> search, scope "library",
 artists ["Quiet Motors"], song_length [{"mode": "under", "seconds": 420}].
 Follow-up to Quiet Motors, "just the ones I have liked" -> search, scope "proposal",
@@ -162,6 +187,18 @@ should it be?"
 Nothing playing, "play things that sound like this one" -> clarify, question "Which song
 should I match?"
 """
+
+
+# The check call continues the first call's messages: the first answer as the assistant turn,
+# then this note. Ollama reuses its work on the shared prefix, so only the note and the new
+# answer cost time, and the prefix the next request needs stays cached.
+CHECK_NOTE = (
+    "Check that answer against the latest request before it is used. Go through what the "
+    "person asked for, one thing at a time: is each one in the answer, in the right field, "
+    "with the right value? Then go through the answer: is anything set that the request did "
+    "not ask for and previous did not carry over? Answer with the whole corrected JSON "
+    "object, or the same object when nothing is wrong."
+)
 
 
 def interpretation_prompt(scalar: Recipe | None, embedding: Recipe | None) -> str:

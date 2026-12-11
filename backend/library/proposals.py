@@ -392,7 +392,7 @@ class Proposals:
 
     def _checks(self, intent: Intent, ids: list[str], view: LibraryView) -> dict[str, str]:
         """What the approved songs depend on, keyed by part: each song's file, tags and length,
-        and only where the intent reads them its play history, its like, its measurements,
+        and only where the intent reads them its album, play history, like, measurements,
         the local day and the audio recipe. A reference a comparison used is checked the same
         way. A commit compares these and nothing else, so a song added elsewhere in the
         library does not make a proposal stale."""
@@ -447,6 +447,9 @@ class Proposals:
             )
             if history:
                 checks[f"{key}.history"] = _row(song.play_count, song.last_played)
+            if filters.albums:
+                # Only an album filter reads the album tag, so only then can a retag stale it.
+                checks[f"{key}.album"] = song.album
             if filters.favourites:
                 checks[f"{key}.liked"] = str(sid in liked)
             for part, found in rows.items():

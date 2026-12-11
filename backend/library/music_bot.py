@@ -27,7 +27,7 @@ from backend.library.bot_plan import (
     SearchPlan,
     transport_command,
 )
-from backend.library.bot_prompts import interpretation_prompt
+from backend.library.bot_prompts import CHECK_NOTE, interpretation_prompt
 from backend.library.bot_select import Selector
 from backend.library.engine import Engine
 from backend.library.engine_contract import (
@@ -61,12 +61,12 @@ _HTTP_ERROR_MARKS = (
 )
 
 
-# Most tokens the repair call may answer with. One answer is 130 to 230 tokens on the two
-# models measured (8 December 2026), so this is about twice a long one. At the first call's
-# 1,200 a repair that went wrong ran for 6 to 9 seconds.
+# Most tokens the repair or check call may answer with. One answer is 130 to 230 tokens on
+# the two models measured (8 December 2026), so this is about twice a long one. At the first
+# call's 1,200 a repair that went wrong ran for 6 to 9 seconds.
 _REPAIR_PREDICT = 400
-# How much of the refused answer the repair call is shown. With the note after it and the
-# repair's own answer, this stays inside the 1,200 tokens the first call kept free, at the
+# How much of the first answer the repair or check call is shown. With the note after it and
+# the call's own answer, this stays inside the 1,200 tokens the first call kept free, at the
 # 2.6 characters a token a real chat measured (see `_CHARS_PER_TOKEN`).
 _REPAIR_ECHO_CHARS = 1500
 
@@ -91,18 +91,24 @@ class MusicBot(OllamaMixin):
         self.busy = False
         self._models_cache: tuple[float, dict[str, object]] | None = None
         self._options_cache: dict[str, tuple[float, _ModelSetup]] = {}
+        # One more model call that checks a valid first answer against the request (see
+        # `_check`). The 2A eval turns it off to measure the bot without it.
+        self.check_pass = True
 
-    def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, object]]:
-        """Up to 12 songs of context for the model: id, title, artist, genre and year.
+    def _song_context(self, view: LibraryView, ids: list[str]) -> list[dict[str, str]]:
+        """Up to 12 songs of context for the model: id, title, artist, album, genre and year.
 
         The raw library id goes to the model too. The model names songs by title and artist, so
-        it never hands an id back. File paths are never sent.
+        it never hands an id back. File paths are never sent. The album is there so "more from
+        this album" can name the playing song's album. It is the album tag the album filter
+        reads, not the card's album name, which falls back to the folder for an untagged song.
         """
         return [
             {
                 key: str(view.by_song[sid].get(key, ""))[:120]
-                for key in ("id", "title", "artist", "genre", "year")
+                for key in ("id", "title", "artist", "album", "genre", "year")
             }
+            | {"album": stored.album[:120] if (stored := view.stored.get(sid)) else ""}
             for sid in ids[:12]
             if sid in view.by_song
         ]
@@ -147,7 +153,8 @@ class MusicBot(OllamaMixin):
         request: BotRequest,
         previous: dict[str, object] | None,
     ) -> Interpretation | Reply:
-        """Ask the model once for an Interpretation, with at most one repair call after it."""
+        """Ask the model for an Interpretation, then one more call: a check of a valid
+        answer, or a repair of one that could not be used."""
         settings = self.store.current()
         options = await self.chat_options(settings.ollama_model)
         num_ctx = await self.chat_context(settings.ollama_model)
@@ -200,7 +207,9 @@ class MusicBot(OllamaMixin):
             raise BotError("The model returned an incomplete plan. Retry or choose another model.")
         parsed = parse_model_output(content)
         if isinstance(parsed, Interpretation):
-            return parsed
+            return (
+                await self._check(messages, content, schema, parsed) if self.check_pass else parsed
+            )
         unreadable = Reply("unsupported", "The model's answer could not be read. Please try again.")
         # An answer that ran to the token limit has already taken several seconds, and the same
         # model on the same request is likely to run on again. Answer now instead of asking twice.
@@ -209,6 +218,35 @@ class MusicBot(OllamaMixin):
         repaired = await self._repair(messages, content, schema)
         parsed = parse_model_output(repaired)
         return parsed if isinstance(parsed, Interpretation) else unreadable
+
+    async def _check(
+        self,
+        messages: list[dict[str, str]],
+        content: str,
+        schema: dict[str, object],
+        first: Interpretation,
+    ) -> Interpretation:
+        """Ask the model to check its own valid answer against the request, one asked-for
+        thing at a time, and return the whole corrected answer.
+
+        Prompt wording tuned on the development cases had stopped helping: gemma scored 98.6% on
+        them and about 82% on hard constraints on requests nobody tuned on. On the sealed
+        practice set (10 December 2026) this call took gemma from 76 to 80 of 89 on hard
+        constraints and 82 to 85 on action and scope, with no case lost there or on the
+        development set, for about 0.5 s more. It continues the first call's messages, so Ollama
+        reuses the cached prefix. The first answer stands when the check fails, runs to its
+        limit or comes back unusable, so a check never makes a chat fail.
+        """
+        checked = await self._extra_call(
+            [
+                *messages,
+                {"role": "assistant", "content": content[:_REPAIR_ECHO_CHARS]},
+                {"role": "user", "content": CHECK_NOTE},
+            ],
+            schema,
+        )
+        parsed = parse_model_output(checked) if checked else None
+        return parsed if isinstance(parsed, Interpretation) else first
 
     async def _repair(
         self, messages: list[dict[str, str]], text: str, schema: dict[str, object]
@@ -219,6 +257,29 @@ class MusicBot(OllamaMixin):
         again. Shown only the broken answer, it guessed: it turned prose into a search that had
         lost the lengths the person asked for, copied a refused range back unchanged, or wrote
         the schema out until the token limit.
+        """
+        return await self._extra_call(
+            [
+                *messages,
+                {"role": "assistant", "content": text[:_REPAIR_ECHO_CHARS]},
+                {
+                    "role": "user",
+                    "content": (
+                        f"That answer could not be used: {broken_rules(text)}. "
+                        "Answer the latest request again as one JSON object that follows the "
+                        "schema and this rule. Keep every part that was right."
+                    ),
+                },
+            ],
+            schema,
+        )
+
+    async def _extra_call(self, messages: list[dict[str, str]], schema: dict[str, object]) -> str:
+        """One more chat call after the first: its text, or empty when it failed.
+
+        It has the first call's settings, so Ollama keeps the model and its prompt loaded,
+        and a smaller token limit. An answer cut off at that limit is empty too: it could
+        not be read anyway.
         """
         settings = self.store.current()
         options = await self.chat_options(settings.ollama_model)
@@ -234,24 +295,15 @@ class MusicBot(OllamaMixin):
                 "num_ctx": await self.chat_context(settings.ollama_model),
                 "seed": _CHAT_SEED,
             },
-            "messages": [
-                *messages,
-                {"role": "assistant", "content": text[:_REPAIR_ECHO_CHARS]},
-                {
-                    "role": "user",
-                    "content": (
-                        f"That answer could not be used: {broken_rules(text)}. "
-                        "Answer the latest request again as one JSON object that follows the "
-                        "schema and this rule. Keep every part that was right."
-                    ),
-                },
-            ],
+            "messages": messages,
         }
         try:
             reply = await self._json("POST", "/api/chat", body)
         except BotError:
             return ""
-        message = reply.get("message") if isinstance(reply, dict) else None
+        if not isinstance(reply, dict) or reply.get("done_reason") == "length":
+            return ""
+        message = reply.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         return content if isinstance(content, str) else ""
 
@@ -265,7 +317,9 @@ class MusicBot(OllamaMixin):
         # Pause, resume and skip take no scope. A model that adds one ("skip this one" came
         # back with scope queue) still answered the request, so the scope is dropped here. Left
         # in, it put the queue's songs on the intent and the engine refused the skip.
-        if interp.action in {"pause", "resume", "skip"}:
+        # A refusal or a question runs no search either, so its scope means nothing too. A
+        # refusal filed with scope queue and no queue was turned into the "no queue" question.
+        if interp.action in {"pause", "resume", "skip", "unsupported", "clarify"}:
             return to_intent(interp, [], registry(*self.selector.active_recipes()))
 
         # A title with no open card is a new preview of those songs, not a refinement.

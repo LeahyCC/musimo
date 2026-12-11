@@ -21,6 +21,7 @@ from backend.core.store import Store
 from backend.library.bot_error import BotError
 from backend.library.bot_ollama import _fitted_messages
 from backend.library.bot_plan import BotMessage, BotRequest
+from backend.library.bot_prompts import CHECK_NOTE
 from backend.library.bot_select import Selector
 from backend.library.index import Library
 from backend.library.music_bot import MusicBot
@@ -60,6 +61,7 @@ class FakeOllama:
         self.offline = False
         self.paths: list[str] = []
         self.chats: list[dict[str, object]] = []
+        self.checks: list[dict[str, object]] = []
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         self.paths.append(request.url.path)
@@ -72,6 +74,12 @@ class FakeOllama:
         if request.url.path == "/api/show":
             return httpx.Response(200, json=self.show)
         body = json.loads(request.content)
+        tokens = sum(fake_tokens(message["content"]) for message in body["messages"])
+        if body["messages"][-1]["content"] == CHECK_NOTE and tokens <= body["options"]["num_ctx"]:
+            # The check call: the model finds nothing wrong and hands its answer back.
+            self.checks.append(body)
+            answer = body["messages"][-2]["content"]
+            return httpx.Response(200, json={"done": True, "message": {"content": answer}})
         self.chats.append(body)
         tokens = sum(fake_tokens(message["content"]) for message in body["messages"])
         if tokens > body["options"]["num_ctx"]:
@@ -204,13 +212,15 @@ class OllamaContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(shown), 500)
 
     async def test_a_real_sized_chat_fits_8192_at_the_measured_rates(self) -> None:
-        # About what a live chat carries: 250 songs shown lately, a history and the queue. At the
+        # About what a live chat carries: 225 songs shown lately, a history and the queue. At the
         # old 1.5 and 3 such a chat fit by the estimate with nothing trimmed and Ollama refused
         # it. The history grows a turn at a time until the old rates hit that refusal, so the
         # proof does not hang on one fixed size. It still leans on the system prompt's length:
         # with the 8,400 character prompt, 280 shown songs were already over the old estimate
-        # with no history at all, so the old rates trimmed them and were never refused.
-        shown_songs = 250
+        # with no history at all, so the old rates trimmed them and were never refused. With the
+        # 9,400 character prompt of early December 2026 that band was 210 to 240 songs, and with
+        # the 10,200 character prompt of 9 December 2026 it is 190 to 220.
+        shown_songs = 205
         self.ollama.show = {"model_info": {"llama.context_length": 8192}}
         self.store.record_shown("drive", [f"tr-{index:016x}" for index in range(shown_songs)])
         turn = "Something upbeat for a long drive, mostly rock from the nineties, nothing slow. "

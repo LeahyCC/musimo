@@ -106,6 +106,27 @@ describe('filterChips', () => {
     expect(filterChips(reply().plan)).toEqual([])
   })
 
+  it('names an album and a left-out genre, each removed the way an artist is', () => {
+    const chips = filterChips(
+      reply({
+        genres: ['jazz'],
+        exclude_genres: ['podcast'],
+        artists: ['Harbor Static'],
+        albums: ['Low Tide'],
+      }).plan,
+    )
+    expect(chips.map((chip) => `${chip.label}${chip.value}`)).toEqual([
+      'Genre jazz',
+      'No podcast',
+      'Artist Harbor Static',
+      'Album Low Tide',
+    ])
+    expect(chips.find((chip) => chip.value === 'podcast')?.followUp).toBe('allow podcast again')
+    expect(chips.find((chip) => chip.value === 'Low Tide')?.followUp).toBe(
+      'any album, not just Low Tide',
+    )
+  })
+
   it('names every active filter, each with a follow-up that removes it', () => {
     const chips = filterChips(
       reply({

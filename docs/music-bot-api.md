@@ -68,7 +68,7 @@ library/engine_contract.py    the intent, the filters, the errors, the registry
 
 ```json
 {
-  "contract_version": 6,
+  "contract_version": 7,
   "action": "search",
   "scope": "library",
   "filters": {
@@ -82,7 +82,10 @@ library/engine_contract.py    the intent, the filters, the errors, the registry
 
 - `action`: `search`, `pause`, `resume`, `skip`, `clarify` or `unsupported`. Pause, resume and skip are reported only. The browser applies them.
 - `scope`: `library` draws from the whole library. `proposal` and `queue` refine a list in the person's order, and nothing is drawn.
-- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`) and the soft `discovery`. They are [defined once](#one-definition-of-the-filters).
+- `filters`: the hard filters of the `Filters` class (artists, genres, years, likes, history, song lengths, tempo, energy, sound, `total_length`, `exclude_ids`, `limit`, and from version 7 `exclude_genres` and `albums`) and the soft `discovery`. They are [defined once](#one-definition-of-the-filters).
+- `exclude_genres`: genre names whose songs are left out. A name matches a song the way `genres` does, family and alias rules included, so `["hip hop"]` leaves out exactly what `genres: ["hip hop"]` would find.
+- `albums`: album names. A song on any of them matches, comparing the album tag without case, spacing or punctuation. With `artists` too it is that artist's album. An album search lifts the artist cap of two, since an album is mostly one artist; the rule that keeps one copy of a title stays.
+- A name both in `artists` and `exclude_artists`, or in `genres` and `exclude_genres`, is `invalid_intent`.
 - `seed`: 0 to `2**53 - 1`, library search only. Omitted, the server draws one.
 - `context`: `current_id`, `reference_id`, `proposal_ids`, `queue_ids`, `shown_ids`, and the edit fields `keep_ids`, `pinned_ids`, `add_count`.
 - `explanation`: the question or refusal, for `clarify` and `unsupported`.
@@ -124,7 +127,7 @@ A chat or intent reply carries a `plan`: the action, the scope, the explanation 
 
 ## Versions
 
-`CONTRACT_VERSION` is 6. Commit accepts 2 to 6, edits accept 5 or 6, every other route 1 to 6.
+`CONTRACT_VERSION` is 7. Commit accepts 2 to 7, edits accept 5 to 7, every other route 1 to 7.
 
 | Version | Adds                                                                             | An older intent means                       |
 | ------- | -------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -133,6 +136,7 @@ A chat or intent reply carries a `plan`: the action, the scope, the explanation 
 | 4       | An omitted `context.shown_ids` reads the server's memory                         | Omitted is an empty list                    |
 | 5       | `filters.exclude_ids`, `context.keep_ids`, `pinned_ids`, `add_count`, edit route | Those fields are `unknown_field`            |
 | 6       | `filters.discovery` (`close`, `balanced`, `explore`)                             | Only `balanced`. Any other value is refused |
+| 7       | `filters.exclude_genres` and `filters.albums`                                    | Both empty. A name in either is refused     |
 
 `ENGINE_VERSION` is 5. It changes with any rule that orders or chooses songs:
 
@@ -141,13 +145,13 @@ A chat or intent reply carries a `plan`: the action, the scope, the explanation 
 - 4: kept songs first as they are, excluded songs never picked, a set number of songs after the kept ones.
 - 5: half or double tempo matches after direct ones; `dnb`, `drum & bass`, `trip hop` and `liquid` fold onto their tags.
 
-Contract 6 left the engine at 5, because `balanced` walks the same way. `tests/test_engine.py` pins the constants beside `ENGINE_VERSION`.
+Contract 6 left the engine at 5, because `balanced` walks the same way. Contract 7 left it at 5 by the same rule: an intent with both new filters empty, the only kind an older one can be, picks exactly as before, so albums and left-out genres are new intents rather than new answers to old ones. That includes lifting the artist cap, which only an album search does. `tests/test_engine.py` pins the constants beside `ENGINE_VERSION`.
 
 ## Snapshot
 
 The same intent and the same snapshot give the same ordered ids. The snapshot has `engine_version`, `contract_version`, the seed, a digest of each input below, and an `id` over all of it:
 
-- the catalogue: revision, song count, and a digest of the tags, durations and file stamps the filters read
+- the catalogue: revision, song count, and a digest of the tags, durations and file stamps the filters read. The album tag joins it only when the intent filters by album, so other snapshots are as they were
 - play history and likes
 - each audio profile's recipe id and per-row state (vectors are not hashed; the recipe id and file stamps stand for them)
 - the reference and current song
@@ -246,7 +250,7 @@ A commit never runs selection again. In order:
 
 The receipt has `operation_id`, `proposal_id`, `revision`, `target`, `ids`, `status` (`saved` or `ready_for_player`, never `playing`), `playlist_id`, `playlist_name` and `created`. A client that drops after the write gets the receipt by retrying the same id.
 
-The checks a commit repeats are what the songs depend on: each song is still in the library with a file in an enabled folder, with the same file stamps, tags and length. Play count and last play only when `history` or `exclude_played_days` is set. Likes only when `favourites` is set. The audio profile row and recipe only when a tempo, energy, sound or similarity filter is used. The local day only with `exclude_played_days`. A song added elsewhere, or a like on another song, does not make it stale.
+The checks a commit repeats are what the songs depend on: each song is still in the library with a file in an enabled folder, with the same file stamps, tags and length. The album tag only when `albums` is set. Play count and last play only when `history` or `exclude_played_days` is set. Likes only when `favourites` is set. The audio profile row and recipe only when a tempo, energy, sound or similarity filter is used. The local day only with `exclude_played_days`. A song added elsewhere, or a like on another song, does not make it stale.
 
 ## Total length
 
@@ -292,7 +296,7 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 
 ## The chat route
 
-`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output`, at most one repair call (see [The repair call](#the-repair-call)), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
+`POST chat` makes one schema-constrained Ollama call that returns an `Interpretation`. Then `parse_model_output`, one more call (a check of a valid answer, see [The check call](#the-check-call), or a repair of a broken one, see [The repair call](#the-repair-call)), `to_intent` and `Engine.run`. The schema sent as Ollama's `format` comes from `model_schema` (see [The schema the model fills](#the-schema-the-model-fills)).
 
 - `scope` (`library`, `proposal` or `queue`), when set, replaces the model's reading of the words.
 - The server's shown-song memory replaces any `shown_ids` in the body.
@@ -305,8 +309,17 @@ A report that was in flight when Forget was pressed carries an older `memory_rev
 - "pause", "stop", "resume", "carry on", "skip" and "skip this" are answered before any Ollama call.
 - No model chosen, model gone, bot busy and Ollama unreachable stay HTTP errors, because the page locks the composer on them. A timeout or a bad model answer is a chat reply.
 - The model cannot submit SQL, paths or song ids. Library tags are data, never instructions. Model output is untrusted even when it matches the schema.
-- A pause, resume or skip from the model takes no scope. One it sends anyway is dropped, not refused.
-- A song the model names with no artist, which is no song's title but is exactly an artist's name, is searched as that artist (`_artists_among` in `interpreter.py`). The model never sees the catalogue, so it cannot tell "play an artist" from "play a title". A title always wins, and a name that is neither still gets the "couldn't find" question. Not done when the request compares with a song.
+- A pause, resume or skip from the model takes no scope. One it sends anyway is dropped, not refused. The same goes for a refusal (`unsupported`) or a question (`clarify`): neither runs a search, so a scope on it is ignored. A refusal sent with scope `queue` and no queue used to come back as "There is no upcoming queue to search".
+- A song the model names with no artist, which is no song's title, is searched as the artist of that name, and failing that as the one album of that name (`_names_among` in `interpreter.py`). The model never sees the catalogue, so it cannot tell "play an artist" or "play an album" from "play a title". A title always wins, then an artist, and a name that is none of these still gets the "couldn't find" question. Not done when the request compares with a song.
+- A name the model put in `artists` that matches no artist but is exactly one album is moved to `albums` (`_albums_in_artists`). The model is never told which names are albums, and "play the one from Low Tide" came back with Low Tide as an artist. A name that is an artist stays one. A name that is several albums (one each by two artists) gets "Which album?".
+- A name in `artists`, or a bare named song, that is no artist, title or album but is a whole word or words of an artist's name or a song's title gets "Which do you mean by "Delta": Delta Morning (song), Velvet Delta (artist)?" (`_partial_question`), up to five names. The model never sees the library, so asked for "Delta" it cannot know that is only part of two names, and the search found nothing. Part of a word ("Orch") is not a match, and a name that matches nothing searches or gets "couldn't find" as before.
+- An album name with a leading "the" that is no album, where the name without it is one, loses the "the" (`_album_spellings`). Asked for "the Corner Store album", models kept the "the".
+- An artist name with a leading "the" that is no artist, where the name without it is one, loses the "the" (`_artist_spelling`). This covers `artists`, `exclude_artists`, a named song's `artist` and a bare named song that is no title, artist or album. The words alone cannot say whether "the" is part of a band's name, and the model never sees the library. A name that is an artist as written ("The Long Hour") is left alone, and one that is an album as written is still moved to `albums`.
+- A name the model put in `artists` that is no artist and no album, or in `albums` that is no album and no artist, but is a song's title, is that song: a one-song preview, or "Which version?" when several songs share the title (`_filed_in_filters`). A name in `albums` that is no album but is an artist (a leading "the" dropped as above) moves to `artists`. A name that is what it was filed as never moves, and a filter name that is both an album and a title stays an album, since a filter asks for many songs. Asked to "play <a song>", a model can file the title as either. Not done when the request compares with a song. The table of every place a name can be filed, against what it turns out to be, is in `to_intent`.
+- A song named with no artist whose title several songs share, beside an artist or album filter that fits exactly one of them, is that one song, and the name leaves the filter (`_versions_by_filters`). "<a title>, the <artist> one" came back with the artist as a filter and was asked which version. A filter that fits none of the versions, or several, still asks. Not done when the request compares with a song.
+- A named song with an artist whose "title" is no song but is that artist's one album of that name is searched as the album, and a bare named song with a leading "the" that is only an album without it loses the "the" (`_names_among`).
+- A name the answer both asks for and leaves out (an artist in `artists` and `exclude_artists`, or a genre in `genres` and `exclude_genres`) is a question: "Should it be in or out?". Before version 7 nothing caught the artist case; the search found nothing.
+- The songs the model is shown (playing, reference, upcoming, the open list) carry their album tag, so "more from this album" can name it. With nothing playing and no album named, the model asks which album.
 
 Limits on a chat request: prompt 2,000 characters, history 8 messages, tag context 12 songs per group, selections 500. One chat runs at a time, and a disconnect cancels its Ollama call.
 
@@ -326,14 +339,34 @@ model_schema(...)   what Ollama is sent as `format`: the same, with the changes 
 | `limit` may be null                                | Its empty value is the engine's 500. A model made to write a number invents one. `FilterSet` reads null as no limit.                                                                                                    |
 | `song_length` replaces `min_seconds`/`max_seconds` | A list of up to two `{"mode", "seconds"}` bounds, modes `under`, `at_most`, `at_least`, `over`, with the round number as said. `FilterSet` does the sum: under 240 is `max_seconds` 239, over 360 is `min_seconds` 361. |
 
+`exclude_genres` and `albums` are the last two keys. Placed beside `artists` and `genres`, they cost `qwen3.5:9b` genres it had kept before on three development cases (8 December 2026); last, every older key keeps its place in the order.
+
 The contract still has only `min_seconds` and `max_seconds`: `song_length` is folded into them when the answer is read, so an intent, a stored proposal and the reply's `plan` never carry it. A bound given twice, or beside a `min_seconds` or `max_seconds` of its own, is refused. An answer in the old shape is still read. The `previous` filters a follow-up is shown go out in the same shape (`shown_filters`), so carrying a length over is a copy.
 
 The prompt (`bot_prompts.py`) lists every key with its empty value. Its examples are invented: `tests/test_interpreter_adapter.py` fails if one uses a development case's wording or an artist or title from the eval library.
 
+Rules added on 9 December 2026, each from a development miss: a decade sets both years and "70s" is never a length; a follow-up's new decade replaces both years; not played within a time (today, a week, a month), or "skip" what was played in it, is `exclude_played_days` alone, with `history` left at `any`; "calmer" sets only `energy_compared`; "the X one" picks from the open list (scope `proposal`) and "queued" or "up next" from the queue (scope `queue`); a song dropped by its place in the list is a `remove` of only that song. Two examples were added (a named song with its artist, music like the playing song from other years) and one was extended (taking an exclusion back and naming a decade in one message). The prompt is about 10,200 characters with the recipes off, up from 9,600, so the context test's band of shown songs moved (see `test_a_real_sized_chat_fits_8192_at_the_measured_rates`). The skip wording sits on the history line on purpose: any skip line beside the transport rules made `qwen3.5:9b` press skip on "skip three songs", and "skip X" on the `exclude_artists` line cost gemma "no podcasts".
+
+### The check call
+
+**What it does:** a valid first answer gets one more call that checks it against the request, one asked-for thing at a time, and returns the whole corrected answer, or the same one. **What it costs:** about 0.5 s on every chat that reaches the model. On `gemma4:12b-it-q4_K_M` with the GPUs quiet, warm p50 went from 0.58 s to 1.13 s and p95 from 0.68 s to 1.39 s on the development cases (marks: 2.5 s and 5 s).
+
+```text
+first answer valid ──> check call ──> valid: to_intent with the checked answer
+                                      failed, cut off or invalid: to_intent with the first answer
+```
+
+`MusicBot._check` (`music_bot.py`) sends the first call's messages again with two added: the first answer (its first 1,500 characters) as the assistant turn and `CHECK_NOTE` (`bot_prompts.py`). The format, `num_predict` (400) and every other setting are the repair call's. Continuing the same messages lets Ollama reuse its cached work on them, so only the note and the new answer cost time, and the cached start the next chat needs is not thrown away.
+
+- Every valid first answer is checked, whatever its action. A repaired answer is not checked, so a chat makes at most two model calls.
+- The first answer stands whenever the check fails, times out, stops at its token limit or comes back invalid. A check never makes a chat fail.
+- Why: on 10 December 2026 prompt wording tuned on the development cases had stopped helping. On the sealed practice set it took gemma from 76 to 80 of 89 on hard constraints and from 82 to 85 on action and scope, the same in two paired runs, with no case lost there or on the 150 development cases. `qwen3.5:9b` almost always hands its answer back unchanged: no gain, about 0.85 s more. The runs are in the [eval README](../evals/interpreter/README.md#check-call-10-december-2026).
+- `MusicBot.check_pass` turns it off. The 2A eval's `--no-check` uses that to measure the bot without it.
+
 ### The repair call
 
 ```text
-first answer valid ───────────────────────────> to_intent
+first answer valid ───────────────────────────> check call (above)
 first answer cut off at the 1,200 token limit ─> "could not be read", no second call
 any other invalid answer ──> one repair call ──> valid: to_intent
                                                  still invalid: "could not be read"
@@ -349,7 +382,7 @@ any other invalid answer ──> one repair call ──> valid: to_intent
 | The rule        | `broken_rules` in `interpreter.py`: up to three faults as `where: what`, such as `filters: Value error, Year range is reversed`. It never quotes the answer.                  |
 | Everything else | The first call's: `temperature`, `seed`, `num_ctx`, `think`, `keep_alive`.                                                                                                    |
 
-- There is never a second repair. A repaired answer goes through the same validation and `to_intent` as a first answer, and a bad one never searches or changes playback.
+- There is never a second repair, and a repaired answer is not checked. A repaired answer goes through the same validation and `to_intent` as a first answer, and a bad one never searches or changes playback.
 - An answer that stopped at the token limit (`done_reason: "length"`) is not repaired. It has already taken several seconds. That a second try would run on again is a judgement, not a measurement: no such answer has turned up to test.
 - Why the request is sent again: until 8 December 2026 the repair call saw only the broken answer, with the schema pasted into a system message and no `format`. Measured that day by breaking a real first answer eight ways on `gemma4:12b-it-q4_K_M` and `qwen3.5:9b`: gemma turned prose and a cut-off answer into a search that had lost or changed the lengths asked for, both models copied a reversed range or a length set twice back unchanged, and qwen wrote the schema out to the 1,200 token limit (6.2 s) on four of the eight. The call now fixes all eight on both models in 0.6 to 1.1 s.
 
@@ -364,7 +397,7 @@ any other invalid answer ──> one repair call ──> valid: to_intent
 | Every response                |          | Capped at 128 KiB. No redirects, no retries. |
 
 - `think: false` is sent only when `/api/show` allows it: `thinking.values` includes `false`, or the model has the `thinking` capability with no `thinking` metadata. Otherwise the model default stays.
-- Every chat sends `keep_alive: "60s"`. `num_ctx` comes from `/api/show` (the Modelfile's `num_ctx`, raised to 8192 or the trained length; else `*.context_length`; else 8192), capped by `music_bot_context_cap` (default 32768). The repair call sends the same value, so Ollama keeps one loaded copy.
+- Every chat sends `keep_alive: "60s"`. `num_ctx` comes from `/api/show` (the Modelfile's `num_ctx`, raised to 8192 or the trained length; else `*.context_length`; else 8192), capped by `music_bot_context_cap` (default 32768). The check and repair calls send the same value, so Ollama keeps one loaded copy.
 - The prompt is estimated at two characters a token, song ids at one. When it would not fit with room for the 1,200-token answer, the bot halves the shown songs, then the upcoming songs, then drops the oldest history.
 - A refusal from Ollama puts its `error` text in the chat message. The log gets the status, the first 500 characters of the body, the top-level keys and the format schema, never the messages.
 - A loopback address while Musimo runs in Docker gets a hint to use `http://host.docker.internal:11434` (see [settings](settings.md)).
@@ -393,7 +426,8 @@ Play / Play next / Add to queue / Replace upcoming / Save as playlist
 
 - **What is stored.** When the reply has the engine `intent`, that is what gets stored, so a `total_length` is kept. An "add a song" answer with the same filters is an `add` edit of the open revision, so the server picks the songs. Changed filters store the chat's list as a new proposal, since an edit cannot change a filter.
 - **Follow-ups** carry the open revision's `exclude_ids`. Pins travel as `keep_ids` and `pinned_ids` only on a library search.
-- **Versions.** Requests send contract version 5. While Discovery is Stay close or Explore, library searches send `filters.discovery` with version 6. Choosing Balanced on a lean sends `balanced` once. Clear chat resets it.
+- **Versions.** Requests send contract version 5. While Discovery is Stay close or Explore, library searches send `filters.discovery` with version 6. Choosing Balanced on a lean sends `balanced` once. Clear chat resets it. An intent with an album or a left-out genre is sent as version 7, whatever the lean.
+- **Chips.** Each active filter is a chip on the card. A left-out genre reads "No podcast" and removing it sends "allow podcast again"; an album reads "Album Low Tide" and removing it sends "any album, not just Low Tide". The short-list note names left-out genres beside left-out artists.
 - **Total.** The card's Total is the length stored with the revision, which is what a commit approves. When the songs no longer add up to it, the card shows both.
 - **Gone songs** are left out and named, with Refresh preview. A kept song whose file cannot play stays and is named; only its Remove stays enabled.
 - **Measured facts.** Tempo and loudness show only with a recipe on, only for freshly measured songs, with their coverage. A genre never stands in for them.

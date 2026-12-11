@@ -12,6 +12,7 @@ as a `Reply` rather than loosened.
 
 import copy
 import logging
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -35,6 +36,7 @@ from backend.library.engine_contract import (
     Intent,
     Scope,
     SearchFilters,
+    conflicting_names,
     reversed_range,
 )
 
@@ -241,17 +243,21 @@ def _lookup(songs: list[NamedSong], catalogue: Sequence[object]) -> tuple[list[s
         key = _normalize(title)
         by_title.setdefault(key, []).append(item)
 
+    known_artists = frozenset(_normalize(str(getattr(item, "artist", ""))) for item in catalogue)
     ids: list[str] = []
     for song in songs:
         key = _normalize(song.title)
         candidates = by_title.get(key, [])
         if song.artist:
-            wanted = _normalize(song.artist)
+            wanted = _normalize(_artist_spelling(song.artist, known_artists))
             matches = [
                 item for item in candidates if _normalize(getattr(item, "artist", "")) == wanted
             ]
         else:
             matches = candidates
+        partial = None if song.artist or candidates else _partial_question(song.title, catalogue)
+        if partial is not None:
+            return [], partial
         if not matches:
             question = f'I couldn\'t find "{song.title}"' + (
                 f" by {song.artist}." if song.artist else "."
@@ -264,31 +270,265 @@ def _lookup(songs: list[NamedSong], catalogue: Sequence[object]) -> tuple[list[s
     return ids, None
 
 
-# The most artists a filter holds, as `SearchFilters.artists` allows.
+# The most artists, and the most albums, a filter holds, as `SearchFilters` allows.
 _MAX_ARTISTS = 10
+_MAX_ALBUMS = 10
 
 
-def _artists_among(
-    songs: list[NamedSong], catalogue: Sequence[object]
-) -> tuple[list[NamedSong], list[str]]:
-    """Split named songs into the ones to look up as titles and bare names that are artists.
+@dataclass(frozen=True)
+class _Names:
+    """The library's titles, artists and albums, normalised, for telling a bare name apart.
 
-    The model never sees the catalogue, so it cannot tell "play <an artist>" from "play <a
-    title>" and files both as a title. A name given with no artist that is no song's title but
-    is exactly an artist's name is that artist. A title always wins, so no song is lost, and a
-    name that is neither still ends in the "couldn't find" question.
+    `albums` maps an album name to the artists whose album has that name (normalised, to the
+    spelling shown), so "exactly one album" means exactly one entry there."""
+
+    titles: frozenset[str]
+    artists: frozenset[str]
+    albums: dict[str, dict[str, str]]
+
+
+def _album_owner(item: object) -> str:
+    """Whose album a song is on, as the library groups albums: the album artist, Various
+    Artists for an untagged compilation, then the song's own artist."""
+    owner = str(getattr(item, "album_artist", "")).strip()
+    if not owner and getattr(item, "compilation", False):
+        return "Various Artists"
+    return owner or str(getattr(item, "artist", "")).strip()
+
+
+def _names(catalogue: Sequence[object]) -> _Names:
+    albums: dict[str, dict[str, str]] = {}
+    for item in catalogue:
+        album = _normalize(str(getattr(item, "album", "")))
+        if album:
+            owner = _album_owner(item)
+            albums.setdefault(album, {})[_normalize(owner)] = owner
+    return _Names(
+        frozenset(_normalize(str(getattr(item, "title", ""))) for item in catalogue),
+        frozenset(_normalize(str(getattr(item, "artist", ""))) for item in catalogue),
+        albums,
+    )
+
+
+def _which_album(name: str, owners: dict[str, str]) -> str:
+    return f'Which album "{name}"? I see one by each of ' + ", ".join(sorted(owners.values())) + "."
+
+
+# The most partial matches a "which do you mean" question lists.
+_MAX_PARTIAL = 5
+
+
+def _partial_question(name: str, catalogue: Sequence[object]) -> str | None:
+    """A question naming the artists and titles that hold `name` as whole words, or None.
+
+    Called only for a name that is no artist, title or album. The model never sees the
+    library, so asked for "Delta" it cannot know that is part of an artist's name and part of
+    a song's title. Searching "Delta" as an artist finds nothing, so the person is asked."""
+    words = _normalize(name).split()
+    if not words:
+        return None
+    found: dict[str, str] = {}
+    for item in catalogue:
+        for kind in ("artist", "title"):
+            shown = str(getattr(item, kind, "")).strip()
+            held = _normalize(shown).split()
+            inside = any(held[at : at + len(words)] == words for at in range(len(held)))
+            if inside and _normalize(shown) not in found:
+                found[_normalize(shown)] = f"{shown} ({'artist' if kind == 'artist' else 'song'})"
+    if not found:
+        return None
+    listed = sorted(found.values())[:_MAX_PARTIAL]
+    return f'Which do you mean by "{name}": ' + ", ".join(listed) + "?"
+
+
+def _names_among(
+    songs: list[NamedSong], names: _Names
+) -> tuple[list[NamedSong], list[str], list[str], str | None]:
+    """Split named songs into titles to look up, bare names that are artists and bare names
+    that are albums, or a question when a name is several albums.
+
+    The model never sees the catalogue, so it cannot tell "play <an artist>" or "play <an
+    album>" from "play <a title>" and files them all as a title. A name given with no artist
+    that is no song's title is the artist of that name, and failing that the one album of that
+    name. A title always wins, so no song is lost, an artist wins over an album, and a name
+    that is none of these still ends in the "couldn't find" question. A leading "the" is tried
+    off for an artist, then an album. A name given with its artist is the album only when it is
+    no title and that artist's is the one album of that name (`_is_their_album`).
     """
-    titles = {_normalize(str(getattr(item, "title", ""))) for item in catalogue}
-    known = {_normalize(str(getattr(item, "artist", ""))) for item in catalogue}
     kept: list[NamedSong] = []
     artists: list[str] = []
+    albums: list[str] = []
     for song in songs:
         key = _normalize(song.title)
-        if song.artist is None and key and key not in titles and key in known:
+        if song.artist is not None and _is_their_album(song.title, song.artist, names):
+            albums.append(song.title)
+        elif song.artist is not None or not key or key in names.titles:
+            kept.append(song)
+        elif key in names.artists:
             artists.append(song.title)
+        elif key in names.albums:
+            if len(names.albums[key]) > 1:
+                return songs, [], [], _which_album(song.title, names.albums[key])
+            albums.append(song.title)
+        elif (bare := _artist_spelling(song.title, names.artists)) != song.title:
+            artists.append(bare)
+        elif (album := _album_spellings([song.title], names)[0]) != song.title:
+            if len(names.albums[_normalize(album)]) > 1:
+                return songs, [], [], _which_album(album, names.albums[_normalize(album)])
+            albums.append(album)
         else:
             kept.append(song)
-    return kept, artists
+    return kept, artists, albums, None
+
+
+def _is_their_album(title: str, artist: str, names: _Names) -> bool:
+    """Whether `title` is no song's title but the one album of that name, and it is `artist`'s.
+
+    "the <album> by <artist>" can come back as a named song with that artist, which matched no
+    song and ended in "couldn't find"."""
+    key = _normalize(title)
+    owners = names.albums.get(key, {})
+    owner = _normalize(_artist_spelling(artist, frozenset(owners)))
+    return key not in names.titles and len(owners) == 1 and owner in owners
+
+
+def _filed_in_filters(filters: FilterSet, names: _Names) -> tuple[FilterSet, list[NamedSong]]:
+    """Move filter names that are not what they were filed as, and return the titles moved.
+
+    An artist entry that is no artist and no album (the album case is `_albums_in_artists`) but
+    is a song's title becomes a named song. An album entry that is no album becomes the artist
+    of that name (a leading "the" dropped as `_artist_spelling` does), and failing that a named
+    song when it is a title. Anything else stays where the model put it.
+
+    A filter is a cue for many songs, so an artist or an album is tried before a single title
+    here, unlike a bare named song, where a title wins. A name that is what it was filed as is
+    never moved."""
+    artists: list[str] = []
+    albums: list[str] = []
+    titles: list[str] = []
+    for name in filters.artists:
+        key = _normalize(name)
+        if key not in names.artists and key not in names.albums and key in names.titles:
+            titles.append(name)
+        else:
+            artists.append(name)
+    for name in filters.albums:
+        key = _normalize(name)
+        bare = _artist_spelling(name, names.artists)
+        if key in names.albums:
+            albums.append(name)
+        elif _normalize(bare) in names.artists and len(_joined(artists, [bare])) <= _MAX_ARTISTS:
+            artists = _joined(artists, [bare])
+        elif key in names.titles:
+            titles.append(name)
+        else:
+            albums.append(name)
+    if artists == filters.artists and albums == filters.albums:
+        return filters, []
+    moved = filters.model_copy(update={"artists": artists, "albums": albums})
+    return moved, [NamedSong(title=title) for title in titles]
+
+
+def _versions_by_filters(
+    songs: list[NamedSong], filters: FilterSet, catalogue: Sequence[object]
+) -> tuple[list[NamedSong], FilterSet]:
+    """Pick the version of a named song that an artist or album beside it names.
+
+    A title with no artist that several songs share asks which version. When the same answer
+    also gives an artist or an album filter, and exactly one of those versions is by that
+    artist or on that album, the answer has already said which: the named song takes that
+    artist, and the name leaves the filter, since it only picked the version. A name that picks
+    no version, or more than one, changes nothing, so the question is still asked."""
+    wanted_artists = {_normalize(name): name for name in filters.artists}
+    wanted_albums = {_normalize(name): name for name in filters.albums}
+    if not songs or not (wanted_artists or wanted_albums):
+        return songs, filters
+    used_artists: set[str] = set()
+    used_albums: set[str] = set()
+    picked: list[NamedSong] = []
+    for song in songs:
+        key = _normalize(song.title)
+        versions = [item for item in catalogue if _normalize(getattr(item, "title", "")) == key]
+        if song.artist is not None or len(versions) <= 1:
+            picked.append(song)
+            continue
+        fits = [
+            item
+            for item in versions
+            if _normalize(str(getattr(item, "artist", ""))) in wanted_artists
+            or _normalize(str(getattr(item, "album", ""))) in wanted_albums
+        ]
+        artist = str(getattr(fits[0], "artist", "")) if len(fits) == 1 else ""
+        # The artist alone must name that one version, as `_lookup` finds it by artist.
+        same_artist = [item for item in versions if getattr(item, "artist", "") == artist]
+        if not artist or len(same_artist) != 1:
+            picked.append(song)
+            continue
+        picked.append(NamedSong(title=song.title, artist=artist))
+        used_artists.add(_normalize(artist))
+        used_albums.add(_normalize(str(getattr(fits[0], "album", ""))))
+    if not used_artists:
+        return songs, filters
+    update = {
+        "artists": [name for key, name in wanted_artists.items() if key not in used_artists],
+        "albums": [name for key, name in wanted_albums.items() if key not in used_albums],
+    }
+    return picked, filters.model_copy(update=update)
+
+
+# "The" said before a name: "the Corner Store album", "a song by the Paper Lanterns".
+_LEADING_THE = re.compile(r"^\s*the\s+", re.IGNORECASE)
+
+
+def _artist_spelling(name: str, artists: frozenset[str]) -> str:
+    """The artist name with a leading "the" dropped where only the name without it is an
+    artist, else the name as written.
+
+    The model never sees the library, and the words alone cannot say whether "the" belongs to
+    a band's name (English puts it before most band names either way), so models keep it and
+    the name then matches no one. A name that is an artist as written, "the" and all, is left
+    alone, so a library artist called "The Long Hour" still wins over "Long Hour"."""
+    bare = _LEADING_THE.sub("", name, count=1)
+    if bare != name and _normalize(name) not in artists and _normalize(bare) in artists:
+        return bare
+    return name
+
+
+def _album_spellings(albums: list[str], names: _Names) -> list[str]:
+    """The albums with a leading "the" dropped where only the name without it is an album.
+
+    Asked for "the <name> album by <artist>", models keep the "the", and the album filter
+    then finds nothing. A name that is an album as written, "the" and all, is left alone."""
+    fixed: list[str] = []
+    for name in albums:
+        bare = _LEADING_THE.sub("", name, count=1)
+        known = _normalize(name) in names.albums
+        if not known and bare != name and _normalize(bare) in names.albums:
+            fixed.append(bare)
+        else:
+            fixed.append(name)
+    return fixed
+
+
+def _albums_in_artists(
+    artists: list[str], names: _Names
+) -> tuple[list[str], list[str], str | None]:
+    """Move the names in `artists` that are no artist but exactly one album to the albums.
+
+    The model is never told which names are albums, so "the one from <album>" can come back
+    with the album under artists, and that search finds nothing. A name that is an artist
+    stays an artist, and one that is neither stays where it is, as before."""
+    kept: list[str] = []
+    albums: list[str] = []
+    for name in artists:
+        key = _normalize(name)
+        if key in names.artists or key not in names.albums:
+            kept.append(name)
+        elif len(names.albums[key]) > 1:
+            return artists, [], _which_album(name, names.albums[key])
+        else:
+            albums.append(name)
+    return kept, albums, None
 
 
 def to_intent(
@@ -354,13 +594,69 @@ def to_intent(
 
     comparison = filters.similar_to_current or filters.energy_compared or filters.tempo_compared
     named = interpretation.named_songs
+    names = _names(catalogue)
+    # A "the" name that is an album as written is left for _albums_in_artists to move.
+    spelled = {
+        field: [
+            name if _normalize(name) in names.albums else _artist_spelling(name, names.artists)
+            for name in getattr(filters, field)
+        ]
+        for field in ("artists", "exclude_artists")
+    }
+    if any(spelled[field] != getattr(filters, field) for field in spelled):
+        filters = filters.model_copy(update=spelled)
+    kept_artists, moved, question = _albums_in_artists(filters.artists, names)
+    if question is not None:
+        return Reply("clarify", question)
+    albums = _joined(_album_spellings(filters.albums, names), moved)
+    if moved or albums != filters.albums:
+        filters = filters.model_copy(update={"artists": kept_artists, "albums": albums})
+    # Where a model can file a name, against what the name turns out to be, and what the server
+    # does. The model never sees the library, so any cell can come back. "song + artist" is a
+    # named song with its own artist, "song + filter" a bare named song beside an artist or
+    # album filter in the same answer.
+    #
+    #   filed as       | a title       | an artist     | an album  | part of one | nothing
+    #   ---------------+---------------+---------------+-----------+-------------+-----------
+    #   named song     | that song (1) | artist filter | album (2) | asks which  | not found
+    #   song + artist  | that version  | not found     | album (3) | not found   | not found
+    #   song + filter  | by filter (4) | as above      | as above  | as above    | as above
+    #   artist filter  | song (5)      | kept          | album (2) | asks which  | kept
+    #   album filter   | song (5)      | artist (5)    | kept      | kept        | kept
+    #
+    # "not found" asks "I couldn't find", and "kept" searches the name as filed. (1) several
+    # songs of that title ask which version. (2) several albums of that name ask which. A
+    # leading "the" is dropped from an artist or album name only the name without it has. (3)
+    # only when the one album of that name is that artist's. (4) when exactly one version is
+    # by the artist or on the album beside it, else asks which version. (5) not under a
+    # comparison, where an artist filter limits the songs found, not the song compared with.
+    # Preference: a title wins for a named song, a filter name that is what it was filed as
+    # stays, and a misfiled filter name tries an artist, then an album, then a title.
     if not comparison:
-        named, artists = _artists_among(named, catalogue)
-        wanted = list(dict.fromkeys([*filters.artists, *artists]))
-        if artists and len(wanted) <= _MAX_ARTISTS:
-            filters = filters.model_copy(update={"artists": wanted})
-        else:
-            named = interpretation.named_songs
+        filters, titles = _filed_in_filters(filters, names)
+        named = [*named, *titles]
+        # Before bare names join the filters: only a filter the model wrote picks a version.
+        named, filters = _versions_by_filters(named, filters, catalogue)
+        found, artists, albums, question = _names_among(named, names)
+        if question is not None:
+            return Reply("clarify", question)
+        wanted = _joined(filters.artists, artists)
+        on = _joined(filters.albums, albums)
+        if (artists or albums) and len(wanted) <= _MAX_ARTISTS and len(on) <= _MAX_ALBUMS:
+            named = found
+            filters = filters.model_copy(update={"artists": wanted, "albums": on})
+
+    for artist in filters.artists:
+        key = _normalize(artist)
+        if key not in names.artists and key not in names.albums:
+            partial = _partial_question(artist, catalogue)
+            if partial is not None:
+                return Reply("clarify", partial)
+
+    conflict = conflicting_names(filters)
+    if conflict is not None:
+        # Asked for and left out at once is a contradiction, which the person settles.
+        return Reply("clarify", f"{conflict}. Should it be in or out?")
 
     song_ids, question = _lookup(named, catalogue)
     if question is not None:
@@ -410,6 +706,11 @@ def to_intent(
         context=context,
         explanation="",
     )
+
+
+def _joined(first: list[str], more: list[str]) -> list[str]:
+    """Both lists in order, each name once as spelled."""
+    return list(dict.fromkeys([*first, *more]))
 
 
 def _filters_set(filters: FilterSet) -> set[str]:

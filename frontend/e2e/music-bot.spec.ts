@@ -312,7 +312,8 @@ test('preview, follow-up, queue, Undo, playlist and desktop/phone layout', async
     expect(requestBody(route)).not.toHaveProperty('shown_ids')
     expect(requestBody(route)).not.toHaveProperty('generation_seed')
     // The plan goes back as the server sent it, with its (empty) suggestions and the song
-    // characteristic fields the browser fills in when an older build's reply leaves them out.
+    // characteristic, album and left-out genre fields the browser fills in when an older build's
+    // reply leaves them out.
     expect(requestBody(route).previous).toEqual({
       ...plan,
       suggestions: [],
@@ -324,6 +325,8 @@ test('preview, follow-up, queue, Undo, playlist and desktop/phone layout', async
       tempo_compared: '',
       sound: '',
       total_length: null,
+      exclude_genres: [],
+      albums: [],
     })
 
     await route.fulfill({
@@ -1074,6 +1077,34 @@ test('every request names a contract version the server takes, for create, refin
   expect(proposals.creates[0]?.contract_version).toBe(5)
   expect(proposals.refines[0]?.body.intent).toMatchObject({ contract_version: 5 })
   expect(proposals.commits[0]?.contract_version).toBe(5)
+})
+
+test('an album and a left-out genre show as chips, go out as version 7, and a chip takes its filter back', async ({
+  page,
+}) => {
+  await fixtures(page)
+  const prompts: unknown[] = []
+  await page.route('**/api/music-bot/chat', (route) => {
+    prompts.push(requestBody(route).prompt)
+    return route.fulfill({
+      json: {
+        ...answer,
+        plan: { ...plan, favourites: false, albums: ['Low Tide'], exclude_genres: ['podcast'] },
+      },
+    })
+  })
+  await page.goto('/music-bot')
+  await ask(page, 'the Low Tide album, no podcasts')
+  const chips = card(page).getByRole('list', { name: 'Active filters' })
+  await expect(chips).toContainText('Album Low Tide')
+  await expect(chips).toContainText('No podcast')
+  await expect.poll(() => proposals.creates.length).toBe(1)
+  expect(proposals.creates[0]).toMatchObject({
+    contract_version: 7,
+    filters: { albums: ['Low Tide'], exclude_genres: ['podcast'] },
+  })
+  await card(page).getByRole('button', { name: 'Remove filter podcast' }).click()
+  await expect.poll(() => prompts.at(-1)).toBe('allow podcast again')
 })
 
 test('a recorded queue confirmation the card cannot match says so, leaves the queue alone and offers a refresh', async ({

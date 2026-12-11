@@ -7,8 +7,9 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -16,10 +17,12 @@ from typing import cast
 import httpx
 
 from backend.core.audio_recipes import registered
+from backend.core.store import Store
 from backend.library.bot_select import Selector
 from backend.library.engine import Engine
 from backend.library.engine_contract import Intent
 from backend.library.music_bot import MusicBot
+from backend.library.player import Player
 from scripts.interpreter_eval_faults import FaultTransport
 from scripts.interpreter_eval_library import (
     SOUND_RECIPE,
@@ -210,6 +213,87 @@ async def ps_info(url: str, model: str) -> dict[str, object] | None:
     return None
 
 
+@dataclass
+class Session:
+    """One temporary library and the bot that answers on it, shared by every case of a run."""
+
+    store: Store
+    player: Player
+    ids: dict[str, str]
+    transport: FaultTransport
+    bot: MusicBot
+
+
+@asynccontextmanager
+async def eval_session(
+    folder: Path, ollama_url: str, model: str, upstream: httpx.AsyncBaseTransport
+) -> AsyncIterator[Session]:
+    """The eval library in `folder`, with `MusicBot` calling `upstream` through the faults.
+
+    `evaluate` passes the real Ollama transport. The replay test passes a fake one, so a perfect
+    answer goes through exactly the path a model's answer does.
+    """
+    store, player, ids = await build_library(folder)
+    try:
+        store.update(runner_settings(ollama_url, model))
+        transport = FaultTransport(upstream)
+        async with httpx.AsyncClient(transport=transport, timeout=120) as client:
+            bot = MusicBot(Selector(store, player, new_seed=lambda: 0), client)
+            with registered(SOUND_RECIPE, lambda phrase: [1.0, 0.0, 0.0]):
+                yield Session(store, player, ids, transport, bot)
+    finally:
+        store.close()
+
+
+@dataclass
+class CaseRun:
+    """What one run of one case did: the chat result and what it touched on the way."""
+
+    result: dict[str, object]
+    error: str | None
+    mutated: bool
+    wall_ms: float
+    engine_ms: list[float] = field(default_factory=list)
+    engine_intents: list[dict[str, object]] = field(default_factory=list)
+
+
+def previous_song_ids(case: dict[str, object], ids: dict[str, str]) -> list[str]:
+    return [ids[key] for key in _ids(_as_dict(case.get("previous")).get("songs"))]
+
+
+async def run_case(session: Session, case: dict[str, object]) -> CaseRun:
+    """Set the case's state, send its request through `MusicBot.chat`, and record the result."""
+    store, player, ids = session.store, session.player, session.ids
+    proposal_id = reset_case(store, case, ids)
+    request = request_for(case, ids, proposal_id)
+    session.transport.reset(str(case.get("fault") or ""))
+    run = CaseRun(result={}, error=None, mutated=False, wall_ms=0.0)
+    before = playback_state(store, player)
+    started = time.perf_counter()
+    try:
+        with engine_timer(run.engine_ms, run.engine_intents):
+            run.result = await session.bot.chat(request)
+    except Exception as exc:  # an outage must still be scored, not crash
+        run.error = f"{type(exc).__name__}: {exc}"
+    run.wall_ms = (time.perf_counter() - started) * 1000
+    run.mutated = playback_state(store, player) != before
+    return run
+
+
+def score_run(case: dict[str, object], run: CaseRun, ids: dict[str, str]) -> CaseScore:
+    """Score one run with the real scorer, including any id that reached the engine."""
+    score = score_case(
+        case,
+        run.result,
+        ids,
+        previous_ids=previous_song_ids(case, ids),
+        error=run.error,
+        mutated=run.mutated,
+    )
+    note_engine_ids(score, run.engine_intents, set(ids.values()))
+    return score
+
+
 async def evaluate(args: argparse.Namespace) -> dict[str, object]:
     data = load_split(args.split)
     cases = cast(list[dict[str, object]], data.get("cases"))
@@ -224,109 +308,80 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
     primary_bodies: list[dict[str, object]] = []
 
     with tempfile.TemporaryDirectory(prefix="musimo-interpreter-") as folder:
-        store, player, ids = await build_library(Path(folder))
-        store.update(runner_settings(args.ollama_url, args.model))
-        context_cap = store.current().music_bot_context_cap
-        transport = FaultTransport(httpx.AsyncHTTPTransport())
-        async with httpx.AsyncClient(transport=transport, timeout=120) as client:
-            bot = MusicBot(Selector(store, player, new_seed=lambda: 0), client)
-            with registered(SOUND_RECIPE, lambda phrase: [1.0, 0.0, 0.0]):
-                await unload(args.ollama_url, args.model)
-                idle = _query_vram()
-                sampler = VramSampler()
-                sampler.start()
-                rows: list[dict[str, object]] = []
-                try:
-                    for case in cases:
-                        case_id = str(case.get("id") or "")
-                        previous_ids = [
-                            ids[key] for key in _ids(_as_dict(case.get("previous")).get("songs"))
-                        ]
-                        runs: list[dict[str, object]] = []
-                        scores: list[CaseScore] = []
-                        for run in range(args.runs):
-                            proposal_id = reset_case(store, case, ids)
-                            request = request_for(case, ids, proposal_id)
-                            transport.reset(str(case.get("fault") or ""))
-                            engine_ms: list[float] = []
-                            engine_intents: list[dict[str, object]] = []
-                            before = playback_state(store, player)
-                            result: dict[str, object] = {}
-                            error: str | None = None
-                            started = time.perf_counter()
-                            try:
-                                with engine_timer(engine_ms, engine_intents):
-                                    result = await bot.chat(request)
-                            except Exception as exc:  # an outage must still be scored, not crash
-                                error = f"{type(exc).__name__}: {exc}"
-                            wall_ms = (time.perf_counter() - started) * 1000
-                            after = playback_state(store, player)
-                            primary = transport.primary()
-                            interpreter_ms = (
-                                sum(
-                                    float(str(call.get("seconds") or 0)) for call in transport.calls
-                                )
-                                * 1000
-                            )
-                            for call in primary:
-                                body = _as_dict(call.get("body"))
-                                options = _as_dict(body.get("options"))
-                                if not controls:
-                                    controls = {
-                                        "think": body.get("think"),
-                                        "temperature": options.get("temperature"),
-                                        "seed": options.get("seed"),
-                                        "num_ctx": options.get("num_ctx"),
-                                        "keep_alive": body.get("keep_alive"),
-                                    }
-                                primary_bodies.append(body)
-                                check_controls(body, thinking)
-                            score = score_case(
-                                case,
-                                result,
-                                ids,
-                                previous_ids=previous_ids,
-                                error=error,
-                                mutated=before != after,
-                            )
-                            note_engine_ids(score, engine_intents, set(ids.values()))
-                            scores.append(score)
-                            runs.append(
-                                {
-                                    "run": run + 1,
-                                    "error": error,
-                                    "action": result.get("action"),
-                                    **reply_text(result),
-                                    **invalid_reply(args.split, primary),
-                                    "scope": result.get("scope"),
-                                    "ids": result_ids(result),
-                                    "score": score.as_dict(),
-                                    "interpreter_ms": round(interpreter_ms, 1),
-                                    "engine_ms": round(sum(engine_ms) * 1000, 1),
-                                    "wall_ms": round(wall_ms, 1),
-                                    "load_duration": next(
-                                        (
-                                            call.get("load_duration")
-                                            for call in primary
-                                            if call.get("load_duration") is not None
-                                        ),
-                                        None,
-                                    ),
+        async with eval_session(
+            Path(folder), args.ollama_url, args.model, httpx.AsyncHTTPTransport()
+        ) as session:
+            context_cap = session.store.current().music_bot_context_cap
+            session.bot.check_pass = not getattr(args, "no_check", False)
+            transport = session.transport
+            await unload(args.ollama_url, args.model)
+            idle = _query_vram()
+            sampler = VramSampler()
+            sampler.start()
+            rows: list[dict[str, object]] = []
+            try:
+                for case in cases:
+                    case_id = str(case.get("id") or "")
+                    runs: list[dict[str, object]] = []
+                    scores: list[CaseScore] = []
+                    for run_number in range(args.runs):
+                        run = await run_case(session, case)
+                        primary = transport.primary()
+                        interpreter_ms = (
+                            sum(float(str(call.get("seconds") or 0)) for call in transport.calls)
+                            * 1000
+                        )
+                        for call in primary:
+                            body = _as_dict(call.get("body"))
+                            options = _as_dict(body.get("options"))
+                            if not controls:
+                                controls = {
+                                    "think": body.get("think"),
+                                    "temperature": options.get("temperature"),
+                                    "seed": options.get("seed"),
+                                    "num_ctx": options.get("num_ctx"),
+                                    "keep_alive": body.get("keep_alive"),
                                 }
-                            )
-                        stable = all(run["score"] == runs[0]["score"] for run in runs[1:])
-                        rows.append(
+                            primary_bodies.append(body)
+                            check_controls(body, thinking)
+                        score = score_run(case, run, session.ids)
+                        scores.append(score)
+                        result = run.result
+                        runs.append(
                             {
-                                "case": case_id,
-                                "fault": case.get("fault"),
-                                "stable": stable,
-                                "runs": runs,
-                                "score": scores[0].as_dict() if scores else {},
+                                "run": run_number + 1,
+                                "error": run.error,
+                                "action": result.get("action"),
+                                **reply_text(result, args.split),
+                                **invalid_reply(args.split, primary),
+                                "scope": result.get("scope"),
+                                "ids": result_ids(result),
+                                "score": score.as_dict(),
+                                "interpreter_ms": round(interpreter_ms, 1),
+                                "engine_ms": round(sum(run.engine_ms) * 1000, 1),
+                                "wall_ms": round(run.wall_ms, 1),
+                                "load_duration": next(
+                                    (
+                                        call.get("load_duration")
+                                        for call in primary
+                                        if call.get("load_duration") is not None
+                                    ),
+                                    None,
+                                ),
                             }
                         )
-                finally:
-                    peak = sampler.stop()
-                    store.close()
+                    stable = all(run["score"] == runs[0]["score"] for run in runs[1:])
+                    rows.append(
+                        {
+                            "case": case_id,
+                            "fault": case.get("fault"),
+                            "stable": stable,
+                            "runs": runs,
+                            "score": scores[0].as_dict() if scores else {},
+                        }
+                    )
+            finally:
+                peak = sampler.stop()
 
     ps = await ps_info(args.ollama_url, args.model)
     return {
@@ -346,6 +401,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
             "num_ctx": NUM_CTX,
             "music_bot_context_cap": context_cap,
             "runs": args.runs,
+            "check_pass": not getattr(args, "no_check", False),
         },
         "controls": controls,
         "controls_ok": controls_ok,

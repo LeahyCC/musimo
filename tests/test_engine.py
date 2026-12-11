@@ -364,8 +364,8 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             body = (await client.get("/api/music-bot/capabilities")).json()
         self.assertEqual(body["contract_version"], CONTRACT_VERSION)
         self.assertEqual(body["engine_version"], ENGINE_VERSION)
-        self.assertEqual(body["supported_versions"], [1, 2, 3, 4, 5, CONTRACT_VERSION])
-        self.assertEqual(CONTRACT_VERSION, 6)
+        self.assertEqual(body["supported_versions"], [1, 2, 3, 4, 5, 6, CONTRACT_VERSION])
+        self.assertEqual(CONTRACT_VERSION, 7)
         found = {item["id"]: item["available"] for item in body["capabilities"]}
         self.assertTrue(found["total_length"])
         self.assertNotIn("duration_comparators", found)
@@ -1073,7 +1073,9 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
                     "add_count",
                     "artists",
                     "exclude_artists",
+                    "albums",
                     "genres",
+                    "exclude_genres",
                     "year_from",
                     "year_to",
                     "favourites",

@@ -19,6 +19,7 @@ from backend.core.models import Settings
 from backend.core.store import Store
 from backend.library.bot_error import BotError
 from backend.library.bot_plan import BotRequest, Kept, Search, SearchPlan, ValidateSelection
+from backend.library.bot_prompts import CHECK_NOTE
 from backend.library.bot_select import Selector
 from backend.library.duration import TotalLength
 from backend.library.index import Library
@@ -120,6 +121,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         self.output: object = interpretation()
         self.metadata: object = {"capabilities": ["completion"]}
         self.chat_bodies: list[dict[str, object]] = []
+        self.check_bodies: list[dict[str, object]] = []
 
         async def transport(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/api/tags":
@@ -128,6 +130,11 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(request.content), {"model": "fixture"})
                 return httpx.Response(200, json=self.metadata)
             body = json.loads(request.content)
+            if body["messages"][-1]["content"] == CHECK_NOTE:
+                # The check call: the model finds nothing wrong and hands its answer back.
+                self.check_bodies.append(body)
+                answer = body["messages"][-2]["content"]
+                return httpx.Response(200, json={"done": True, "message": {"content": answer}})
             self.chat_bodies.append(body)
             self.assertFalse(body["stream"])
             # The first call and the repair call both hold the model to the schema.
@@ -750,7 +757,7 @@ class MusicBotTests(unittest.IsolatedAsyncioTestCase):
         extras: list[dict[str, object]] = [
             {"exclude_ids": []},
             {"discovery": "balanced"},
-            {"exclude_genres": []},
+            {"exclude_moods": []},
         ]
         for extra in extras:
             with self.subTest(extra=extra), self.assertRaises(ValidationError):

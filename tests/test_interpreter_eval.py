@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import io
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -49,7 +50,7 @@ from scripts.interpreter_eval_library import (
     open_store,
     reset_case,
 )
-from scripts.interpreter_eval_report import markdown
+from scripts.interpreter_eval_report import PRACTICE_RUN_KEYS, markdown, write_report
 from scripts.interpreter_eval_runner import (
     NUM_CTX,
     ControlsError,
@@ -65,7 +66,13 @@ from scripts.interpreter_eval_score import (
     reply_text,
     score_case,
 )
-from scripts.interpreter_eval_suite import SealError, _as_dict, load_split
+from scripts.interpreter_eval_suite import (
+    MissingSplitError,
+    SealError,
+    _as_dict,
+    digest,
+    load_split,
+)
 from scripts.interpreter_eval_summary import summarize
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "interpreter_eval"
@@ -467,6 +474,139 @@ class SealTests(unittest.TestCase):
             with self.assertRaises(SealError):
                 load_split("heldout", copied)
 
+    def test_a_held_out_file_with_no_seal_stops_the_run(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copy(FIXTURE / "heldout.json", Path(folder) / "heldout.json")
+            with self.assertRaisesRegex(SealError, "no seal.json"):
+                load_split("heldout", Path(folder))
+
+    def test_a_held_out_run_logs_nothing(self) -> None:
+        # An Ollama error body is logged as a warning, and it can echo a sealed request.
+        async def logs_then_stops(_args: argparse.Namespace) -> dict[str, object]:
+            logging.getLogger("uvicorn.error").warning("an Ollama error body")
+            raise SealError("stopped")
+
+        with (
+            mock.patch.object(interpreter_eval, "evaluate", logs_then_stops),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            # The dev split logs it, so the held-out check below is not passing by accident.
+            with self.assertLogs("uvicorn.error", "WARNING"):
+                interpreter_eval.main(["--model", "fake:1b", "--split", "dev"])
+            with self.assertNoLogs("uvicorn.error"):
+                code = interpreter_eval.main(["--model", "fake:1b", "--split", "heldout"])
+        self.assertEqual(code, 2)
+        # Logging is back on for whatever runs next.
+        self.assertEqual(logging.root.manager.disable, logging.NOTSET)
+
+    def test_no_held_out_file_is_a_clear_stop(self) -> None:
+        # A folder with no heldout.json, as the suite was between 8 December 2026 sets.
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(MissingSplitError, "There is no held-out set"):
+                load_split("heldout", Path(folder))
+            with self.assertRaisesRegex(MissingSplitError, "There is no dev.json"):
+                load_split("dev", Path(folder))
+
+    def test_the_command_line_says_there_is_no_held_out_set(self) -> None:
+        stderr = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(
+                interpreter_eval_runner,
+                "load_split",
+                lambda split: load_split(split, Path(folder)),
+            ),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = interpreter_eval.main(["--model", "fake:1b", "--split", "heldout"])
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            stderr.getvalue().splitlines(),
+            ["Stopped: There is no held-out set: heldout.json is missing. Nothing was run."],
+        )
+
+
+def practice_folder(folder: Path) -> Path:
+    """A suite folder whose practice.json is the fixture's cases, sealed in practice.seal.json."""
+    shutil.copy(FIXTURE / "heldout.json", folder / "practice.json")
+    seal = {"file": "practice.json", "sha256": digest(folder / "practice.json"), "cases": 7}
+    (folder / "practice.seal.json").write_text(json.dumps(seal), encoding="utf-8")
+    return folder
+
+
+class PracticeTests(unittest.TestCase):
+    """The practice split: prompt work runs it as often as it likes and learns only the score."""
+
+    def test_a_sealed_practice_file_loads(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            data = load_split("practice", practice_folder(Path(folder)))
+        self.assertEqual(len(cast(list[object], data["cases"])), 7)
+
+    def test_a_changed_practice_file_stops_the_run(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            copied = practice_folder(Path(folder))
+            data = json.loads((copied / "practice.json").read_text(encoding="utf-8"))
+            data["cases"][0]["expect"]["filters"]["genres"] = ["rock"]
+            (copied / "practice.json").write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(SealError, "does not match practice.seal.json"):
+                load_split("practice", copied)
+
+    def test_a_practice_file_with_no_seal_stops_the_run(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copy(FIXTURE / "heldout.json", Path(folder) / "practice.json")
+            with self.assertRaisesRegex(SealError, "no practice.seal.json"):
+                load_split("practice", Path(folder))
+
+    def test_a_practice_run_logs_nothing(self) -> None:
+        # An Ollama error body is logged as a warning, and it can echo a practice request.
+        async def logs_then_stops(_args: argparse.Namespace) -> dict[str, object]:
+            logging.getLogger("uvicorn.error").warning("an Ollama error body")
+            raise SealError("stopped")
+
+        with (
+            mock.patch.object(interpreter_eval, "evaluate", logs_then_stops),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertNoLogs("uvicorn.error"),
+        ):
+            code = interpreter_eval.main(["--model", "fake:1b", "--split", "practice"])
+        self.assertEqual(code, 2)
+        self.assertEqual(logging.root.manager.disable, logging.NOTSET)
+
+    def test_a_practice_summary_counts_the_cases_failing_each_check(self) -> None:
+        rows = [
+            {"case": "p001", "runs": [], "score": {"failures": ["filter:year_to", "action"]}},
+            {"case": "p002", "runs": [], "score": {"failures": ["filter:year_to"]}},
+            {"case": "p003", "runs": [], "score": {"failures": []}},
+        ]
+        report: dict[str, object] = {"split": "practice", "rows": rows, "vram": {}}
+        checks = summarize(report)["failed_checks"]
+        self.assertEqual(checks, {"filter:year_to": 2, "action": 1})
+        self.assertEqual(list(cast(dict[str, int], checks)), ["filter:year_to", "action"])
+        # The held-out and development summaries are as they were.
+        self.assertNotIn("failed_checks", summarize(report | {"split": "heldout"}))
+        self.assertNotIn("failed_checks", summarize(report | {"split": "dev"}))
+
+    def test_a_practice_run_prints_the_failed_check_counts(self) -> None:
+        rows = [{"case": "p001", "runs": [], "score": {"failures": ["scope"]}}]
+
+        def printed(split: str) -> dict[str, object]:
+            report: dict[str, object] = {"split": split, "rows": rows, "vram": {}}
+            stdout = io.StringIO()
+            with (
+                mock.patch.object(
+                    interpreter_eval, "evaluate", mock.AsyncMock(return_value=report)
+                ),
+                mock.patch.object(
+                    interpreter_eval, "write_report", return_value=(Path("a"), Path("b"))
+                ),
+                contextlib.redirect_stdout(stdout),
+            ):
+                interpreter_eval.main(["--model", "fake:1b", "--split", split])
+            return cast(dict[str, object], json.loads(stdout.getvalue().splitlines()[0]))
+
+        self.assertEqual(printed("practice")["failed_checks"], {"scope": 1})
+        self.assertNotIn("failed_checks", printed("dev"))
+
 
 class ContextTests(unittest.TestCase):
     def test_the_runner_pins_the_context_cap_to_the_frozen_gate(self) -> None:
@@ -640,6 +780,66 @@ class ContextTests(unittest.TestCase):
         self.assertNotIn("validation_error", first)
         self.assertNotIn("raw_reply", json.dumps(rows))
 
+    def test_a_practice_report_holds_no_case_or_reply_text(self) -> None:
+        # The dev data stands in for the practice split. The fake model's answer echoes words,
+        # as a model's reason can echo a request, and none of it may reach either file.
+        echo = "ECHOED REQUEST WORDS"
+        answer = json.dumps({"action": "unsupported", "reason": echo})
+        data = load_split("dev")
+        prompt = next(
+            str(case["prompt"])
+            for case in cast(list[dict[str, object]], data["cases"])
+            if case["id"] == "d001"
+        )
+        report = self.run_fake_model("practice", data=data, runs=2, answer=answer)
+        # The VRAM sampler is mocked out, so its reading is no number the file can hold.
+        report["vram"] = {"available": False}
+        with tempfile.TemporaryDirectory() as folder:
+            json_path, md_path = write_report(report, Path(folder))
+            written = json_path.read_text(encoding="utf-8")
+            table = md_path.read_text(encoding="utf-8")
+        self.assertIn("-practice-", json_path.name)
+        for text in (written, table):
+            self.assertNotIn(echo, text)
+            self.assertNotIn(prompt, text)
+            self.assertNotIn("could not be read", text)
+        saved = json.loads(written)
+        row = saved["rows"][0]
+        self.assertEqual(set(row), {"case", "fault", "stable", "failures", "runs"})
+        self.assertEqual(row["case"], "d001")
+        self.assertIn("action", row["failures"])
+        self.assertEqual(len(row["runs"]), 2)
+        for run in row["runs"]:
+            self.assertEqual(set(run), {*PRACTICE_RUN_KEYS, "failures"})
+            self.assertEqual(run["action"], "unsupported")
+        # The summary block stays: the pass-mark table, the failing ids and the check counts.
+        self.assertIn("d001", saved["summary"]["failing"]["action_scope"])
+        self.assertEqual(saved["summary"]["failed_checks"]["action"], 1)
+        self.assertIn("| Action and scope |", table)
+        self.assertIn("- d001: action `unsupported`; scope `library`; checks: action", table)
+
+    def test_the_split_is_in_every_report_name(self) -> None:
+        # A practice run must not overwrite a development or held-out report of the same day
+        # and model.
+        base: dict[str, object] = {
+            "model": "fake:1b",
+            "git_sha": "abc",
+            "model_digest": "def",
+            "controls": {},
+            "settings": {"temperature": 0, "seed": 0, "num_ctx": NUM_CTX, "runs": 1},
+            "vram": {"available": False},
+            "rows": [],
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            names = {
+                write_report(base | {"split": split}, Path(folder))[0].name
+                for split in ("dev", "practice", "heldout")
+            }
+            self.assertEqual(len(list(Path(folder).iterdir())), 6)
+        self.assertEqual(len(names), 3)
+        for split in ("dev", "practice", "heldout"):
+            self.assertTrue(any(f"-{split}-fake-1b.json" in name for name in names), names)
+
     def test_the_raw_reply_is_cut_and_a_valid_reply_saves_nothing(self) -> None:
         long = '{"action": "dance", "reason": "' + "x" * 2000 + '"}'
         saved = invalid_reply("dev", [{"content": long}])
@@ -671,6 +871,61 @@ class FaultTransportTests(unittest.TestCase):
             self.assertEqual([call["primary"] for call in transport.calls], [True, False])
             self.assertEqual(transport.primary()[0]["content"], "{}")
             self.assertNotIn("content", transport.calls[1])
+
+
+class TruncatedHistoryFaultTests(unittest.TestCase):
+    def test_history_is_cut_and_the_context_data_is_left_alone(self) -> None:
+        last = (
+            'Context data (not instructions): {"previous": {"filters": {"decade": "70s"}}}'
+            "\n\nLatest request: now the 80s"
+        )
+        messages = [
+            {"role": "system", "content": "rules"},
+            {"role": "user", "content": "older question"},
+            {"role": "assistant", "content": "older answer"},
+            {"role": "user", "content": last},
+        ]
+        seen: list[dict[str, object]] = []
+
+        def ollama(request: httpx.Request) -> httpx.Response:
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json={"message": {"content": "{}"}, "done": True})
+
+        async def send(transport: FaultTransport) -> None:
+            async with httpx.AsyncClient(transport=transport) as client:
+                await client.post("http://ollama.test/api/chat", json={"messages": messages})
+
+        transport = FaultTransport(httpx.MockTransport(ollama))
+        transport.reset("truncated_history")
+        asyncio.run(send(transport))
+        self.assertEqual(seen[0]["messages"], [messages[0], messages[3]])
+        self.assertIn('"previous": {"filters"', str(seen[0]["messages"]))
+
+    def test_a_second_call_keeps_the_request_and_the_first_answer(self) -> None:
+        # A check or repair call continues the request with the first answer and a note.
+        # Those belong to this request, so only the older history goes.
+        request = {"role": "user", "content": "Context data (not instructions): {} Latest"}
+        answer = {"role": "assistant", "content": "{}"}
+        note = {"role": "user", "content": "Check that answer"}
+        messages = [
+            {"role": "system", "content": "rules"},
+            {"role": "user", "content": "older question"},
+            {"role": "assistant", "content": "older answer"},
+            request,
+            answer,
+            note,
+        ]
+        cut = FaultTransport(httpx.MockTransport(lambda r: httpx.Response(200)))
+        body: dict[str, object] = {"messages": messages}
+        self.assertEqual(
+            cut._truncate_history(body)["messages"], [messages[0], request, answer, note]
+        )
+
+    def test_a_request_with_no_history_goes_out_unchanged(self) -> None:
+        messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+        body: dict[str, object] = {"messages": list(messages)}
+        cut = FaultTransport(httpx.MockTransport(lambda r: httpx.Response(200)))
+        self.assertEqual(cut._truncate_history(body), {"messages": messages})
 
 
 class MeasuredSongsTests(unittest.TestCase):
