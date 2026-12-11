@@ -312,6 +312,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
             Path(folder), args.ollama_url, args.model, httpx.AsyncHTTPTransport()
         ) as session:
             context_cap = session.store.current().music_bot_context_cap
+            session.bot.check_pass = not getattr(args, "no_check", False)
             transport = session.transport
             await unload(args.ollama_url, args.model)
             idle = _query_vram()
@@ -400,6 +401,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, object]:
             "num_ctx": NUM_CTX,
             "music_bot_context_cap": context_cap,
             "runs": args.runs,
+            "check_pass": not getattr(args, "no_check", False),
         },
         "controls": controls,
         "controls_ok": controls_ok,

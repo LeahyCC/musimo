@@ -21,6 +21,7 @@ from backend.core.store import Store
 from backend.library.bot_error import BotError
 from backend.library.bot_ollama import _fitted_messages
 from backend.library.bot_plan import BotMessage, BotRequest
+from backend.library.bot_prompts import CHECK_NOTE
 from backend.library.bot_select import Selector
 from backend.library.index import Library
 from backend.library.music_bot import MusicBot
@@ -60,6 +61,7 @@ class FakeOllama:
         self.offline = False
         self.paths: list[str] = []
         self.chats: list[dict[str, object]] = []
+        self.checks: list[dict[str, object]] = []
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         self.paths.append(request.url.path)
@@ -72,6 +74,12 @@ class FakeOllama:
         if request.url.path == "/api/show":
             return httpx.Response(200, json=self.show)
         body = json.loads(request.content)
+        tokens = sum(fake_tokens(message["content"]) for message in body["messages"])
+        if body["messages"][-1]["content"] == CHECK_NOTE and tokens <= body["options"]["num_ctx"]:
+            # The check call: the model finds nothing wrong and hands its answer back.
+            self.checks.append(body)
+            answer = body["messages"][-2]["content"]
+            return httpx.Response(200, json={"done": True, "message": {"content": answer}})
         self.chats.append(body)
         tokens = sum(fake_tokens(message["content"]) for message in body["messages"])
         if tokens > body["options"]["num_ctx"]:

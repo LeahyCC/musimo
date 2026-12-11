@@ -15,7 +15,7 @@ from backend.core.audio_recipes import SCALAR_RECIPE, Recipe, registered
 from backend.core.store import Store
 from backend.library.bot_error import BotError
 from backend.library.bot_plan import MISSING_REFERENCE_QUESTION, BotRequest
-from backend.library.bot_prompts import interpretation_prompt
+from backend.library.bot_prompts import CHECK_NOTE, interpretation_prompt
 from backend.library.bot_select import Selector
 from backend.library.engine_contract import CONTRACT_VERSION, Filters, Intent
 from backend.library.index import Library
@@ -71,6 +71,9 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.outage = ""
         self.paths: list[str] = []
         self.chat_bodies: list[dict[str, object]] = []
+        self.check_bodies: list[dict[str, object]] = []
+        self.checked: object = None
+        self.check_done_reason = "stop"
         self.outputs: list[object] = []
         self.done_reason = "stop"
 
@@ -85,6 +88,24 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             if request.url.path == "/api/show":
                 return httpx.Response(200, json=self.metadata)
             body = json.loads(request.content)
+            if body["messages"][-1]["content"] == CHECK_NOTE:
+                # The check call. With no `checked` answer set, the model finds nothing wrong
+                # and hands its answer back.
+                self.check_bodies.append(body)
+                if self.checked is None:
+                    content = str(body["messages"][-2]["content"])
+                elif isinstance(self.checked, str):
+                    content = self.checked
+                else:
+                    content = json.dumps(self.checked)
+                return httpx.Response(
+                    200,
+                    json={
+                        "done": True,
+                        "done_reason": self.check_done_reason,
+                        "message": {"content": content},
+                    },
+                )
             self.chat_bodies.append(body)
             # `outputs` answers the calls in order. Once it is empty, every call gets `output`.
             answer = self.outputs.pop(0) if self.outputs else self.output
@@ -445,7 +466,8 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         await self.chat()
         self.paths.clear()
         await self.chat()
-        self.assertEqual(self.paths, ["/api/chat"])
+        # The interpreter call and its check: no new /api/tags or /api/show trip.
+        self.assertEqual(self.paths, ["/api/chat", "/api/chat"])
 
     async def test_no_model_stays_an_http_error(self) -> None:
         self.store.update({"ollama_model": ""})
@@ -604,6 +626,84 @@ class ChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["action"], "unsupported")
         self.assertIn("could not be read", str(result["summary"]))
         self.assertEqual(result["ids"], [])
+
+    async def test_a_valid_answer_is_checked_in_the_same_chat(self) -> None:
+        await self.chat()
+        self.assertEqual(len(self.chat_bodies), 1)
+        self.assertEqual(len(self.check_bodies), 1)
+        first, check = self.chat_bodies[0], self.check_bodies[0]
+        sent, checking = first["messages"], check["messages"]
+        assert isinstance(sent, list) and isinstance(checking, list)
+        # The same messages go first, so Ollama reuses its cached work on them.
+        self.assertEqual(checking[: len(sent)], sent)
+        self.assertEqual(
+            checking[len(sent) :],
+            [
+                {"role": "assistant", "content": json.dumps(self.output)},
+                {"role": "user", "content": CHECK_NOTE},
+            ],
+        )
+        first_options, check_options = first["options"], check["options"]
+        assert isinstance(first_options, dict) and isinstance(check_options, dict)
+        self.assertEqual(check_options["num_predict"], 400)
+        del first_options["num_predict"], check_options["num_predict"]
+        del first["messages"], check["messages"]
+        self.assertEqual(check, first)
+
+    async def test_the_checked_answer_is_the_one_used(self) -> None:
+        self.checked = {
+            "action": "search",
+            "scope": "library",
+            "filters": {"genres": ["Indie Rock"]},
+        }
+        result = await self.chat()
+        self.assertEqual(
+            sorted(self.ids_of(result)),
+            sorted([self.ids["Night Bus Orchard"], self.ids["Paper Lantern Marrow"]]),
+        )
+
+    async def test_an_unusable_check_keeps_the_first_answer(self) -> None:
+        unusable = [
+            ("not json", "stop"),
+            ({"action": "search", "filters": {"year_from": 1999, "year_to": 1980}}, "stop"),
+            ({"action": "search", "filters": {"genres": ["Indie Rock"]}}, "length"),
+        ]
+        for checked, done_reason in unusable:
+            with self.subTest(checked=checked, done_reason=done_reason):
+                self.checked, self.check_done_reason = checked, done_reason
+                result = await self.chat()
+                self.assertEqual(result["action"], "search")
+                self.assertEqual(self.ids_of(result), [self.ids["Rock Bottom Ada Vance"]])
+
+    async def test_a_check_that_fails_keeps_the_first_answer(self) -> None:
+        calls: list[int] = []
+        original = self.bot._json
+
+        async def json_once(method: str, path: str, payload: object = None) -> object:
+            if path == "/api/chat":
+                calls.append(1)
+                if len(calls) == 2:
+                    raise BotError("Ollama timed out. Retry or choose a smaller model.", 504)
+            return await original(method, path, payload)
+
+        with patch.object(self.bot, "_json", json_once):
+            result = await self.chat()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.ids_of(result), [self.ids["Rock Bottom Ada Vance"]])
+
+    async def test_a_repaired_answer_is_not_checked(self) -> None:
+        self.outputs = ["not json", self.output]
+        result = await self.chat()
+        self.assertEqual(len(self.chat_bodies), 2)
+        self.assertEqual(self.check_bodies, [])
+        self.assertEqual(result["action"], "search")
+
+    async def test_the_check_can_be_turned_off(self) -> None:
+        self.bot.check_pass = False
+        self.checked = "not reached"
+        await self.chat()
+        self.assertEqual(len(self.chat_bodies), 1)
+        self.assertEqual(self.check_bodies, [])
 
     async def test_a_long_refused_answer_is_cut_before_it_is_sent_back(self) -> None:
         self.output = "x" * 5000

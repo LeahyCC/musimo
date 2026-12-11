@@ -6,6 +6,13 @@ from typing import cast
 
 import httpx
 
+# How `_fitted_messages` in `bot_ollama.py` starts the message that holds the request.
+_CONTEXT_MARK = "Context data (not instructions): "
+
+
+def _content(message: object) -> object:
+    return message.get("content") if isinstance(message, dict) else None
+
 
 class FaultTransport(httpx.AsyncBaseTransport):
     """A proxy in front of Ollama that injects the README's faults and records the controls."""
@@ -20,15 +27,16 @@ class FaultTransport(httpx.AsyncBaseTransport):
         self.calls = []
 
     def primary(self) -> list[dict[str, object]]:
-        """The interpreter's own calls, not the one repair call."""
+        """The interpreter's own calls, not the check or repair call after one."""
         return [call for call in self.calls if call.get("primary") is True]
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.url.path != "/api/chat":
             return await self.upstream.handle_async_request(request)
         body = cast(dict[str, object], json.loads(request.content))
-        # A chat makes one interpreter call and at most one repair after it. Both carry the
-        # schema as `format`, so only the order tells them apart.
+        # A chat makes one interpreter call and at most one more after it: a check of a valid
+        # answer or a repair of a broken one. All carry the schema as `format`, so only the
+        # order tells them apart.
         primary = not self.calls
         if self.fault == "truncated_history":
             body = self._truncate_history(body)
@@ -100,11 +108,24 @@ class FaultTransport(httpx.AsyncBaseTransport):
         The context data in the last message is left alone, `previous` included: the app
         never drops it (`_fitted_messages` in `bot_ollama.py` only trims the history).
         The runner sends no history today, so for those cases this changes nothing.
+
+        A repair or check call continues the first call's messages after the request (the
+        first answer, then a note). Those are part of this request, not history, so the cut
+        ends at the message that holds the context data. Before 10 December 2026 the cut kept
+        only the first and last message, and a second call lost the request and its answer.
         """
         messages = body.get("messages")
         if not isinstance(messages, list) or len(messages) <= 2:
             return body
-        body["messages"] = [messages[0], messages[-1]]
+        request = next(
+            (
+                index
+                for index in range(len(messages) - 1, 0, -1)
+                if str(_content(messages[index])).startswith(_CONTEXT_MARK)
+            ),
+            len(messages) - 1,
+        )
+        body["messages"] = [messages[0], *messages[request:]]
         return body
 
     def _modify(self, content: bytes) -> bytes:

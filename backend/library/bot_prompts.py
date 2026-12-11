@@ -189,6 +189,18 @@ should I match?"
 """
 
 
+# The check call continues the first call's messages: the first answer as the assistant turn,
+# then this note. Ollama reuses its work on the shared prefix, so only the note and the new
+# answer cost time, and the prefix the next request needs stays cached.
+CHECK_NOTE = (
+    "Check that answer against the latest request before it is used. Go through what the "
+    "person asked for, one thing at a time: is each one in the answer, in the right field, "
+    "with the right value? Then go through the answer: is anything set that the request did "
+    "not ask for and previous did not carry over? Answer with the whole corrected JSON "
+    "object, or the same object when nothing is wrong."
+)
+
+
 def interpretation_prompt(scalar: Recipe | None, embedding: Recipe | None) -> str:
     """The instructions for the interpreter, given which recipes the operator has turned on."""
     parts = [_INTERPRETATION_HEAD]

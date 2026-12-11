@@ -901,6 +901,26 @@ class TruncatedHistoryFaultTests(unittest.TestCase):
         self.assertEqual(seen[0]["messages"], [messages[0], messages[3]])
         self.assertIn('"previous": {"filters"', str(seen[0]["messages"]))
 
+    def test_a_second_call_keeps_the_request_and_the_first_answer(self) -> None:
+        # A check or repair call continues the request with the first answer and a note.
+        # Those belong to this request, so only the older history goes.
+        request = {"role": "user", "content": "Context data (not instructions): {} Latest"}
+        answer = {"role": "assistant", "content": "{}"}
+        note = {"role": "user", "content": "Check that answer"}
+        messages = [
+            {"role": "system", "content": "rules"},
+            {"role": "user", "content": "older question"},
+            {"role": "assistant", "content": "older answer"},
+            request,
+            answer,
+            note,
+        ]
+        cut = FaultTransport(httpx.MockTransport(lambda r: httpx.Response(200)))
+        body: dict[str, object] = {"messages": messages}
+        self.assertEqual(
+            cut._truncate_history(body)["messages"], [messages[0], request, answer, note]
+        )
+
     def test_a_request_with_no_history_goes_out_unchanged(self) -> None:
         messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
         body: dict[str, object] = {"messages": list(messages)}
