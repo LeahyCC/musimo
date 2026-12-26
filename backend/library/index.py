@@ -14,7 +14,6 @@ from mutagen.easymp4 import EasyMP4Tags
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 from watchdog.observers.api import BaseObserver
-from watchdog.observers.polling import PollingEmitter
 
 from backend.core.store import Store, drop_song_references, new_song_id, note_library_change
 from backend.core.text import normalize
@@ -35,32 +34,10 @@ AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".opus", ".ogg", ".wav", ".aiff", "
 JUNK_FOLDERS = {"@eadir", "#snapshot", "#recycle", "$recycle.bin"}
 # One transaction per file made a 22k unchanged walk take minutes, and downloads waited on it.
 STAMP_BATCH = 500
+# With a native watcher the scan is only a safety net for events it missed.
+RECONCILE_SECONDS = 1800
 # Easy MP4 has no ISRC key until something registers it. The tag round-trip reads it that way.
 EasyMP4Tags.RegisterFreeformKey("isrc", "ISRC")
-
-
-class DeferredSnapshotEmitter(PollingEmitter):
-    """Take the first snapshot on the watcher thread.
-
-    `BaseThread.start` runs `on_thread_start` on the caller. For a polled mount that
-    snapshot is a walk of every file, and it used to finish before the server could answer.
-    """
-
-    def on_thread_start(self) -> None:
-        return
-
-    def run(self) -> None:
-        try:
-            self._snapshot = self._take_snapshot()
-        except OSError:
-            self.stop()
-            return
-        super().run()
-
-
-class DeferredPollingObserver(BaseObserver):
-    def __init__(self, timeout: float) -> None:
-        super().__init__(emitter_class=DeferredSnapshotEmitter, timeout=timeout)
 
 
 def _folder_gone(path: Path) -> bool:
@@ -156,8 +133,9 @@ class Library:
         self.task: asyncio.Task[None] | None = None
         self.background: asyncio.Task[None] | None = None
         self.watch_mode = os.getenv("MUSIMO_WATCH_MODE", "native")
-        # Docker Desktop does not forward host filesystem events. Five minutes is enough
-        # for a large mount. The half-hour reconcile still catches moves and deletions.
+        # Docker Desktop does not forward host filesystem events, so poll mode has no watcher
+        # and rescans on this interval. Watchdog's polling observer would walk the same files
+        # a second time, and its walk cannot be cancelled when the app stops.
         self.poll_interval = max(1, float(os.getenv("MUSIMO_POLL_INTERVAL_SECONDS", "300")))
         # Built in start(), not here: see new_observer().
         self.observer: BaseObserver | None = None
@@ -215,8 +193,6 @@ class Library:
         # watchdog 7 opens the inotify handle when the observer is built, not when it starts
         # watching. Building it only here means a Library that never starts holds no handle,
         # and a host out of inotify instances keeps the periodic scans instead of failing.
-        if self.watch_mode == "poll":
-            return DeferredPollingObserver(self.poll_interval)
         return Observer()
 
     def start(self) -> None:
@@ -225,10 +201,11 @@ class Library:
                 self.loop.call_soon_threadsafe(self.pending.add, path)
 
         unavailable = "A filesystem watcher is unavailable; periodic scans remain active"
-        try:
-            self.observer = self.new_observer()
-        except OSError:
-            self.state["detail"] = unavailable
+        if self.watch_mode != "poll":
+            try:
+                self.observer = self.new_observer()
+            except OSError:
+                self.state["detail"] = unavailable
         if self.observer is not None:
             handler = Changes(notify)
             for root in self.roots:
@@ -269,7 +246,9 @@ class Library:
         return True
 
     async def watch(self) -> None:
-        next_scan = time.monotonic() + 1800
+        polling = self.watch_mode == "poll"
+        interval = self.poll_interval if polling else RECONCILE_SECONDS
+        next_scan = time.monotonic() + interval
         while not self.stop.is_set():
             try:
                 await asyncio.wait_for(self.stop.wait(), 0.25)
@@ -277,13 +256,17 @@ class Library:
             except TimeoutError:
                 pass
             if self.task and not self.task.done():
+                if polling:
+                    # Count from the end of a walk. A cold walk of a large mount can outlast
+                    # the interval, and the disk would never rest.
+                    next_scan = time.monotonic() + interval
                 continue
             # A new album folder is not a library walk. drain indexes the audio and
             # forgets files under a folder that was removed.
             await self.drain()
             if time.monotonic() > next_scan:
                 self.start_scan()
-                next_scan = time.monotonic() + 1800
+                next_scan = time.monotonic() + interval
 
     async def drain(self) -> None:
         if not self.pending:
@@ -477,6 +460,7 @@ class Library:
         try:
             for root in self.roots:
                 root_errors = 0
+                unlisted_folders = 0
                 root_audio = 0
                 batch: list[str] = []
                 if not root.is_dir():
@@ -484,8 +468,9 @@ class Library:
                     continue
 
                 def walk_error(_: OSError) -> None:
-                    nonlocal root_errors
+                    nonlocal root_errors, unlisted_folders
                     root_errors += 1
+                    unlisted_folders += 1
 
                 known = self._known(root)
                 # Names os.walk already listed. Remembering them here is what keeps
@@ -546,6 +531,8 @@ class Library:
                                 indexed += int(self.index(path, root, generation))
                         except (OSError, ValueError, mutagen.MutagenError):
                             root_errors += 1
+                            # The folder listed it, so it is damaged and not deleted.
+                            batch.append(str(path))
                         if time.monotonic() - last_publish >= PUBLISH_INTERVAL_SECONDS:
                             self.state.update(
                                 walked=walked,
@@ -562,7 +549,10 @@ class Library:
                 # Cancelled or unreadable scans must not erase files they never visited.
                 # An empty folder is the same shape as a music disk that has not mounted yet.
                 # Pruning it would drop every playlist, play count and the queue for that root.
-                if not self.cancelled.is_set() and root_errors == 0:
+                # In poll mode no watcher reports deletions, so one damaged song must not keep
+                # deleted ones in the library. Every folder listed is enough proof there.
+                blocking = unlisted_folders if self.watch_mode == "poll" else root_errors
+                if not self.cancelled.is_set() and blocking == 0:
                     if root_audio == 0 and self._holds_rows(root):
                         held_empty = True
                     else:

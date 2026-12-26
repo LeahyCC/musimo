@@ -48,6 +48,11 @@
 - The local benchmark (`scripts/music_bot_benchmark.py`) expects what a chat reply sends today. An hour is a `total_length`, not a `target_seconds`. "Add another song" and "remove that artist" act on a stored proposal, as they do from the page, and an add is read from the stored revision instead of the plan's `add_count`, which is always 0 (#179)
 - When the model's answer cannot be used, the one repair call now sends the request again with the same schema, the refused answer and the rule it broke, and may write 400 tokens where it had 1,200. It used to see only the broken answer, with no schema to hold it. Shown a broken answer on its own, `qwen3.5:9b` wrote the schema back out until the limit (6.2 s), and `gemma4:12b-it-q4_K_M` turned it into a search that had lost the lengths the person asked for. Both now fix all eight kinds of broken answer tried, in 0.6 to 1.1 s. An answer that was cut off at the token limit gets no repair call and is answered straight away. The first request to the model is byte for byte the same, there is still at most one repair, and a bad answer still searches and plays nothing (#179)
 
+### Library scan
+
+- Poll mode walks the music folder once per interval. It used to run two walks, a file poll and a half-hour scan, and both ran together at startup. `MUSIMO_POLL_INTERVAL_SECONDS` now sets the only scan, counted from the end of the last one, so an interval above 30 minutes really means fewer scans. The default is still 300 seconds. Settings shows each one as a scan. Native mode is unchanged
+- Stopping Musimo during a walk in poll mode no longer waits for the walk to finish. On a large library Docker ran out of patience and killed the app (exit code 137)
+
 ## 0.5.1 (2026-11-28)
 
 - The schema sent to the model leaves out every filter whose analysis is off: tempo and energy with no tempo recipe, energy with `audio_energy` off, and `filters.sound` with no text-aligned embedding. Models filled those keys anyway, so a plain search came back refused. The prompt still tells the model to answer unsupported for those requests, and with the key gone that prompt line is the only thing steering it; a reply that sends an off filter anyway is still refused.
