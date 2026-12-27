@@ -62,6 +62,14 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.licenses=MIT" \
             -t "$IMAGE:$version-$ARCH" .
+          # ghcr.io sometimes refuses a good upload with "unknown blob" for a few
+          # minutes: 1.0.1 failed three times in four minutes, then went through
+          # unchanged. Six tries over about 13 minutes outlast that.
+          for pause in 30 60 120 240 300; do
+            if docker push "$IMAGE:$version-$ARCH"; then exit 0; fi
+            echo "::warning::Upload to ghcr.io failed, trying again in $pause seconds"
+            sleep "$pause"
+          done
           docker push "$IMAGE:$version-$ARCH"
 
   # Joins the two builds under one name, so `docker pull` picks the right chip.
