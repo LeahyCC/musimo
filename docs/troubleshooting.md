@@ -55,7 +55,7 @@ Check Play, mute, the volume slider and the browser's sound settings for the sit
 
 ## Idle CPU is high
 
-Check for running scans and jobs, and the polling interval. Frequent scans over Windows or network mounts cost CPU. [Measurements](measurements.md) has the open targets.
+Check for running scans and jobs, and the polling interval. Frequent scans over Windows or network mounts cost CPU, on the host as well as in the container. Raise `MUSIMO_POLL_INTERVAL_SECONDS` for a large library ([Windows and network mounts](install.md#windows-and-network-mounts)). [Measurements](measurements.md) has the open targets.
 
 ## Live updates fail behind a proxy
 

@@ -127,10 +127,12 @@ Docker Desktop binds on Windows and network shares may not send file events. Set
 
 ```dotenv
 MUSIMO_WATCH_MODE=poll
-MUSIMO_POLL_INTERVAL_SECONDS=300
+MUSIMO_POLL_INTERVAL_SECONDS=3600
 ```
 
-A new file shows up on the next poll, and the half-hour reconcile still catches moved folders. The first poll walks the mount in the background, so the app answers while it runs. Shorter intervals use more CPU. Music can sit on a network share. SQLite cannot: keep the data volume on a local disk. To run without Docker, see [Run directly on Windows](windows.md).
+Poll mode has no file watcher. Musimo scans the music folder at startup, then again this many seconds after each scan ends, and there is no separate half-hour scan. Files added, changed or removed outside Musimo show up on the next scan. A finished download shows up at once.
+
+Every scan reads the details of every file, which is slow over a Docker Desktop bind or a network share. The default is an hour. A small library can use less, and a large one more: `21600` is six hours. The scan button in Settings starts one at any time. Music can sit on a network share. SQLite cannot: keep the data volume on a local disk. To run without Docker, see [Run directly on Windows](windows.md).
 
 ### File permissions
 
@@ -147,7 +149,7 @@ Copy `.env.example` to `.env`. Both `.env` and `compose.override.yaml` are ignor
 | `MUSIMO_BIND`, `MUSIMO_PORT`                               | Host address and port. Default `127.0.0.1` and `8765`.                                                                                    |
 | `PUID`, `PGID`                                             | Runtime user and group. Default `1000`, both nonzero.                                                                                     |
 | `MUSIMO_LIBRARY_ROOTS`                                     | Container music paths, colon separated. Default `/music`.                                                                                 |
-| `MUSIMO_WATCH_MODE`, `MUSIMO_POLL_INTERVAL_SECONDS`        | `native` or `poll`, and the poll interval. Default `native` and `300`.                                                                    |
+| `MUSIMO_WATCH_MODE`, `MUSIMO_POLL_INTERVAL_SECONDS`        | `native` or `poll`, and the seconds between scans in poll mode. Default `native` and `3600`.                                              |
 | `MUSIMO_DEEZER_ARL`                                        | Deezer cookie for the first start. Moved into `/data/deezer-arl.txt`.                                                                     |
 | `MUSIMO_SEARCH_CATALOG`                                    | `deezer` (default) or `spotify`, for the first start. Blank keeps Deezer.                                                                 |
 | `MUSIMO_SPOTIFY_CLIENT_ID`, `MUSIMO_SPOTIFY_CLIENT_SECRET` | Spotify developer app for the first start. Set both or neither. Moved into `/data/spotify-app.json`. The app owner needs Spotify Premium. |

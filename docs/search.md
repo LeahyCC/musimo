@@ -130,7 +130,7 @@ Download ---> POST /api/links ---> "N songs queued from <site>. Open downloads"
 - Musimo indexes your music folders: tags, length, ISRC and MusicBrainz id. It only reads them. Hidden folders, including `.musimo` staging, are skipped.
 - Match order, strongest first: a holding or a finished download, then ISRC, then MusicBrainz recording id, then artist and title with a length within three seconds.
 - The last kind on a different album shows "Another edition in library (album name)". The download button stays and asks first.
-- The index updates at startup, every 30 minutes, from the scan button in Settings, and from file watching. A finished download is indexed at once.
+- The index updates at startup, every 30 minutes (in poll mode, on the poll interval), from the scan button in Settings, and from file watching. A finished download is indexed at once.
 - Docker Desktop on Windows and some network shares need poll mode: see [install](install.md#windows-and-network-mounts).
 - Removing a music folder hides its matches but keeps its records, for when it comes back.
 

@@ -1,7 +1,7 @@
 services:
   musimo:
     # The released image. To build from source instead, add compose.build.yaml (see docs/install.md).
-    image: ghcr.io/leahycc/musimo:0.5.1
+    image: ghcr.io/leahycc/musimo:1.0.0-rc1
     init: true
     ports:
       - '${MUSIMO_BIND:-127.0.0.1}:${MUSIMO_PORT:-8765}:8765'
@@ -10,7 +10,7 @@ services:
       PGID: '${PGID:-1000}'
       MUSIMO_LIBRARY_ROOTS: /music
       MUSIMO_WATCH_MODE: '${MUSIMO_WATCH_MODE:-native}'
-      MUSIMO_POLL_INTERVAL_SECONDS: '${MUSIMO_POLL_INTERVAL_SECONDS:-300}'
+      MUSIMO_POLL_INTERVAL_SECONDS: '${MUSIMO_POLL_INTERVAL_SECONDS:-3600}'
       # Deezer cookie from .env, for the first start only. Musimo moves it into
       # /data/deezer-arl.txt, and Settings replaces or removes it after that.
       MUSIMO_DEEZER_ARL: '${MUSIMO_DEEZER_ARL:-}'
