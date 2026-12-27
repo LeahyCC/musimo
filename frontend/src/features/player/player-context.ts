@@ -97,6 +97,8 @@ export type Playback = {
   playCatalogFrom: (tracks: MusicResult[], index: number, source?: string) => void
   /** The Deezer id whose account file is being fetched, if any. */
   fetchingId: number | null
+  /** The song in the player is still being fetched, so nothing is heard yet. */
+  loading: boolean
   cancelFetch: () => void
   listen: DeezerListen | undefined
   /** Opens the add-to-playlist sheet; a phone's mini player has no button of its own for it. */
@@ -165,6 +167,7 @@ export const PlayerContext = createContext<Playback>({
   playCatalog: () => undefined,
   playCatalogFrom: () => undefined,
   fetchingId: null,
+  loading: false,
   cancelFetch: () => undefined,
   listen: undefined,
   openPlaylistPicker: () => undefined,

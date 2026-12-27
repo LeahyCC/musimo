@@ -212,7 +212,7 @@ describe('catalog rows', () => {
         listen: signedIn,
       }),
     ).toMatchObject({
-      label: 'Fetching…',
+      label: 'Loading…',
       title: 'Cancel',
       press: 'cancel',
     })
@@ -270,6 +270,6 @@ describe('source names', () => {
 
 describe('busy account', () => {
   it('uses the sentence the server returns', () => {
-    expect(BUSY).toBe('The Deezer account is busy.')
+    expect(BUSY).toBe('Deezer is busy. Press play to try again.')
   })
 })

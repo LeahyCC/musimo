@@ -1,6 +1,7 @@
 // The status lines the player shows, and the helpers that tell them apart.
 
 export const LIBRARY_NOTICE = 'Your music library'
+export const LOADING_NOTICE = 'Loading from Deezer…'
 export const RESTORED_NOTICE = 'Queue restored. Press play to continue.'
 /** Why the queue is not saved: a save that did not land, or another browser took it over. */
 export type QueueTrouble = 'failed' | 'replaced' | null

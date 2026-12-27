@@ -12,6 +12,7 @@ import { AlbumDownloadButton } from '../downloads/album-download'
 import { DownloadTarget } from '../downloads/download-target'
 import { useJobs } from '../downloads/jobs'
 import { canAccountPlay } from '../player/account-play'
+import { PlayIcon } from '../player/play-icon'
 import {
   durationText,
   useCollectionPlayback,
@@ -47,7 +48,7 @@ function PreviewAlbum({ albumId, tracks }: { albumId: number; tracks: MusicResul
     )
   const fetching = tracks.some((track) => player.fetchingId === track.id)
   let label = 'Play'
-  if (fetching) label = 'Fetching…'
+  if (fetching) label = 'Loading…'
   if (collection.playing) label = 'Pause'
   return (
     <Button
@@ -55,7 +56,7 @@ function PreviewAlbum({ albumId, tracks }: { albumId: number; tracks: MusicResul
         collection.active ? player.toggle() : player.playCatalogFrom(tracks, 0, source)
       }
     >
-      {collection.playing ? <Pause size={15} /> : <Play size={15} />}
+      <PlayIcon playing={collection.playing} reconnecting={false} loading={fetching} size={15} />
       {label}
     </Button>
   )

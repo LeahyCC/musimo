@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Deezer account
+
+- Play works on a Deezer song while library downloads run. A download held the account for its whole file, so with a download queue Play said "The Deezer account is busy" nearly every time. The account is now held for about a second per song.
+- A Deezer song that is loading says so: a spinner on the play button and on the song's row, and "Loading from Deezer…" in the player. Pressing the button cancels.
+- Play asks for a Deezer song again after it was cancelled or Deezer was busy. The button did nothing before.
+- Skipping or cancelling a Deezer song stops its download. It used to run to the end and slow down the next one.
+- The next Deezer song in the queue is fetched a few seconds into the playing one instead of in its last minute.
+
 ### Memory
 
 - Musimo needs far less memory for a large library, most of all while songs are arriving. It kept a full copy of the library for each listener name plus one spare, and held the old copies while it built new ones after every download. There is now one shared copy, each name keeps only its own play counts and favourites on top, and the old copy goes before the new one is built. In a test with 56,000 made-up songs and two names, browsing went from 782 MB to 265 MB, and the peak while songs arrived from 2.4 GB to 380 MB. Pages opened just after a download come back about three times faster

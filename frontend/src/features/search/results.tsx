@@ -11,8 +11,6 @@ import {
   Clock,
   Copy,
   Disc3,
-  Pause,
-  Play,
   Trash2,
 } from 'lucide-react'
 
@@ -29,6 +27,7 @@ import { DownloadTarget } from '../downloads/download-target'
 import { failureMessage, useJobs } from '../downloads/jobs'
 import { resolvedDeezerId } from '../downloads/spotify-download'
 import { catalogAction, isDeezerTrack, toQueueTrack } from '../player/account-play'
+import { PlayIcon } from '../player/play-icon'
 import { durationText, usePlayer, usePreviewPlayback } from '../player/player'
 import { queueActions } from '../player/queue-actions'
 import { ownedFraction, ownedShare } from './coverage'
@@ -202,7 +201,12 @@ function useRowAction(item: MusicResult) {
     else if (action.press === 'play') player.playCatalog(item)
     else if (action.press === 'preview') player.play(item)
   }
-  return { action, press, playing: playingPreview || playingAccount }
+  return {
+    action,
+    press,
+    playing: playingPreview || playingAccount,
+    loading: action.press === 'cancel',
+  }
 }
 
 export function Art({
@@ -217,7 +221,7 @@ export function Art({
   /** The corner radius class, for a hero cover that wants more than a card's. */
   rounded?: string
 }) {
-  const { action, press, playing } = useRowAction(item)
+  const { action, press, playing, loading } = useRowAction(item)
   const label = `${action.label} ${item.title}`
   return (
     <div
@@ -241,13 +245,15 @@ export function Art({
             'group-hover:opacity-100 group-focus-within:opacity-100',
             'no-hover:bg-scrim/20 no-hover:opacity-100',
             'max-phone:bg-scrim/20 max-phone:opacity-100',
+            // Shown without a hover: it is the only sign on the row that the press worked.
+            loading && 'opacity-100',
           )}
           aria-label={label}
           title={action.title}
           onClick={press}
           disabled={action.disabled}
         >
-          {playing ? <Pause size={19} /> : <Play size={19} />}
+          <PlayIcon playing={playing} reconnecting={false} loading={loading} size={19} />
         </button>
       )}
     </div>

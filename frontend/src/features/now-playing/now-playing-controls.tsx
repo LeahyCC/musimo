@@ -241,7 +241,13 @@ function Transport({
           <SkipBack size={22} fill="currentColor" />
         </SquareButton>
         <SquareButton label={playLabel(player)} className={play} onClick={player.toggle}>
-          <PlayIcon playing={player.playing} reconnecting={player.reconnecting} size={24} filled />
+          <PlayIcon
+            playing={player.playing}
+            reconnecting={player.reconnecting}
+            loading={player.loading}
+            size={24}
+            filled
+          />
         </SquareButton>
         <SquareButton label="Next track" className={skip} onClick={player.next}>
           <SkipForward size={22} fill="currentColor" />

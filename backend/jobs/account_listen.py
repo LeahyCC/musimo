@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
 from backend.core.store import Store
@@ -32,12 +33,22 @@ SONG_PREFIX = "dz-"
 CACHE_DIR = "account-listen"
 # A live sign-in is reused for this long. Rows read the cached diagnostics result.
 LOGIN_SECONDS = 600
+# How long one account request waits its turn. Each holder needs about a second.
+ACCOUNT_WAIT_SECONDS = 20.0
+# How long a second Play of a song waits for the first to finish fetching it.
+SAME_SONG_WAIT_SECONDS = 120.0
+CANCEL_POLL_SECONDS = 0.1
 COMMAND_REQUIRED = "The account file command is required."
 FREE_ACCOUNT = "This Deezer account cannot play a full song."
 UNAVAILABLE = "This song is not available on the Deezer account."
-BUSY = "The Deezer account is busy."
+BUSY = "Deezer is busy. Press play to try again."
 COOKIE_REJECTED = "Deezer did not accept the account cookie."
 NO_ANSWER = "Deezer did not return the audio."
+
+
+class ListenCancelled(Exception):
+    """The listener went to something else, so nobody is waiting for this file."""
+
 
 _guard = threading.Lock()
 _login: tuple[str, float, bool, str] | None = None
@@ -90,9 +101,16 @@ def snapshot(store: Store, data: Path) -> dict[str, object]:
 
 
 def prepare_track(
-    store: Store, data: Path, track_id: int, facts: dict[str, object]
+    store: Store,
+    data: Path,
+    track_id: int,
+    facts: dict[str, object],
+    cancelled: threading.Event | None = None,
 ) -> dict[str, object]:
-    """Fetch one song for listening, or say which fallback the row should use."""
+    """Fetch one song for listening, or say which fallback the row should use.
+
+    Setting `cancelled` stops the download. The answer then goes to nobody.
+    """
     _remember(store, track_id, facts)
     state = snapshot(store, data)
     if not state["ready"]:
@@ -111,8 +129,14 @@ def prepare_track(
     if not state["command"]:
         return {"play": "preview", "detail": COMMAND_REQUIRED, "url": "", "id": ""}
     try:
-        _download(data, track_id, store.current().file_command, _seconds(facts.get("duration")))
-    except AccountBusy:
+        _download(
+            data,
+            track_id,
+            store.current().file_command,
+            _seconds(facts.get("duration")),
+            cancelled or threading.Event(),
+        )
+    except (AccountBusy, ListenCancelled):
         return {"play": "busy", "detail": BUSY, "url": "", "id": ""}
     except DeezerNoTrack:
         _block(track_id)
@@ -262,17 +286,31 @@ def _track_lock(track_id: int) -> threading.Lock:
         return lock
 
 
-def _download(data: Path, track_id: int, command: str, catalog_seconds: float) -> Path:
-    """Fetch under the cookie lock, then run the file command after that lock is free."""
+def _download(
+    data: Path, track_id: int, command: str, catalog_seconds: float, cancelled: threading.Event
+) -> Path:
+    """Fetch the song, then run the file command. The account is held only to ask for the audio."""
     folder = data / CACHE_DIR / str(track_id)
     folder.mkdir(parents=True, exist_ok=True)
     track_lock = _track_lock(track_id)
-    if not track_lock.acquire(blocking=False):
-        raise AccountBusy(BUSY)
+    _wait_for_song(track_lock, cancelled)
     try:
+        # Another Play of this song may have finished it during the wait.
+        ready = listen_file(data, track_id)
+        if ready is not None:
+            return ready
         clear_attempt(folder)
-        with hold(data, wait=False):
-            saved = fetch(track_id, folder, None)
+
+        def stop_if_cancelled(_done: int, _total: int) -> None:
+            if cancelled.is_set():
+                raise ListenCancelled
+
+        saved = fetch(
+            track_id,
+            folder,
+            stop_if_cancelled,
+            hold=partial(hold, data, limit=ACCOUNT_WAIT_SECONDS),
+        )
         # The command reads the track id from job.json beside the file. A download writes
         # that before its worker starts. A listen has no job, so without this the command
         # fails and Play falls back to the 30 second clip.
@@ -282,6 +320,16 @@ def _download(data: Path, track_id: int, command: str, catalog_seconds: float) -
         return path
     finally:
         track_lock.release()
+
+
+def _wait_for_song(track_lock: threading.Lock, cancelled: threading.Event) -> None:
+    """Take the song's lock. Pressing Play again on a song still being fetched waits for it."""
+    deadline = time.monotonic() + SAME_SONG_WAIT_SECONDS
+    while not track_lock.acquire(timeout=CANCEL_POLL_SECONDS):
+        if cancelled.is_set():
+            raise ListenCancelled
+        if time.monotonic() >= deadline:
+            raise AccountBusy(BUSY)
 
 
 def _write_track_id(folder: Path, track_id: int) -> None:

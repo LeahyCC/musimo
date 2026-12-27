@@ -133,6 +133,7 @@ function Continue() {
             <PlayIcon
               playing={current.playing}
               reconnecting={current.reconnecting}
+              loading={current.loading}
               size={15}
               filled
             />
