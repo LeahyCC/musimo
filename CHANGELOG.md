@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-27)
 
 ### Visualizer
 
@@ -56,6 +56,15 @@
 
 - Poll mode walks the music folder once per interval. It used to run two walks, a file poll and a half-hour scan, and both ran together at startup. `MUSIMO_POLL_INTERVAL_SECONDS` now sets the only scan, counted from the end of the last one, so an interval above 30 minutes really means fewer scans. The default is now an hour, up from five minutes, because one walk of a large library over Docker Desktop can take over four minutes. A value already in your `.env` is kept, so remove or raise an old `300`. Settings shows each one as a scan. Native mode is unchanged
 - Stopping Musimo during a walk in poll mode no longer waits for the walk to finish. On a large library Docker ran out of patience and killed the app (exit code 137)
+
+### Known limitations
+
+- There is no built-in login. Keep Musimo on your own network or behind a proxy with a login.
+- In poll mode, a song you add or delete outside Musimo shows up at the next scan, up to an hour later by default. Docker Desktop on Windows needs poll mode, because it does not pass on every file change.
+- One scan of 56,035 songs on a hard drive through Docker Desktop took about four and a half minutes, and Musimo used about 640 MB of memory.
+- The ARM image is built for each release but has not been measured on real ARM hardware.
+- The Now Playing popout needs Chrome or Edge on a desktop.
+- A catalog result does not mean a full-quality download exists, or that you may keep one.
 
 ## 0.5.1 (2026-11-28)
 
