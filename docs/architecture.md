@@ -123,6 +123,8 @@ The optional worker never opens SQLite. It leases songs through `POST /api/inter
 
 Musimo plays the files in its music folders (`backend/library/player.py`). A finished download is indexed by `Library.index_published`, the only step after the file is published. Catalog previews and library playback use separate audio elements, and only one plays at a time. Only the library one goes through Web Audio for the visualizer, because preview media has no CORS headers and would be silenced. See [the player](player.md).
 
+Library pages are served from memory. One `LibraryView` holds every song, album and artist with no play counts, and is rebuilt when `library_revision` moves. Each listener name gets a thin view over it (`backend/library/listener_view.py`) with its own play counts and favourites. Outdated views are dropped before a rebuild starts, because two whole libraries at once is what used to push memory past 2 GB. With no names, the one view carries the counts itself.
+
 ## Gapless playback
 
 Two library `<audio>` elements, active and standby (`frontend/src/features/player/`). They sit beside the footer, not inside it, because a phone pauses media in a hidden bar when it locks.

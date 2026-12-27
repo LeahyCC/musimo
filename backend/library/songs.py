@@ -33,7 +33,7 @@ class PlaylistProtected(RuntimeError):
     pass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StoredSong:
     song_id: str
     path: str
@@ -238,43 +238,64 @@ def owner_of(cover_id: str) -> str:
     return cover_id
 
 
-def song_row(row: sqlite3.Row) -> StoredSong:
+class Repeats:
+    """Keeps one copy of a value that many songs repeat, such as an artist or a genre list.
+
+    SQLite returns a new string for every row, which for a large library is most of its memory.
+    """
+
+    def __init__(self) -> None:
+        self._texts: dict[str, str] = {}
+        self._names: dict[object, tuple[str, ...]] = {}
+
+    def text(self, value: object) -> str:
+        text = str(value)
+        return self._texts.setdefault(text, text)
+
+    def names(self, raw: object) -> tuple[str, ...]:
+        found = self._names.get(raw)
+        if found is None:
+            found = self._names[raw] = tuple(self.text(name) for name in json_strings(raw))
+        return found
+
+
+def song_row(row: sqlite3.Row, repeats: Repeats) -> StoredSong:
     depth = optional_int(row["bit_depth"])
     played = row["last_played"]
     return StoredSong(
         song_id=str(row["song_id"]),
         path=str(row["path"]),
-        root=str(row["root"]),
+        root=repeats.text(row["root"]),
         size=int(row["size"]),
         mtime_ns=int(row["mtime_ns"]),
         title=str(row["title"]),
-        artist=str(row["artist"]),
-        album=str(row["album"]),
+        artist=repeats.text(row["artist"]),
+        album=repeats.text(row["album"]),
         # Rows scanned before lengths were clamped can still hold inf.
         duration=track_length(row["duration"]),
         track=int(row["track"]),
         disc=int(row["disc"]),
         year=int(row["year"]),
-        genre=str(row["genre"]),
-        genres=json_strings(row["genres"]),
-        album_artist=str(row["album_artist"]),
+        genre=repeats.text(row["genre"]),
+        genres=repeats.names(row["genres"]),
+        album_artist=repeats.text(row["album_artist"]),
         compilation=bool(row["compilation"]),
         track_gain=optional_float(row["replaygain_track_gain"]),
         album_gain=optional_float(row["replaygain_album_gain"]),
         track_peak=optional_float(row["replaygain_track_peak"]),
         album_peak=optional_float(row["replaygain_album_peak"]),
-        suffix=str(row["suffix"]),
-        content_type=str(row["content_type"]),
+        suffix=repeats.text(row["suffix"]),
+        content_type=repeats.text(row["content_type"]),
         bitrate=int(row["bitrate"]),
         sample_rate=int(row["sample_rate"]),
         bit_depth=depth,
         channels=int(row["channels"]),
         has_art=bool(row["has_art"]),
-        labels=json_strings(row["record_labels"]),
+        labels=repeats.names(row["record_labels"]),
         play_count=int(row["play_count"]),
         last_played=str(played) if isinstance(played, str) and played else None,
         added_at=str(row["added_at"]),
-        codec=str(row["codec"]),
+        codec=repeats.text(row["codec"]),
         flac_id3=bool(row["flac_id3"]),
     )
 

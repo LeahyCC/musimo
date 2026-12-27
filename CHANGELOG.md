@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Memory
+
+- Musimo needs far less memory for a large library, most of all while songs are arriving. It kept a full copy of the library for each listener name plus one spare, and held the old copies while it built new ones after every download. There is now one shared copy, each name keeps only its own play counts and favourites on top, and the old copy goes before the new one is built. In a test with 56,000 made-up songs and two names, browsing went from 782 MB to 265 MB, and the peak while songs arrived from 2.4 GB to 380 MB. Pages opened just after a download come back about three times faster
+
 ## 1.0.0 (2026-12-27)
 
 ### Visualizer
@@ -61,7 +67,7 @@
 
 - There is no built-in login. Keep Musimo on your own network or behind a proxy with a login.
 - In poll mode, a song you add or delete outside Musimo shows up at the next scan, up to an hour later by default. Docker Desktop on Windows needs poll mode, because it does not pass on every file change.
-- One scan of 56,035 songs on a hard drive through Docker Desktop took about four and a half minutes, and Musimo used about 640 MB of memory.
+- One scan of 56,035 songs on a hard drive through Docker Desktop took about five minutes. With that library, Musimo used about 830 MB of memory at rest and about 2 GB while a batch of downloads ran.
 - The ARM image is built for each release but has not been measured on real ARM hardware.
 - The Now Playing popout needs Chrome or Edge on a desktop.
 - A catalog result does not mean a full-quality download exists, or that you may keep one.
