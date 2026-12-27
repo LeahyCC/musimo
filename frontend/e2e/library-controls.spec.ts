@@ -425,6 +425,48 @@ test('returning to the artists list restores the place it was left', async ({ pa
   }
 })
 
+// The page heading above a list was once taken off its height twice. The Tracks list hides what
+// spills out of it, so a long one lost its last songs and one of four songs looked empty.
+for (const view of ['tracks', 'albums', 'artists'] as const)
+  for (const count of [4, 40])
+    test(`the ${view} list is tall enough for all ${count} of its items`, async ({ page }) => {
+      await libraryFixtures(page)
+      const name = (index: number) => `Item ${index + 1}`
+      const items = Array.from({ length: count }, (_, index) =>
+        view === 'tracks'
+          ? librarySong(`s${index + 1}`, { title: name(index) })
+          : { id: `${view}-${index + 1}`, name: name(index) },
+      )
+      await page.route(
+        (url) => url.pathname === `/api/library/${view}`,
+        (route) =>
+          route.fulfill({
+            json: { items, next_offset: null, total: count, genres: [], years: [] },
+          }),
+      )
+      await page.goto(`/library/${view}`)
+      await expect(page.getByText(`${count} of ${count} loaded`)).toBeVisible()
+
+      // Measured, not looked for: on the album and artist pages the rows spill out in plain sight,
+      // so the last card can be seen even when the list is too short to scroll it clear.
+      // Scrolling loads rows, so it says null until the last item is one of them.
+      const spill = () =>
+        page.evaluate(
+          (lastName) => {
+            window.scrollTo(0, document.documentElement.scrollHeight)
+            const row = [...document.querySelectorAll('[data-index]')].at(-1)
+            const list = row?.parentElement
+            if (!list || !row.textContent.includes(lastName)) return null
+            return Math.max(
+              0,
+              Math.round(row.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom),
+            )
+          },
+          name(count - 1),
+        )
+      await expect.poll(spill).toBe(0)
+    })
+
 test('the A-Z rail jumps to a letter further down the artists list', async ({ page, isMobile }) => {
   await libraryFixtures(page)
   const artists = [
