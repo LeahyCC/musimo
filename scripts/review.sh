@@ -41,9 +41,10 @@ fi
 
 # The diff is untrusted text, so Grok gets no tool that can write, run a command or open a URL.
 # /proc is off limits because a process's environment, with the API key in it, can be read there.
+# Medium effort: at the default, a 160-line change took 11 minutes and cost $0.61.
 status=0
 grok --prompt-file "$work/prompt.md" --model "${REVIEW_MODEL:-grok-4.6}" --output-format json \
-  --tools read_file,grep,list_dir --disable-web-search --no-subagents --no-memory --no-plan \
+  --effort medium --tools read_file,grep,list_dir --disable-web-search --no-subagents --no-memory --no-plan \
   --deny 'Read(//proc/**)' --deny 'Grep(//proc/**)' --max-turns 40 --no-auto-update < /dev/null > "$work/result.json" || status=$?
 
 if [ "$status" -ne 0 ] ||
@@ -53,10 +54,16 @@ if [ "$status" -ne 0 ] ||
   exit 1
 fi
 
+# The text also holds what Grok said between file reads. The review starts at the verdict line that
+# .github/review-prompt.md asks for. Without one, keep everything.
+jq -r '.text' "$work/result.json" > "$work/text.md"
+sed -nE '/^\*\*(No problems found|[0-9]+ to fix)\*\*/,$p' "$work/text.md" > "$work/answer.md"
+if [ ! -s "$work/answer.md" ]; then mv "$work/text.md" "$work/answer.md"; fi
+
 {
   printf '### Grok review of %s\n\n' "${HEAD_SHA:-$(git rev-parse HEAD)}"
   if [ -n "$note" ]; then printf '%s\n\n' "$note"; fi
-  jq -r '.text' "$work/result.json"
+  cat "$work/answer.md"
 } > "$output"
 
 # GitHub hides secrets in logs but not in comments.
