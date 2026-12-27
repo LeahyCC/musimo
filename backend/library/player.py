@@ -53,10 +53,12 @@ from backend.library.embedded_media import (
 from backend.library.embedded_media import (
     ranked_cover_names as ranked_cover_names,
 )
+from backend.library.listener_view import listener_view
 from backend.library.player_covers import PlayerCovers
 from backend.library.player_lyrics import PlayerLyrics
 from backend.library.songs import (
     ArtSource,
+    Repeats,
     album_identity,
     album_recency,
     cover_beside,
@@ -141,7 +143,7 @@ class Player(PlayerLyrics, PlayerCovers):
         self._build_lock = threading.Lock()
         self._token = 0
         self._cached: LibraryView | None = None
-        # One catalog per name once names exist. The empty key is the neutral view: zero counts.
+        # One view per name once names exist, each laid over the empty key's: zero counts.
         self._views: dict[str, LibraryView] = {}
         # Absolute play and star values applied onto a catalog built from an older read.
         self._plays: dict[str, tuple[int, str | None]] = {}
@@ -167,45 +169,58 @@ class Player(PlayerLyrics, PlayerCovers):
         return self._view_shared()
 
     def _view_for(self, who: str) -> LibraryView:
-        revision = self.store.library_revision()
-        with self._lock:
-            token = self._token
-            cached = self._views.get(who)
-            if cached is not None and cached.revision == revision and cached.token == token:
-                return cached
+        found = self._current(self._views.get(who), self.store.library_revision())
+        if found is not None:
+            return found
         with self._build_lock:
+            # Read again: another build may have caught up while this one waited.
+            revision = self.store.library_revision()
+            found = self._current(self._views.get(who), revision)
+            if found is not None:
+                return found
+            shared = self._current(self._views.get(""), revision) or self._build_unplayed(revision)
+            if not who:
+                return shared
+            built = listener_view(
+                shared, self.store.plays_for(who), self.store.artist_favourites_for(who)
+            )
             with self._lock:
-                token = self._token
-                cached = self._views.get(who)
-                if cached is not None and cached.revision == revision and cached.token == token:
-                    return cached
-            # No name on this call: zeros, so a warm-up cannot leak one person's counts.
-            songs = self._songs_for(who)
-            favourites = {} if not who else self.store.artist_favourites_for(who)
-            built = self._build(songs, self._load_covers(), favourites, revision, token)
-            with self._lock:
-                if self._token != token:
-                    self._overlay_listener(built, who)
-                    return built
-                current = self._views.get(who)
-                if current is not None and current.revision == revision and current.token == token:
-                    return current
                 self._overlay_listener(built, who)
-                self._views[who] = built
+                if self._token == built.token:
+                    self._views[who] = built
                 return built
 
-    def _songs_for(self, who: str) -> list[StoredSong]:
-        songs = self._load_rows()
-        if not who:
-            return [replace(song, play_count=0, last_played=None) for song in songs]
-        plays = self.store.plays_for(who)
-        personal: list[StoredSong] = []
-        for song in songs:
-            count, played = plays.get(song.song_id, (0, None))
-            if count != song.play_count or played != song.last_played:
-                song = replace(song, play_count=count, last_played=played)
-            personal.append(song)
-        return personal
+    def _current(self, view: LibraryView | None, revision: int) -> LibraryView | None:
+        """This view, unless the library changed after it was built."""
+        with self._lock:
+            if view is not None and view.revision == revision and view.token == self._token:
+                return view
+            return None
+
+    def _build_unplayed(self, revision: int) -> LibraryView:
+        """The view every name shares. Zero counts, so it cannot leak one person's plays."""
+        token = self._drop_views()
+        songs = [
+            replace(song, play_count=0, last_played=None)
+            if song.play_count or song.last_played
+            else song
+            for song in self._load_rows()
+        ]
+        built = self._build(songs, self._load_covers(), {}, revision, token)
+        with self._lock:
+            if self._token == token:
+                self._views[""] = built
+        return built
+
+    def _drop_views(self) -> int:
+        """Let go of outdated views before a build, so two whole libraries are not held at once.
+
+        Nobody is served from them: every reader checks the revision and waits for the build.
+        """
+        with self._lock:
+            self._cached = None
+            self._views.clear()
+            return self._token
 
     def _overlay_listener(self, snapshot: LibraryView, who: str) -> None:
         for played_id, (count, played) in self._pending_plays.get(who, {}).items():
@@ -214,18 +229,15 @@ class Player(PlayerLyrics, PlayerCovers):
             self._write_star(snapshot, artist_id, starred)
 
     def _view_shared(self) -> LibraryView:
-        revision = self.store.library_revision()
-        with self._lock:
-            token = self._token
-            cached = self._cached
-            if cached is not None and cached.revision == revision and cached.token == token:
-                return cached
+        found = self._current(self._cached, self.store.library_revision())
+        if found is not None:
+            return found
         with self._build_lock:
-            with self._lock:
-                token = self._token
-                cached = self._cached
-                if cached is not None and cached.revision == revision and cached.token == token:
-                    return cached
+            revision = self.store.library_revision()
+            found = self._current(self._cached, revision)
+            if found is not None:
+                return found
+            token = self._drop_views()
             built = self._build(
                 self._load_rows(),
                 self._load_covers(),
@@ -234,14 +246,9 @@ class Player(PlayerLyrics, PlayerCovers):
                 token,
             )
             with self._lock:
-                if self._token != token:
-                    self._overlay(built)
-                    return built
-                current = self._cached
-                if current is not None and current.revision == revision and current.token == token:
-                    return current
                 self._overlay(built)
-                self._cached = built
+                if self._token == token:
+                    self._cached = built
                 return built
 
     async def warm(self) -> None:
@@ -351,7 +358,8 @@ class Player(PlayerLyrics, PlayerCovers):
                 WHERE f.song_id != ''
                 """
             ).fetchall()
-        return [song_row(row) for row in rows]
+        repeats = Repeats()
+        return [song_row(row, repeats) for row in rows]
 
     def _load_covers(self) -> dict[str, FolderCover]:
         return {
@@ -418,6 +426,7 @@ class Player(PlayerLyrics, PlayerCovers):
             grouped.setdefault(key, []).append(song)
             names[key] = name
         album_artists = {artist for artist, _identity in grouped}
+        artist_ids = {artist: frozen_id("ar", artist) for artist in album_artists}
         albums: list[dict[str, object]] = []
         tracks: list[dict[str, object]] = []
         by_song: dict[str, dict[str, object]] = {}
@@ -446,7 +455,7 @@ class Player(PlayerLyrics, PlayerCovers):
                 "id": album_id,
                 "name": names[key],
                 "artist": artist,
-                "artistId": frozen_id("ar", artist),
+                "artistId": artist_ids[artist],
                 "songCount": len(ordered),
                 "duration": sum(song.duration for song in ordered),
                 "playCount": sum(song.play_count for song in ordered),
@@ -464,7 +473,7 @@ class Player(PlayerLyrics, PlayerCovers):
             for song in ordered:
                 chosen = linked_artist(song.artist, artist, album_artists)
                 song_cover = self._song_cover_id(song, covers)
-                item = track_dict(song, names[key], album_id, frozen_id("ar", chosen), song_cover)
+                item = track_dict(song, names[key], album_id, artist_ids[chosen], song_cover)
                 by_song[song.song_id] = item
                 tracks.append(item)
             albums.append(album)
@@ -473,7 +482,7 @@ class Player(PlayerLyrics, PlayerCovers):
         artists: list[dict[str, object]] = []
         artist_albums: dict[str, list[dict[str, object]]] = {}
         for name, rows in artist_album_rows.items():
-            artist_id = frozen_id("ar", name)
+            artist_id = artist_ids[name]
             ordered_albums = sorted(rows, key=album_recency, reverse=True)
             artist_albums[artist_id] = ordered_albums
             artist_row: dict[str, object] = {
