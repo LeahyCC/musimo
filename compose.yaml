@@ -1,7 +1,7 @@
 services:
   musimo:
     # The released image. To build from source instead, add compose.build.yaml (see docs/install.md).
-    image: ghcr.io/leahycc/musimo:0.5.1
+    image: ghcr.io/leahycc/musimo:1.0.0-rc1
     init: true
     ports:
       - '${MUSIMO_BIND:-127.0.0.1}:${MUSIMO_PORT:-8765}:8765'
