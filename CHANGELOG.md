@@ -50,7 +50,7 @@
 
 ### Library scan
 
-- Poll mode walks the music folder once per interval. It used to run two walks, a file poll and a half-hour scan, and both ran together at startup. `MUSIMO_POLL_INTERVAL_SECONDS` now sets the only scan, counted from the end of the last one, so an interval above 30 minutes really means fewer scans. The default is still 300 seconds. Settings shows each one as a scan. Native mode is unchanged
+- Poll mode walks the music folder once per interval. It used to run two walks, a file poll and a half-hour scan, and both ran together at startup. `MUSIMO_POLL_INTERVAL_SECONDS` now sets the only scan, counted from the end of the last one, so an interval above 30 minutes really means fewer scans. The default is now an hour, up from five minutes, because one walk of a large library over Docker Desktop can take over four minutes. A value already in your `.env` is kept, so remove or raise an old `300`. Settings shows each one as a scan. Native mode is unchanged
 - Stopping Musimo during a walk in poll mode no longer waits for the walk to finish. On a large library Docker ran out of patience and killed the app (exit code 137)
 
 ## 0.5.1 (2026-11-28)

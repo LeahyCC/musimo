@@ -136,7 +136,9 @@ class Library:
         # Docker Desktop does not forward host filesystem events, so poll mode has no watcher
         # and rescans on this interval. Watchdog's polling observer would walk the same files
         # a second time, and its walk cannot be cancelled when the app stops.
-        self.poll_interval = max(1, float(os.getenv("MUSIMO_POLL_INTERVAL_SECONDS", "300")))
+        # An hour because every walk reads every file's details: 56,000 files over a Docker
+        # Desktop bind took over four minutes, so a five minute wait was walking half the time.
+        self.poll_interval = max(1, float(os.getenv("MUSIMO_POLL_INTERVAL_SECONDS", "3600")))
         # Built in start(), not here: see new_observer().
         self.observer: BaseObserver | None = None
         self.pending: set[str] = set()

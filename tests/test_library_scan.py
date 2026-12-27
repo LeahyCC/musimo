@@ -86,6 +86,12 @@ class LibraryScanTests(unittest.IsolatedAsyncioTestCase):
         counted = self.store.db.execute("SELECT count(*) FROM library_files").fetchone()[0]
         self.assertEqual(counted, 1)
 
+    async def test_poll_mode_waits_an_hour_unless_told_otherwise(self) -> None:
+        with patch.dict(os.environ, {"MUSIMO_WATCH_MODE": "poll"}):
+            os.environ.pop("MUSIMO_POLL_INTERVAL_SECONDS", None)
+            library = Library(self.store, [self.root], asyncio.Event())
+        self.assertEqual(library.status()["poll_interval_seconds"], 3600)
+
     def polled(self, interval: float = 300) -> Library:
         settings = {
             "MUSIMO_WATCH_MODE": "poll",
