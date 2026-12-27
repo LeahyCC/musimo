@@ -418,7 +418,12 @@ function StageControls() {
           disabled={!track && !player.track}
           onClick={player.toggle}
         >
-          <PlayIcon playing={player.playing} reconnecting={player.reconnecting} size={19} />
+          <PlayIcon
+            playing={player.playing}
+            reconnecting={player.reconnecting}
+            loading={player.loading}
+            size={19}
+          />
         </IconButton>
         <StageButton aria-label="Next track" disabled={!track} onClick={player.next}>
           <SkipForward size={17} />

@@ -6,6 +6,7 @@ diagnostics never receive it. Naming, tags and format conversion still run on th
 
 import re
 from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,6 +18,7 @@ USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/1
 # Deezer's account cookie is 192 hex characters. Anything else is not one.
 ARL = re.compile(r"[a-fA-F0-9]{192}")
 Progress = Callable[[int, int], None]
+Hold = Callable[[], AbstractContextManager[None]]
 
 
 class DeezerAudioError(Exception):
@@ -120,7 +122,9 @@ def _rights_refusal(errors: object) -> bool:
 
 
 class Account:
-    def __init__(self, cookie: str) -> None:
+    def __init__(self, cookie: str, hold: Hold = nullcontext) -> None:
+        # Taken around each request that carries the cookie, and never around the audio itself.
+        self.hold = hold
         # Scoped to deezer.com. A plain dict sets no domain, and httpx then sends the account
         # cookie to every host, including the media CDN and wherever a redirect points.
         jar = httpx.Cookies()
@@ -256,7 +260,8 @@ class Account:
         The other take is Deezer's FALLBACK. When its SNG_ID differs it is another recording,
         so the caller checks its length the strict way.
         """
-        song = self.track(track_id)
+        with self.hold():
+            song = self.track(track_id)
         song_id = str(song["SNG_ID"])
         tokens = [(song_id, str(song["TRACK_TOKEN"]))]
         fallback = song.get("FALLBACK")
@@ -266,7 +271,8 @@ class Account:
         for token_id, token in tokens:
             for fmt in formats_to_try(self.format):
                 try:
-                    url = self.media_url(token, fmt)
+                    with self.hold():
+                        url = self.media_url(token, fmt)
                 except DeezerNoTrack:
                     # A country block or a missing song is this recording, not this quality.
                     # The fallback is a different file and must not stand in for it.
@@ -322,10 +328,17 @@ def write_body(
     return written
 
 
-def fetch(track_id: int, folder: Path, on_progress: Progress | None = None) -> Saved:
-    account = Account(account_cookie())
+def fetch(
+    track_id: int,
+    folder: Path,
+    on_progress: Progress | None = None,
+    *,
+    hold: Hold = nullcontext,
+) -> Saved:
+    account = Account(account_cookie(), hold)
     try:
-        account.login()
+        with hold():
+            account.login()
         return account.save(str(track_id), folder, on_progress)
     finally:
         account.close()

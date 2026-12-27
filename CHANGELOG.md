@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Play works on a Deezer song while library downloads run. A download held the account for its whole file, so with a download queue Play said "The Deezer account is busy" nearly every time. The account is now held for about a second per song.
+- A Deezer song that is loading says so: a spinner on the play button and on the song's row, and "Loading from Deezer…" in the player. Pressing the button cancels.
+- Play asks for a Deezer song again after it was cancelled or Deezer was busy. The button did nothing before.
+- Skipping or cancelling a Deezer song stops its download. It used to run to the end and slow down the next one.
+- The next Deezer song in the queue is fetched a few seconds into the playing one instead of in its last minute.
+
 ## 1.0.0 (2026-12-27)
 
 ### Visualizer

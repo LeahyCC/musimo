@@ -7,7 +7,7 @@ import type { HomeSections } from '../../lib/layout'
 import { StatTile } from '../../ui'
 import { PetFace } from '../music-bot/pet-host'
 import { historyTrack } from '../player/play-history'
-import { PlayIcon, RECONNECTING_LABEL } from '../player/play-icon'
+import { PlayIcon, playLabel } from '../player/play-icon'
 import { usePlayer } from '../player/player'
 import {
   continueStatus,
@@ -63,13 +63,18 @@ function Continue() {
         <div className="flex items-center gap-[10px]">
           <button
             type="button"
-            aria-label={current.reconnecting ? RECONNECTING_LABEL : playButtonLabel(current)}
+            aria-label={
+              current.loading || current.reconnecting
+                ? playLabel(current)
+                : playButtonLabel(current)
+            }
             onClick={current.press}
             className="grid size-[48px] place-items-center rounded-full bg-text text-canvas coarse:size-12"
           >
             <PlayIcon
               playing={current.playing}
               reconnecting={current.reconnecting}
+              loading={current.loading}
               size={20}
               filled
             />

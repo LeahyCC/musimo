@@ -6,7 +6,7 @@ export const COMMAND_REQUIRED = 'The account file command is required.'
 export const FREE_ACCOUNT = 'This Deezer account cannot play a full song.'
 /** A country block or a song the account cannot play. A clip does not replace it. */
 export const UNAVAILABLE = 'This song is not available on the Deezer account.'
-export const BUSY = 'The Deezer account is busy.'
+export const BUSY = 'Deezer is busy. Press play to try again.'
 export const ACCOUNT_SOURCE = 'Deezer account'
 export const LIBRARY_SOURCE = 'Library'
 export const PREVIEW_SOURCE = 'Preview'
@@ -61,7 +61,7 @@ export function catalogAction(input: {
 }): CatalogAction {
   const { item, listen } = input
   if (input.fetching && isDeezerTrack(item))
-    return { label: 'Fetching…', title: 'Cancel', disabled: false, press: 'cancel' }
+    return { label: 'Loading…', title: 'Cancel', disabled: false, press: 'cancel' }
   if (input.playingAccount) return { label: 'Pause', disabled: false, press: 'play' }
   if (input.playingPreview) return { label: 'Pause', disabled: false, press: 'preview' }
   if (!isDeezerTrack(item)) return previewAction(item, input.previewState)

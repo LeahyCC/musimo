@@ -1073,7 +1073,7 @@ def run_walk(
 def saves(alternate: bool = False) -> Callable[..., Saved]:
     """A Deezer fetch that saves account.bin. `alternate` marks Deezer's fallback."""
 
-    def fetch(track_id: int, folder: Path, progress: object = None) -> Saved:
+    def fetch(track_id: int, folder: Path, progress: object = None, **_options: object) -> Saved:
         path = folder / "account.bin"
         path.write_bytes(b"synthetic account file")
         return Saved(path, alternate)
@@ -1085,7 +1085,7 @@ class WalkTests(unittest.TestCase):
     """What the catalog walk asks, what it skips, and what it files."""
 
     def test_a_deezer_network_error_still_asks_youtube(self) -> None:
-        def unreachable(*_: object) -> Saved:
+        def unreachable(*_: object, **_options: object) -> Saved:
             raise httpx.ConnectError("Temporary failure in name resolution")
 
         with tempfile.TemporaryDirectory() as directory:
@@ -1171,7 +1171,9 @@ class WalkTests(unittest.TestCase):
     def test_a_failed_command_uses_the_tries_then_asks_youtube(self) -> None:
         calls: list[int] = []
 
-        def fetch(track_id: int, folder: Path, progress: object = None) -> Saved:
+        def fetch(
+            track_id: int, folder: Path, progress: object = None, **_options: object
+        ) -> Saved:
             calls.append(1)
             path = folder / "account.bin"
             path.write_bytes(b"synthetic account file")
@@ -1395,7 +1397,7 @@ class WalkFollowUpTests(unittest.TestCase):
                 self.assertEqual([row for row in events if row["kind"] == "blocked"], [])
 
     def test_a_rate_limit_stays_retryable_when_another_source_failed_last(self) -> None:
-        def refuses(*_: object) -> Saved:
+        def refuses(*_: object, **_options: object) -> Saved:
             raise DeezerAudioError("Deezer did not return the audio")
 
         with tempfile.TemporaryDirectory() as directory:
@@ -1411,7 +1413,7 @@ class WalkFollowUpTests(unittest.TestCase):
     def test_a_deezer_timeout_with_no_youtube_song_stays_retryable(self) -> None:
         calls: list[int] = []
 
-        def stalls(*_: object) -> Saved:
+        def stalls(*_: object, **_options: object) -> Saved:
             calls.append(1)
             raise httpx.ReadTimeout("The read operation timed out")
 
@@ -1429,7 +1431,7 @@ class WalkFollowUpTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
 
     def test_a_wrapped_deezer_rate_limit_stays_retryable(self) -> None:
-        def limited(*_: object) -> Saved:
+        def limited(*_: object, **_options: object) -> Saved:
             request = httpx.Request("GET", "https://media.deezer.com/v1/get_url")
             response = httpx.Response(429, request=request)
             try:
@@ -1449,7 +1451,7 @@ class WalkFollowUpTests(unittest.TestCase):
             self.assertTrue(events[-1]["retryable"])
 
     def test_a_plain_deezer_refusal_is_not_read_as_a_youtube_block(self) -> None:
-        def refuses(*_: object) -> Saved:
+        def refuses(*_: object, **_options: object) -> Saved:
             raise DeezerAudioError("Deezer answered 403, sign in again")
 
         with tempfile.TemporaryDirectory() as directory:

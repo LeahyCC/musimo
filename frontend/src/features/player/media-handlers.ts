@@ -48,7 +48,7 @@ export type MediaHandlerDeps = {
   recordPlay: () => void
   endNetworkRetries: () => void
   ensurePreload: (active: HTMLAudioElement) => void
-  prefetchAhead: (seconds: number, length: number) => void
+  prefetchAhead: (seconds: number) => void
   maybeCrossfade: (active: HTMLAudioElement) => void
   retryAfterNetworkError: (element: HTMLAudioElement) => boolean
   skipUnplayable: () => void
@@ -201,7 +201,7 @@ export function createMediaHandlers(which: 'preview' | Slot, deps: MediaHandlerD
 
       if (!element.paused) {
         ensurePreload(element)
-        prefetchAhead(seconds, element.duration)
+        prefetchAhead(seconds)
       }
       maybeCrossfade(element)
       scheduleHandover(element)

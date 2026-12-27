@@ -31,7 +31,7 @@ import { CoverTint } from '../now-playing/now-playing-wash'
 import { PlayIcon, playLabel } from './play-icon'
 import type { RepeatMode } from './player-context'
 import type { usePlaylistSongs } from './player-hooks'
-import { RECONNECTING_NOTICE } from './player-notices'
+import { LOADING_NOTICE, RECONNECTING_NOTICE } from './player-notices'
 import { PlaylistPicker } from './playlist-picker'
 
 /** The longest a new playlist name may be. */
@@ -68,6 +68,7 @@ type PlayerBarProps = {
   tintArt: string
   playing: boolean
   reconnecting: boolean
+  loading: boolean
   ready: boolean
   position: number
   length: number
@@ -109,6 +110,7 @@ export function PlayerBar({
   tintArt,
   playing,
   reconnecting,
+  loading,
   ready,
   position,
   length,
@@ -232,12 +234,18 @@ export function PlayerBar({
           <strong className="block truncate text-body font-semibold">{titleNode}</strong>
           {activeArtist && (
             <small className="mt-[3px] block truncate text-small text-muted max-phone:mt-[1px] max-phone:max-w-full max-phone:leading-[1.3]">
-              {artistNode}
-              {activeAlbum && (
-                <span>
-                  {' · '}
-                  {albumNode}
-                </span>
+              {loading ? (
+                LOADING_NOTICE
+              ) : (
+                <>
+                  {artistNode}
+                  {activeAlbum && (
+                    <span>
+                      {' · '}
+                      {albumNode}
+                    </span>
+                  )}
+                </>
               )}
             </small>
           )}
@@ -309,12 +317,18 @@ export function PlayerBar({
             data-ui="icon-button"
             data-variant="play"
             className="inline-flex size-[38px] shrink-0 items-center justify-center rounded-pill border-0 bg-accent p-0 text-accent-ink coarse:min-h-11 coarse:min-w-11 max-phone:size-[44px] max-phone:bg-transparent max-phone:text-text"
-            aria-label={playLabel({ playing, reconnecting }, !isLibrary)}
+            aria-label={playLabel({ playing, reconnecting, loading }, !isLibrary)}
             title={reconnecting ? RECONNECTING_NOTICE : undefined}
             disabled={!activeTitle}
             onClick={toggle}
           >
-            <PlayIcon playing={playing} reconnecting={reconnecting} size={18} filled />
+            <PlayIcon
+              playing={playing}
+              reconnecting={reconnecting}
+              loading={loading}
+              size={18}
+              filled
+            />
           </button>
           {isLibrary && (
             <IconButton

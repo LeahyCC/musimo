@@ -306,7 +306,7 @@ class _Selector:
 class AccountAndPlayTests(unittest.IsolatedAsyncioTestCase):
     async def test_an_account_listen_does_not_move_a_name_and_the_lock_is_one(self) -> None:
         self.assertEqual(CACHE_DIR, "account-listen")
-        self.assertEqual(BUSY, "The Deezer account is busy.")
+        self.assertEqual(BUSY, "Deezer is busy. Press play to try again.")
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
             store = Store(data / "db.sqlite3")

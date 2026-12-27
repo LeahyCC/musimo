@@ -34,6 +34,7 @@ import {
   accountCookieReplaced,
   accountStreamStopped,
   adoptLibraryTrack,
+  BUSY,
   canAccountPlay,
   isDeezerTrack,
   toQueueTrack,
@@ -70,6 +71,7 @@ import {
   CONNECTION_LOST_NOTICE,
   failureLimitNotice,
   LIBRARY_NOTICE,
+  LOADING_NOTICE,
   MAX_FAILURES,
   RECONNECTING_NOTICE,
   RESTORED_NOTICE,
@@ -101,7 +103,6 @@ import { shuffled, shuffleFrom, unshuffle } from './shuffle-order'
 import { SLEEP_FADE_SECONDS } from './sleep-timer'
 import {
   ACCOUNT_PREPARE_TIMEOUT_MS,
-  accountPrepareDue,
   fetchIntoCache,
   PREFETCH_AFTER_SECONDS,
   PREFETCH_AHEAD,
@@ -195,14 +196,6 @@ export const preloadDue = (length: number, time: number) =>
 
 // The prefetch key prefix of a Deezer prepare, which `loadAccount` waits on.
 const ACCOUNT_PREFETCH = 'account:'
-// The longest `loadAccount` waits for a prepare started ahead of time for another song. That
-// prepare cannot be stopped and may be a whole download, so past this the song is asked for
-// anyway: told the account is busy, rather than showing "Fetching…" for minutes. A prepare of the
-// song itself is waited for longer, up to `ACCOUNT_PREPARE_TIMEOUT_MS`, since it is the download
-// that song needs; a hung server is not waited on past that. Because the next Deezer song is only
-// prepared in the last `ACCOUNT_PREFETCH_LEAD_SECONDS` of the playing one, a skip rarely lands on
-// another song's prepare at all.
-const ACCOUNT_PREFETCH_WAIT_MS = 30_000
 
 const streamUrl = (track: LibraryTrack) =>
   track.origin === 'deezer'
@@ -542,6 +535,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [previewStates, setPreviewStates] = useState<Map<string, PreviewState>>(new Map())
   const playlistDialogHandle = useRef<PlaylistDialogHandle>(null)
 
+  const loading = fetchingId !== null && libraryTrack?.deezerId === fetchingId
   const isLibraryTrack = Boolean(libraryTrack)
   const likedPlaylist = useQuery({
     queryKey: ['library-playlist-liked'],
@@ -769,16 +763,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   // Runs on the playing element's timeupdate. A few seconds in, fetches the next songs ahead of
   // their turn: the start of a library song into the browser cache, which the standby element's
-  // first range request then reads from, and a Deezer song (the very next one only, since it holds
-  // the account) prepared on the server, but only in the last `ACCOUNT_PREFETCH_LEAD_SECONDS` of
-  // the playing song. A queue edit changes the list on the next timeupdate; a new song empties it
+  // first range request then reads from, and a Deezer song (the very next one only, since it is a
+  // whole download) prepared on the server. A queue edit changes the list on the next timeupdate; a new song empties it
   // at once, in `loadLibrary`.
-  function prefetchAhead(seconds: number, length: number) {
+  function prefetchAhead(seconds: number) {
     if (seconds < PREFETCH_AFTER_SECONDS || dataSaverOn()) return
-    prefetcher.want(prefetchTasks(accountPrepareDue(length, seconds)))
+    prefetcher.want(prefetchTasks())
   }
 
-  function prefetchTasks(accountDue: boolean): PrefetchTask[] {
+  function prefetchTasks(): PrefetchTask[] {
     const queue = queueRef.current
     // Repeat one plays the same song, already loaded.
     if (repeat === 'one') return []
@@ -799,8 +792,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (url === playingUrl || url === standbyUrl) return []
         return [{ key: url, abortable: true, run: (signal) => fetchIntoCache(url, signal) }]
       }
-      // Not yet near the end: a prepare can't be stopped, so it would make a skip wait behind it.
-      if (step > 0 || !item.deezerId || !accountDue) return []
+      if (step > 0 || !item.deezerId) return []
       return [
         {
           key: `${ACCOUNT_PREFETCH}${item.id}`,
@@ -1048,12 +1040,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     accountRequest.current = controller
     setFetchingId(deezerId)
     setReady(false)
-    setNotice('Fetching…')
-    // No prepare may start while this one asks, or one of the two is told the account is busy.
+    setNotice(LOADING_NOTICE)
+    // No prepare for a later song may start while the listener waits for this one.
     const release = prefetcher.hold(ACCOUNT_PREFETCH)
     try {
-      // A prepare started ahead of time holds the account until it is done. Asking now would only
-      // be told the account is busy, so wait for it; for this song it means the file is ready.
+      // This song may already be on its way, prepared ahead of time. Then its file is ready after.
       await waitForPrepare(item, controller.signal)
       if (generation !== libraryLoads.current || controller.signal.aborted) return
       const result = await api(`player/account/${encodeURIComponent(item.id)}`, accountPlaySchema, {
@@ -1116,7 +1107,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
 
       if (result.play === 'busy') {
-        setNotice(result.detail || 'The Deezer account is busy.', 'warn')
+        setNotice(result.detail || BUSY, 'warn')
         setPlaying(false)
         return
       }
@@ -1137,22 +1128,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  // Settles when no prepare started ahead of time is running, when this load is given up, or
-  // after a cap if one is still running: `ACCOUNT_PREFETCH_WAIT_MS` when it is for another song,
-  // `ACCOUNT_PREPARE_TIMEOUT_MS` (the prepare's own deadline) when it is for this one. Never
-  // rejects.
+  // Settles when this song's own prepare, started ahead of time, is done, when this load is given
+  // up, or at that prepare's deadline. A prepare for another song is not waited for: the server
+  // fetches both at once. Never rejects.
   function waitForPrepare(item: LibraryTrack, signal: AbortSignal) {
-    const ownSong = prefetcher.isRunning(`${ACCOUNT_PREFETCH}${item.id}`)
+    if (!prefetcher.isRunning(`${ACCOUNT_PREFETCH}${item.id}`)) return Promise.resolve()
     return new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(timer)
         signal.removeEventListener('abort', done)
         resolve()
       }
-      const timer = setTimeout(
-        done,
-        ownSong ? ACCOUNT_PREPARE_TIMEOUT_MS : ACCOUNT_PREFETCH_WAIT_MS,
-      )
+      const timer = setTimeout(done, ACCOUNT_PREPARE_TIMEOUT_MS)
       signal.addEventListener('abort', done)
       void prefetcher.settled(ACCOUNT_PREFETCH).then(done)
     })
@@ -1721,6 +1708,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return
     }
 
+    const item = libraryCurrent.current
+    if (mode.current === 'library' && item?.origin === 'deezer' && !element.getAttribute('src')) {
+      // Cancelled, or Deezer was busy: there is no file to resume, so ask for it again.
+      void loadAccount(item, true)
+      return
+    }
+
     if (!element.paused) {
       // Pausing in the middle of a crossfade cuts the old track rather than freezing two.
       endCrossfade()
@@ -2212,6 +2206,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         playCatalog,
         playCatalogFrom,
         fetchingId,
+        loading,
         cancelFetch,
         listen,
         playLibrary,
@@ -2274,6 +2269,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         tintArt={tintArt}
         playing={playing}
         reconnecting={reconnecting}
+        loading={loading}
         ready={ready}
         position={position}
         length={length}

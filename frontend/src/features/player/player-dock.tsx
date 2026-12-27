@@ -44,6 +44,7 @@ import {
   songCount,
   usePlayer,
 } from './player'
+import { LOADING_NOTICE } from './player-notices'
 import { QueueSaveStrip } from './queue-save-strip'
 
 /* The Listening room's player. A wide window gets the dock: a column beside the page with the
@@ -178,7 +179,7 @@ function LikeButton() {
 /** Shuffle, previous, play, next and repeat. A preview has only restart and play. */
 function Transport({ disc, className }: { disc: number; className?: string }) {
   const { player, isLibrary, title } = useNowPlaying()
-  const { playing, reconnecting } = player
+  const { playing, reconnecting, loading } = player
   return (
     <div className={cx('flex items-center', className)}>
       {isLibrary && (
@@ -216,7 +217,13 @@ function Transport({ disc, className }: { disc: number; className?: string }) {
         disabled={!title}
         onClick={player.toggle}
       >
-        <PlayIcon playing={playing} reconnecting={reconnecting} size={20} filled />
+        <PlayIcon
+          playing={playing}
+          reconnecting={reconnecting}
+          loading={loading}
+          size={20}
+          filled
+        />
       </button>
       {isLibrary && (
         <IconButton size="compact" aria-label="Next track" onClick={player.next}>
@@ -847,7 +854,11 @@ export function RoomMiniPlayer() {
         <div className="truncate text-body font-semibold">
           {isLibrary ? <Link to="/now-playing">{title}</Link> : title}
         </div>
-        {artist && <div className="truncate text-small text-muted">{artist}</div>}
+        {artist && (
+          <div className="truncate text-small text-muted">
+            {player.loading ? LOADING_NOTICE : artist}
+          </div>
+        )}
       </div>
       <button
         type="button"
@@ -856,7 +867,13 @@ export function RoomMiniPlayer() {
         title={player.reconnecting ? RECONNECTING_NOTICE : undefined}
         onClick={player.toggle}
       >
-        <PlayIcon playing={player.playing} reconnecting={player.reconnecting} size={18} filled />
+        <PlayIcon
+          playing={player.playing}
+          reconnecting={player.reconnecting}
+          loading={player.loading}
+          size={18}
+          filled
+        />
       </button>
     </section>
   )

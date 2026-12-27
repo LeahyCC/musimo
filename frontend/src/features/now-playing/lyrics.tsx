@@ -379,7 +379,12 @@ function StripTransport() {
         <SkipBack size={17} />
       </IconButton>
       <IconButton variant="play" aria-label={playLabel(player)} onClick={player.toggle}>
-        <PlayIcon playing={player.playing} reconnecting={player.reconnecting} size={19} />
+        <PlayIcon
+          playing={player.playing}
+          reconnecting={player.reconnecting}
+          loading={player.loading}
+          size={19}
+        />
       </IconButton>
       <IconButton size="compact" aria-label="Next track" onClick={player.next}>
         <SkipForward size={17} />

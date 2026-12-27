@@ -1,6 +1,7 @@
 import asyncio
 import re
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
@@ -52,6 +53,10 @@ ART_CACHE = "public, max-age=31536000, immutable"
 STREAM_CACHE = "private, max-age=3600"
 # Most prepares allowed to run at once. See install_account_routes.
 PREPARE_SLOTS = 3
+# How long a prepare waits for a slot before it is told the account is busy. Skipping through
+# songs frees slots as each dropped request is noticed, so this is rarely waited out.
+SLOT_WAIT_SECONDS = 5.0
+SLOT_POLL_SECONDS = 0.1
 
 
 class ShuffleWindow(BaseModel):
@@ -210,25 +215,42 @@ def install_account_routes(app: FastAPI, data: Path, get_store: Callable[[], Sto
         )
 
     @app.post("/api/player/account/{song_id}")
-    async def account_prepare(song_id: str, facts: AccountFacts) -> dict[str, object]:
+    async def account_prepare(
+        song_id: str, facts: AccountFacts, request: Request
+    ) -> dict[str, object]:
         number = track_number(checked_id(song_id))
         if number is None:
             raise HTTPException(404, "Track not found")
         store = get_store()
+        cancelled = threading.Event()
 
-        def run() -> dict[str, object]:
+        def run() -> dict[str, object] | None:
             # The slot is taken here, in the worker thread, not in the handler. A request
             # cancelled while still queued for a pool thread never starts run(), so it never
             # takes a slot; taking it earlier would leak it, since only run() can release it.
             # Once running, the thread owns the slot until it is done, even if the request drops.
             if not slots.acquire(blocking=False):
-                return {"play": "busy", "detail": BUSY, "url": "", "id": ""}
+                return None
             try:
-                return prepare_track(store, data, number, facts.model_dump())
+                return prepare_track(store, data, number, facts.model_dump(), cancelled)
             finally:
                 slots.release()
 
-        return await asyncio.to_thread(run)
+        # The wait for a slot is out here, so a request that is waiting holds no pool thread.
+        deadline = time.monotonic() + SLOT_WAIT_SECONDS
+        watcher = asyncio.create_task(_watch_for_drop(request, cancelled))
+        try:
+            while True:
+                answer = await asyncio.to_thread(run)
+                if answer is not None:
+                    return answer
+                if time.monotonic() >= deadline or cancelled.is_set():
+                    return {"play": "busy", "detail": BUSY, "url": "", "id": ""}
+                await asyncio.sleep(SLOT_POLL_SECONDS)
+        finally:
+            # Also reached when the server stops this request. The thread outlives it.
+            cancelled.set()
+            watcher.cancel()
 
     @app.get("/api/player/account/{song_id}/file")
     async def account_file(song_id: str, request: Request) -> FileResponse:
@@ -249,6 +271,16 @@ def install_account_routes(app: FastAPI, data: Path, get_store: Callable[[], Sto
         if path is None:
             raise HTTPException(404, "Track not found")
         return FileResponse(path, media_type=_LISTEN_TYPES.get(path.suffix.lower(), "audio/mpeg"))
+
+
+async def _watch_for_drop(request: Request, cancelled: threading.Event) -> None:
+    """Set `cancelled` once the browser drops the request.
+
+    Not `request.is_disconnected()`: behind the app's HTTP middleware that always says no.
+    """
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+    cancelled.set()
 
 
 def install_player_routes(app: FastAPI, get: Callable[[], Player]) -> None:

@@ -42,15 +42,19 @@ export function Cover({
   )
 }
 
+type ContinueState = { live: boolean; playing: boolean; loading?: boolean }
+
 /** What the main play button does next: pause, resume a paused live track, or replay a finished one. */
-export function playButtonLabel(current: { live: boolean; playing: boolean }): string {
+export function playButtonLabel(current: ContinueState): string {
+  if (current.loading) return 'Loading…'
   if (current.playing) return 'Pause'
   return current.live ? 'Resume' : 'Play again'
 }
 
 /** The eyebrow over the Continue card. Only a live player can be playing or paused. */
-export function continueStatus(current: { live: boolean; playing: boolean }): string {
+export function continueStatus(current: ContinueState): string {
   if (!current.live) return '● LAST PLAYED'
+  if (current.loading) return '● LOADING'
   return current.playing ? '● PLAYING' : '● PAUSED'
 }
 
@@ -85,6 +89,7 @@ export function useContinue() {
     live: live !== null,
     playing: live !== null && player.playing,
     reconnecting: live !== null && player.reconnecting,
+    loading: live !== null && player.loading,
     position: live ? player.position : 0,
     length: live ? player.length || track.duration : track.duration,
     queueNumber: live && player.currentIndex >= 0 ? player.currentIndex + 1 : null,

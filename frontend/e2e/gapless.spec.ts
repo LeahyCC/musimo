@@ -26,10 +26,6 @@ const delta = song('song-d', 'Delta')
 const NO_PREFETCH_WAIT_MS = 1500
 // How much sooner than the real end the hidden-tab test's songs say they end.
 const EARLY_END = 5
-// How long `loadAccount` waits for a prepare that was started ahead of time for another song.
-// player.tsx keeps this to itself, so the value is repeated here: if it changes, the cap test
-// below fails and says so.
-const ACCOUNT_PREFETCH_WAIT_MS = 30_000
 // How far short of the prepare's deadline its own song is checked as still waiting. That deadline
 // starts with the prepare. The clock then runs on while the test polls for that request, and
 // `holdClock` moves it a second more, so the deadline can fall a few seconds before Next's.
@@ -522,32 +518,6 @@ async function countTicks(page: Page) {
   })
 }
 
-/**
- * The library elements report a length that always leaves `window.secondsLeft` to go, however far
- * the stream has played, and the test sets it. That puts the song exactly where it needs to be, a
- * second either side of the last minute, instead of waiting for the playhead to get there.
- */
-async function controlSecondsLeft(page: Page, secondsLeft = 61) {
-  await countTicks(page)
-  await page.addInitScript((initial) => {
-    Object.assign(window, { secondsLeft: initial })
-    const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration')?.get
-    Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
-      configurable: true,
-      get(this: HTMLMediaElement) {
-        const length = real?.call(this) as number
-        const left = (window as unknown as { secondsLeft: number }).secondsLeft
-        return this.classList.contains('library-audio') && Number.isFinite(length)
-          ? this.currentTime + left
-          : length
-      },
-    })
-  }, secondsLeft)
-}
-
-const setSecondsLeft = (page: Page, seconds: number) =>
-  page.evaluate((left) => Object.assign(window, { secondsLeft: left }), seconds)
-
 const pageTicks = (page: Page) =>
   page.evaluate(() => (window as unknown as { ticks: number }).ticks)
 
@@ -582,36 +552,25 @@ async function seekActive(page: Page, seconds: number) {
   await page.evaluate(() => (window as unknown as { seekSeen: Promise<void> }).seekSeen)
 }
 
-test('the next Deezer song is prepared only in the last minute of the playing one', async ({
+test('the next Deezer song is prepared once, a few seconds into the playing one', async ({
   page,
 }) => {
   skipWithoutAudio()
   const echo = deezerSong(9, 'Echo')
+  await countTicks(page)
   await restoreQueue(page, [alpha, echo])
-  await controlSecondsLeft(page)
-  const prepares: string[] = []
-  // Only the prepare: a POST for the song. The account's track list is asked for as well.
-  await page.route('**/api/player/account/dz-9', async (route) => {
-    if (route.request().method() === 'POST') prepares.push(route.request().url())
-    await route.fulfill({ json: { play: 'busy', detail: 'The Deezer account is busy.' } })
-  })
+  const account = await deezerAccount(page, [])
 
-  await playToTheEnd(page, 6)
-  const active = page.locator('audio.library-audio[data-role="active"]')
-  await expect
-    .poll(() => active.evaluate((element: HTMLAudioElement) => element.currentTime))
-    .toBeGreaterThan(PREFETCH_AFTER_SECONDS)
-  // Past the prefetch point with 61 seconds to go, one second short of the last minute. The song
-  // is next in the queue and prefetching is on, so only that second keeps the prepare back.
+  await playToTheEnd(page, 1)
   await laterTicks(page, 3)
-  expect(prepares).toEqual([])
+  // Not yet: the playing song's own start comes first.
+  expect(account.posted).toEqual([])
 
-  // With 60 seconds to go the prepare goes out.
-  await setSecondsLeft(page, 60)
-  await expect.poll(() => prepares).toHaveLength(1)
-  // It was made once: later updates in the same minute do not ask again.
+  await seekActive(page, PREFETCH_AFTER_SECONDS + 1)
+  await expect.poll(() => account.posted).toEqual(['dz-9'])
+  // Later updates do not ask again.
   await laterTicks(page, 3)
-  expect(prepares).toHaveLength(1)
+  expect(account.posted).toEqual(['dz-9'])
 })
 
 /**
@@ -633,7 +592,7 @@ async function deezerAccount(page: Page, hold: string[]) {
       })
     // The page may be gone by now, when a test ends with a request still held.
     await route
-      .fulfill({ json: { play: 'busy', detail: 'The Deezer account is busy.' } })
+      .fulfill({ json: { play: 'busy', detail: 'Deezer is busy. Press play to try again.' } })
       .catch(() => undefined)
   })
 
@@ -658,7 +617,7 @@ test('no Deezer song is prepared ahead while a Deezer song is still being asked 
   test.skip(isMobile, 'The phone mini player has no Previous track button.')
   const echo = deezerSong(9, 'Echo')
   await restoreQueue(page, [alpha, echo])
-  await controlSecondsLeft(page)
+  await countTicks(page)
   const account = await deezerAccount(page, ['dz-9'])
   await playToTheEnd(page, 1)
   const player = page.getByRole('contentinfo')
@@ -674,11 +633,10 @@ test('no Deezer song is prepared ahead while a Deezer song is still being asked 
     .poll(() => active.evaluate((element: HTMLAudioElement) => !element.paused))
     .toBe(true)
 
-  // Alpha is past the prefetch point with a minute to go, and Echo is next: a prepare is due.
-  await setSecondsLeft(page, 60)
+  // Alpha is past the prefetch point and Echo is next: a prepare is due.
   await seekActive(page, PREFETCH_AFTER_SECONDS + 1)
   await laterTicks(page, 3)
-  // A second prepare now would make one of the two be told the account is busy.
+  // A prepare now would only wait behind the request that is already out.
   expect(account.posted).toEqual(['dz-9'])
 
   // The answer comes, the hold ends, and the prepare that was due goes out.
@@ -692,25 +650,21 @@ test.describe('a Deezer song that loads while a prepare is running', () => {
   const foxtrot = deezerSong(8, 'Foxtrot')
   const echo = deezerSong(9, 'Echo')
 
-  /** Alpha playing in its last minute, with the prepare for Echo started and held. */
+  /** Alpha playing, with the prepare for Echo started and held. */
   async function prepareRunning(page: Page) {
     // The clock is only moved by the test, so each cap is measured to the millisecond.
     await page.clock.install()
     await restoreQueue(page, [foxtrot, alpha, echo], [], 1)
-    await controlSecondsLeft(page)
+    await countTicks(page)
     const account = await deezerAccount(page, ['dz-9'])
     await playToTheEnd(page, 1)
-    await setSecondsLeft(page, 60)
     await seekActive(page, PREFETCH_AFTER_SECONDS + 1)
     await expect.poll(() => account.posted).toEqual(['dz-9'])
     await holdClock(page)
     return account
   }
 
-  test('another song is waited on for 30 seconds, then asked for anyway', async ({
-    page,
-    isMobile,
-  }) => {
+  test('another song is asked for at once', async ({ page, isMobile }) => {
     skipWithoutAudio()
     test.skip(isMobile, 'The phone mini player has no Previous track button.')
     const account = await prepareRunning(page)
@@ -718,26 +672,18 @@ test.describe('a Deezer song that loads while a prepare is running', () => {
     await seekActive(page, 0)
     await page.getByRole('contentinfo').getByRole('button', { name: 'Previous track' }).click()
     await expect(page.getByRole('contentinfo')).toContainText('Foxtrot')
-
-    await page.clock.runFor(ACCOUNT_PREFETCH_WAIT_MS - 1)
-    expect(await settledPosts(page, account)).toEqual(['dz-9'])
-    await page.clock.runFor(1)
+    // The clock is held, so this did not wait for Echo's prepare or for any timer.
     await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-8'])
   })
 
-  test('its own song is waited on for the prepare deadline, not 30 seconds', async ({ page }) => {
+  test('its own song is waited on for the prepare deadline', async ({ page }) => {
     skipWithoutAudio()
     const account = await prepareRunning(page)
     await page.getByRole('contentinfo').getByRole('button', { name: 'Next track' }).click()
     await expect(page.getByRole('contentinfo')).toContainText('Echo')
 
-    // Past the cap for another song's prepare, and still waiting: this one is the song's own.
-    await page.clock.runFor(ACCOUNT_PREFETCH_WAIT_MS + 1)
-    expect(await settledPosts(page, account)).toEqual(['dz-9'])
     // Still waiting just short of the deadline, so a wait cut much shorter fails here.
-    await page.clock.runFor(
-      ACCOUNT_PREPARE_TIMEOUT_MS - ACCOUNT_PREFETCH_WAIT_MS - 1 - DEADLINE_SLACK_MS,
-    )
+    await page.clock.runFor(ACCOUNT_PREPARE_TIMEOUT_MS - DEADLINE_SLACK_MS)
     expect(await settledPosts(page, account)).toEqual(['dz-9'])
     // Asked for by the prepare's deadline. The end is not pinned to the millisecond: that deadline
     // started with the prepare, before Next. WebKit ends the wait there, while Chromium under this
@@ -745,6 +691,32 @@ test.describe('a Deezer song that loads while a prepare is running', () => {
     await page.clock.runFor(DEADLINE_SLACK_MS)
     await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-9'])
   })
+})
+
+test('a Deezer song says it is loading, can be cancelled, and Play asks again', async ({
+  page,
+}) => {
+  skipWithoutAudio()
+  const echo = deezerSong(9, 'Echo')
+  await restoreQueue(page, [alpha, echo])
+  const account = await deezerAccount(page, ['dz-9'])
+  await playToTheEnd(page, 1)
+  const player = page.getByRole('contentinfo')
+  await player.getByRole('button', { name: 'Next track' }).click()
+
+  // The song is named at once, with why it is quiet and a button that stops the wait.
+  await expect(player).toContainText('Echo')
+  await expect(player).toContainText('Loading from Deezer…')
+  await player.getByRole('button', { name: 'Cancel, loading' }).click()
+  await expect(player).not.toContainText('Loading from Deezer…')
+
+  // There is no file to resume, so Play asks for the song again. This time Deezer is busy.
+  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-9'])
+  await expect(page.getByText('Deezer is busy. Press play to try again.').first()).toBeVisible()
+
+  await player.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => account.posted).toEqual(['dz-9', 'dz-9', 'dz-9'])
 })
 
 /**

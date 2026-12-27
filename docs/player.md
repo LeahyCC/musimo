@@ -140,9 +140,9 @@ Now [music bot: the pet](music-bot.md#the-pet).
 
 With a Deezer cookie saved, Deezer account on and a working sign-in, a catalog song can play in full without saving it to the library. Now Playing names the source: Deezer account, Library or Preview. A Spotify row stays a preview.
 
-- Play fetches the whole song on the server, then the browser plays it from Musimo. The cookie never reaches the browser. The row says Fetching… until the file is ready; pressing it cancels.
+- Play fetches the whole song on the server, then the browser plays it from Musimo. The cookie never reaches the browser. Until the file is ready the row and the player show a spinner and the player says "Loading from Deezer…". Pressing it cancels. Cancelling or going to another song stops the download.
 - The file is cached for the session under the data folder and removed when the cookie is removed or replaced. Changing the cookie stops a song that is playing.
-- One cookie is shared by downloads and Play, and by every name. If it is busy, Play says "The Deezer account is busy."
+- One cookie is shared by downloads and Play, and by every name. Each needs it for about a second per song, to sign in and ask for the audio, so Play works while a long download queue runs. Library downloads still run one at a time. If Play cannot get its turn in 20 seconds it says "Deezer is busy. Press play to try again."
 - Account songs join the Musimo queue and playlists, mixed with library songs. History may say Played from Deezer. The library play count does not move.
 
 ## Gapless playback
@@ -156,7 +156,7 @@ element B:     loads next song (15 s left) starts 40 ms before A ends
 ```
 
 - Musimo keeps two library audio elements. One plays, the other loads the next song when 15 seconds are left.
-- A few seconds into each song, the start of the next two songs (4 MB each) is fetched into the browser cache, so a slow or busy server does not hold them up. A Deezer song next is prepared on the server in the playing song's last minute.
+- A few seconds into each song, the start of the next two songs (4 MB each) is fetched into the browser cache, so a slow or busy server does not hold them up. If the next song is a Deezer song, the server fetches it at the same point, so it is usually ready by its turn.
 - A queue edit, a shuffle or repeat change, or a preview drops what was loaded and loads the right song.
 - With data saver on, nothing is loaded or fetched ahead.
 - On iOS the tab tells Safari it is playing music, so the song keeps going when the phone locks.
