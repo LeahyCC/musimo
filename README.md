@@ -99,7 +99,7 @@ Paste a link from YouTube, Bandcamp, SoundCloud, the Internet Archive and others
 
 ## Good to know
 
-- **It's early.** Version 0.5.1 is tested, but expect rough edges. The [changelog](CHANGELOG.md#known-limitations) lists what's known.
+- **It has limits.** The [changelog](CHANGELOG.md#known-limitations) lists what Musimo can't do yet and what hasn't been measured.
 - **Keep it on your own network.** There is no built-in login. To reach it from outside, put it behind a [proxy with a login](docs/reverse-proxy.md) or a private network such as Tailscale.
 - **Download only what you have the right to keep.** Owning a copy or paying for a subscription does not on its own give you that right. See [Terms and responsible use](TERMS.md).
 
