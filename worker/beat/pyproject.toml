@@ -5,7 +5,7 @@
 # CUDA 12.8 is the first build with RTX 50-series (sm_120) support.
 [project]
 name = "musimo-beat-worker"
-version = "1.0.0"
+version = "1.0.1"
 description = "Beat This! tempo for Musimo's song analysis, on the CPU or a graphics card"
 requires-python = "==3.12.*"
 dependencies = [

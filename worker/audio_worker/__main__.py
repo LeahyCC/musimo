@@ -19,7 +19,7 @@ from audio_worker.recipe import RECIPE, analyse, job_from
 
 IDLE_SECONDS = 15.0
 RETRY_SECONDS = 30.0
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 CGROUP = Path("/sys/fs/cgroup")
 
 
