@@ -291,7 +291,7 @@ export function TrackList({
         <div
           ref={browseVirtual.container}
           className="relative w-full"
-          style={{ height: virtual.getTotalSize() - (useElement ? 0 : scrollMargin) }}
+          style={{ height: virtual.getTotalSize() }}
         >
           {virtual.getVirtualItems().map((row) => {
             const track = tracks[row.index]

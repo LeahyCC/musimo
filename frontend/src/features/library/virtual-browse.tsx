@@ -229,7 +229,7 @@ export function VirtualBrowse<T extends { id: string }>({
         'relative w-full',
         layout === 'list' && !room && 'overflow-hidden rounded-[12px] border border-line',
       )}
-      style={{ height: virtual.getTotalSize() - (useElement ? 0 : scrollMargin) }}
+      style={{ height: virtual.getTotalSize() }}
     >
       {virtual.getVirtualItems().map((row) => (
         <div

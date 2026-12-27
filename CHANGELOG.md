@@ -48,6 +48,10 @@
 - The local benchmark (`scripts/music_bot_benchmark.py`) expects what a chat reply sends today. An hour is a `total_length`, not a `target_seconds`. "Add another song" and "remove that artist" act on a stored proposal, as they do from the page, and an add is read from the stored revision instead of the plan's `add_count`, which is always 0 (#179)
 - When the model's answer cannot be used, the one repair call now sends the request again with the same schema, the refused answer and the rule it broke, and may write 400 tokens where it had 1,200. It used to see only the broken answer, with no schema to hold it. Shown a broken answer on its own, `qwen3.5:9b` wrote the schema back out until the limit (6.2 s), and `gemma4:12b-it-q4_K_M` turned it into a search that had lost the lengths the person asked for. Both now fix all eight kinds of broken answer tried, in 0.6 to 1.1 s. An answer that was cut off at the token limit gets no repair call and is answered straight away. The first request to the model is byte for byte the same, there is still at most one repair, and a bad answer still searches and plays nothing (#179)
 
+### Library pages
+
+- The Tracks page shows every song again. In Classic, and on a phone in either layout, the list was cut short by the height of what sits above it, so the last few songs could not be reached and a library of four songs looked empty. Albums and Artists had the same mistake, which left the last row without its space at the bottom.
+
 ### Library scan
 
 - Poll mode walks the music folder once per interval. It used to run two walks, a file poll and a half-hour scan, and both ran together at startup. `MUSIMO_POLL_INTERVAL_SECONDS` now sets the only scan, counted from the end of the last one, so an interval above 30 minutes really means fewer scans. The default is now an hour, up from five minutes, because one walk of a large library over Docker Desktop can take over four minutes. A value already in your `.env` is kept, so remove or raise an old `300`. Settings shows each one as a scan. Native mode is unchanged
