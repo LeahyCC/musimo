@@ -8,6 +8,7 @@ git push   ──> scripts/check.sh full      fast + types, tests, build, audits
 by hand    ──> scripts/check.sh browser   Docker stack + Playwright, for UI changes
 by hand    ──> scripts/check.sh worker    audio worker tests, after a change under worker/
 GitHub     ──> CI, CodeQL                 every pull request, main after a merge, Mondays
+GitHub     ──> Grok review                a comment on every pull request, never required
 ```
 
 ## Local checks
@@ -183,4 +184,5 @@ Do not point these checks at the live library or restart its services.
 - A pull request from a fork waits for a maintainer to approve the run. It gets a read-only token and no secrets.
 - Workflows have read-only default permissions, and Actions are pinned to commit SHAs. Fix audit findings in reviewed PRs, not with blanket ignores.
 - On a Dependabot Python PR, run `scripts/relock.sh` before merging and commit any changed `requirements*.lock` files. Dependabot updates `uv.lock`, not the exports.
+- Grok review reads each pull request and keeps one comment up to date with what it found. It sends the change, and any files Grok opens, to xAI. It needs the `XAI_API_KEY` repository secret and does nothing without it. It skips drafts, forks and Dependabot. The run log shows what each review cost. The instructions are in [review-prompt.md](../.github/review-prompt.md), and [review.sh](../scripts/review.sh) limits Grok to reading files.
 - Main needs a pull request with resolved conversations, and blocks deletion and force pushes. No one can bypass it. Required status checks (`CI required` and the three CodeQL jobs) are set in the repository ruleset, under Settings > Rules.

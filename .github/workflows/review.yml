@@ -1,0 +1,74 @@
+name: Grok review
+
+# Posts one review comment on each pull request and rewrites it after every push. It is advice:
+# nothing requires this job, so a failed or missing review never holds up a merge.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+# Each run costs money, so a new push cancels the review of the old one.
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Grok review
+    # Forks and Dependabot get no secrets, so the job could only fail for them.
+    if: >-
+      !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check for the API key
+        id: key
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+        run: |
+          if [ -n "$XAI_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No review: the XAI_API_KEY secret is not set."
+          fi
+      # The checkout is the merge commit. Its first parent is the base, so two commits are enough.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.present == 'true'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # Dependabot does not see this version. To update it, change both values together.
+      - name: Install Grok
+        if: steps.key.outputs.present == 'true'
+        env:
+          GROK_VERSION: '1.0.116'
+          GROK_SHA256: 042653b4480e9f43e7de448e0fb79a10c720dd85109c316ff7202fb6f5b77861
+        run: |
+          curl -fsSL "https://x.ai/cli/grok-$GROK_VERSION-linux-x86_64.gz" -o "$RUNNER_TEMP/grok.gz"
+          echo "$GROK_SHA256  $RUNNER_TEMP/grok.gz" | sha256sum --check
+          gzip -d "$RUNNER_TEMP/grok.gz"
+          sudo install -m 755 "$RUNNER_TEMP/grok" /usr/local/bin/grok
+      - name: Review the change
+        if: steps.key.outputs.present == 'true'
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: sh scripts/review.sh HEAD^1 "$RUNNER_TEMP/review.md"
+      # Only this step gets the token that can write to the pull request.
+      - name: Post the review
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: >-
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY"
+          --edit-last --create-if-none --body-file "$RUNNER_TEMP/review.md"
