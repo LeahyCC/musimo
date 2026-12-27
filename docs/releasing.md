@@ -25,7 +25,7 @@ git push origin v<version>
 gh release create v<version> --title "Musimo <version>" --notes-file release-notes-<version>.md --verify-tag
 ```
 
-Pushing the tag runs [the release workflow](../.github/workflows/release.yml). It stops if the tag does not match `VERSION`. A tag with a dash, such as `v0.6.0-rc1`, skips `:latest`. Record the digest it prints. The package must be set to public once, on its GitHub package settings page.
+Pushing the tag runs [the release workflow](../.github/workflows/release.yml). It stops if the tag does not match `VERSION`. A tag with a dash, such as `v0.6.0-rc1`, skips `:latest`. An upload that ghcr.io refuses is tried six times over about 13 minutes before the build fails. Record the digest it prints. The package must be set to public once, on its GitHub package settings page.
 
 On a clean machine:
 
