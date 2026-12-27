@@ -14,7 +14,7 @@ import {
 } from '../src/features/player/track-prefetch'
 import { bodyText, librarySong, playerFixtures, requestBody } from './library-fixtures'
 import { toasts } from './nav'
-import { expect, skipWithoutAudio, test } from './test'
+import { expect, FROZEN, FROZEN_CLEANUP_MS, pageFroze, skipWithoutAudio, test } from './test'
 
 // The test stream is 30 seconds of silence whatever the song says, so the songs say the same.
 const song = (id: string, title: string) => librarySong(id, { title, duration: 30 })
@@ -47,19 +47,16 @@ async function clearSavedQueue(request: APIRequestContext) {
   expect(response.status()).toBe(204)
 }
 
-// Why a test is skipped when WebKit froze its song. `skipIfFrozen` gives it and `afterEach` reads it.
-const FROZEN = 'WebKit on Linux froze the song after a seek.'
-
 // The cache test saves a real queue on the server, and every later page restores it. The page
 // leaves the app first (it sends nothing on the way out), so no save from it can land after the
 // clear. It is not closed: the `test` fixture still takes its routes down afterwards.
 test.afterEach(async ({ page, request }) => {
-  // A page whose song WebKit froze can hang on the way out as well, for longer than the test has
-  // left, which would turn the skip into a timeout. It gets five seconds to leave and no more.
-  const frozen = test.info().annotations.some((note) => note.description === FROZEN)
-  await page.goto('about:blank', frozen ? { timeout: 5_000 } : {}).catch((error: unknown) => {
-    if (!frozen) throw error
-  })
+  const frozen = pageFroze()
+  await page
+    .goto('about:blank', frozen ? { timeout: FROZEN_CLEANUP_MS } : {})
+    .catch((error: unknown) => {
+      if (!frozen) throw error
+    })
   await clearSavedQueue(request)
 })
 

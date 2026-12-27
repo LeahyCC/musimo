@@ -1,5 +1,6 @@
 import { test as base } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { BASE_URL } from './env'
 
@@ -12,6 +13,21 @@ export function e2eListenerId(): string {
   } catch {
     return ''
   }
+}
+
+/** Why a test is skipped when WebKit froze its song. `skipIfFrozen` in `gapless.spec.ts` gives it. */
+export const FROZEN = 'WebKit on Linux froze the song after a seek.'
+
+/**
+ * How long each step of the cleanup waits for a frozen page. A page whose song WebKit froze can stop
+ * answering altogether, and a step that waited for it would run the test out of time and turn the
+ * skip into a failure.
+ */
+export const FROZEN_CLEANUP_MS = 5_000
+
+/** Whether this test was skipped because WebKit froze its song. */
+export function pageFroze(): boolean {
+  return test.info().annotations.some((note) => note.description === FROZEN)
 }
 
 /**
@@ -36,7 +52,10 @@ export const test = base.extend<{ quietRoutes: void; listener: void }>({
   quietRoutes: [
     async ({ page }, use) => {
       await use()
-      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      const quiet = page.unrouteAll({ behavior: 'ignoreErrors' })
+      // Late errors are dropped as soon as this is called. Only the browser's answer is waited for.
+      // Any other page that never answers is a real fault, so it still fails its test.
+      await (pageFroze() ? Promise.race([quiet.catch(() => {}), delay(FROZEN_CLEANUP_MS)]) : quiet)
     },
     { auto: true },
   ],
